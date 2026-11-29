@@ -3,8 +3,9 @@ name = "verity-trust-core"
 version = "0.1.0"
 description = "VERITY by OneMind - JCS (RFC 8785) compartilhado por backend e Offline Signer"
 requires-python = ">=3.12,<3.13"
-# Somente biblioteca padrão (ADR-0013, DR-06).
-dependencies = []
+# JCS só com biblioteca padrão (Q-DEP-2); Ed25519 via cryptography (Q-DEP-3). Sem rede,
+# banco nem framework (DR-06). O ambiente do backend fixa a mesma versão no uv.lock.
+dependencies = ["cryptography==50.0.2"]
 
 # Sem build-system: o backend consome `src/` pelo caminho (ver apps/backend/pyproject.toml).
 # Empacotar exigiria um build backend fora do Q-DEP-1.

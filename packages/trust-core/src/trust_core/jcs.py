@@ -38,12 +38,18 @@ def canonicalize_json(text: str | bytes) -> bytes:
 
     Recusa propriedades duplicadas e as constantes NaN, Infinity e -Infinity.
     """
+    return canonicalize(loads_strict(text))
+
+
+def loads_strict(text: str | bytes) -> object:
+    """`json.loads` que recusa propriedades duplicadas e NaN, Infinity e -Infinity."""
     try:
-        value = json.loads(text, object_pairs_hook=_unique_object,
-                           parse_constant=_reject_constant)
+        return json.loads(text, object_pairs_hook=_unique_object,
+                          parse_constant=_reject_constant)
     except json.JSONDecodeError as error:
         raise CanonicalizationError(f"invalid JSON: {error.msg}") from error
-    return canonicalize(value)
+    except UnicodeDecodeError as error:
+        raise CanonicalizationError("invalid UTF-8") from error
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:

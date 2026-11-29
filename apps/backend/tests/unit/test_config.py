@@ -1,7 +1,12 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
+from tests.support import BACKEND_DIR
 from verity.shared.config import Settings
+
+ENV_EXAMPLE = BACKEND_DIR.parents[1] / ".env.example"
 
 
 def test_defaults_are_local_sqlite(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -41,6 +46,21 @@ def test_private_key_path_is_never_loaded(monkeypatch: pytest.MonkeyPatch) -> No
     settings = Settings()
     assert "/keys/registry.key" not in settings.model_dump_json()
     assert not any("private" in field for field in Settings.model_fields)
+
+
+def test_env_example_is_accepted_by_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    # O exemplo versionado precisa carregar sem erro e sem variáveis obsoletas de chave.
+    names = [line.split("=", 1)[0] for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines()
+             if line and not line.startswith("#")]
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    assert not [name for name in names if name.startswith("ED25519_")]
+    settings = Settings(_env_file=ENV_EXAMPLE)
+    assert settings.app_env == "local-dev"
+    assert settings.log_level == "INFO"
+    assert settings.database_url == "sqlite:///./data/verity.db"
+    assert settings.trust_anchors_path == Path("data/trust-anchors.json")
+    assert settings.registry_document_path == Path("data/registry-document.json")
 
 
 def test_settings_are_immutable() -> None:
