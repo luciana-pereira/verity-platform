@@ -1,0 +1,72 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!.env.example
+
+# Kiro: pasta exclusivamente local; nunca versionada (agentes, hooks, steering,
+# ferramentas, configurações, contextos e arquivos pessoais).
+.kiro/
+
+# Credentials and cryptographic material
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+keys/
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+credentials.json
+
+# Local databases and runtime artifacts
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage/
+.hypothesis/
+test-results/
+playwright-report/
+# Foundry/Anvil local artifacts (broadcast may contain local keys)
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+# Editor and temporary files
+*.tmp
+*.swp
+*~
+
+# Frontend and build
+node_modules/
+dist/
+build/
+.venv/
+venv/
+
+# Operating system metadata
+*:Zone.Identifier
+*Zone.Identifier
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

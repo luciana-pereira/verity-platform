@@ -1,0 +1,179 @@
+# Threat Model — versão inicial
+
+## Ativos
+
+- Chave privada de assinatura e cadeia de confiança da chave pública.
+- Integridade, sequência e validade do registro.
+- Sessões e permissões administrativas.
+- Evidências e trilha de auditoria.
+- Configuração do endpoint EVM local.
+- Dados sintéticos e credenciais descartáveis do laboratório.
+
+## Fronteiras de confiança
+
+1. Navegador ↔ API pública.
+2. Operador administrativo ↔ publicação/revogação do registro.
+3. Serviço de aplicação ↔ serviço de assinatura.
+4. Backend ↔ nó Anvil local.
+5. Aplicação principal ↔ laboratório isolado.
+6. Código e dependências de terceiros ↔ pipeline CI.
+
+## Abusos a considerar
+
+- Adulteração, replay ou rollback de registro.
+- Uso indevido de privilégios administrativos.
+- Exposição ou reutilização de sessão.
+- Entrada malformada, abuso de endpoint e enumeração.
+- RPC configurado para rede não permitida.
+- Logs contendo segredos ou dados pessoais.
+- Falso positivo que acusa indevidamente um canal; falso negativo que dá confiança indevida.
+- Isolamento inadequado entre lab e aplicação principal.
+
+## Controles e evidências
+
+Para cada ameaça, ligar controle a teste automatizado, revisão ou evidência manual. Usar OWASP ASVS 5.0.0 como catálogo de requisitos aplicáveis, sem declarar conformidade integral. Registrar requisito, status (`implemented`, `partial`, `not_implemented`, `not_applicable`), teste e evidência.
+
+## Risco residual
+
+Este documento é um modelo inicial para o protótipo, não uma avaliação independente nem certificação. Atualizar após implementação e revisão.
+
+---
+# Análise STRIDE (Lote 2, planned)
+Complementa as seções acima sem substituí-las. Todos os controles estão `planned`. Referências: `docs/architecture/c4.md`, `docs/architecture/deployment.md`, `docs/architecture/sequences.md`, `docs/architecture/data-model.md`, `docs/domain/*.md`.
+
+Este documento descreve ameaças e controles defensivos. Não contém instruções de exploração, e nenhum teste ofensivo é realizado fora do laboratório oficialmente autorizado (ADR-0006).
+
+## Fronteiras de confiança numeradas
+As fronteiras 1 a 6 da seção acima recebem os identificadores TB-1 a TB-6, na mesma ordem. Duas fronteiras são acrescentadas:
+- **TB-7:** distribuição do registro assinado e bootstrap das âncoras de confiança para navegadores e verificadores externos.
+- **TB-8:** estação do custodiante (Offline Signer, Q-ARCH-1) ↔ API.
+
+## Atores
+| Ator | Confiança | Observação |
+|---|---|---|
+| Investidor anônimo | Não confiável | Pode enviar qualquer entrada |
+| Atacante externo | Hostil | Cria canais falsos, tenta replay, abuso de API, phishing |
+| Operadores autenticados (`OPERATOR`, `PUBLISHER`, `KEY_CUSTODIAN`) | Parcialmente confiáveis | Sujeitos a erro, coerção ou sessão roubada; separação de funções |
+| Equipe de incidente e `SECURITY_ANALYST` | Parcialmente confiáveis | Ações auditadas |
+| `ADMIN` | Parcialmente confiável | Atribui papéis; não acumula os demais |
+| `AUDITOR` | Leitura | Sem escrita |
+| Dependências de terceiros e CI | Não confiáveis por padrão | Cadeia de suprimentos |
+| Laboratório | Hostil por definição | Alvo vulnerável isolado |
+
+## Entradas e saídas
+| Entrada | Fronteira | Validação planejada |
+|---|---|---|
+| URL, identificador, texto de mensagem | TB-1 | Schema, limites de tamanho, normalização ADR-0010, rate limit |
+| Requisição de transação sintética | TB-1 | Chain ID 31337, checksum, limite de calldata |
+| Login e ações administrativas | TB-2 | Sessão opaca, CSRF, RBAC no servidor (ADR-0011) |
+| Assinatura enviada pelo custodiante | TB-8 | Verificação Ed25519 contra o payload aprovado |
+| Documento de registro obtido pelo verificador | TB-7 | SQ-03 completo |
+| Respostas JSON-RPC do Anvil | TB-4 | ACL com validação de tipos e timeouts |
+| Resultados exportados do laboratório | TB-5 | ACL, varredura de segredos, `SECURITY_ANALYST` |
+
+| Saída | Fronteira | Proteção planejada |
+|---|---|---|
+| Resultado de verificação | TB-1 | Estado, `reason_codes`, versão e horário; sem detalhes internos |
+| Registro assinado e âncoras | TB-7 | Assinatura, sequência, vigência |
+| Evidências públicas | TB-1 | Somente projeção sanitizada (CQ-02) |
+| Logs e eventos | Interna | Sanitização, sem identificador bruto nem texto de mensagem |
+
+## Fluxo de dados
+
+```mermaid
+flowchart LR
+  INV([Investidor]) -- TB-1 --> WEB[Web App]
+  WEB -- TB-1 --> API[API Backend]
+  ADM([Operadores]) -- TB-2 --> API
+  CUS([Custodiante + Offline Signer]) -- TB-8 --> API
+  API --> DB[(Banco)]
+  API --> EVS[(Evidence store)]
+  API -- TB-4 --> AN[(Anvil)]
+  API -- TB-7 --> PUB[Registro público] -- TB-7 --> EXT([Verificadores externos])
+  LAB[(Laboratório)] -. TB-5 exportação manual .-> API
+  CI[CI e dependências] -- TB-6 --> API
+```
+
+## Ameaças STRIDE
+Legenda: **S** Spoofing, **T** Tampering, **R** Repudiation, **I** Information disclosure, **D** Denial of service, **E** Elevation of privilege.
+
+| ID | STRIDE | Fronteira | Cenário | Impacto | Requisitos e controles (planned) | Rastreabilidade |
+|---|---|---|---|---|---|---|
+| T-01 | S, E | TB-3, TB-8 | Comprometimento da chave privada de assinatura | Atacante publica registro falso aceito como válido | Chave fora do processo web (Q-ARCH-1), fora do Git e de imagens; aprovação dupla; revogação de chave e nova âncora por canal independente | ADR-0003, `key-management.md`, UC-TR-06, SQ-06 |
+| T-02 | T | TB-7 | Adulteração do documento do registro em trânsito ou no armazenamento | Entradas falsas ou removidas | Verificação Ed25519 sobre bytes JCS antes de usar qualquer campo | ADR-0003, ADR-0010, FR-TR-01, I-TR-06, SQ-03 |
+| T-03 | T | TB-7 | Replay ou rollback para versão antiga e válida do registro (por exemplo, anterior a uma revogação) | Canal revogado volta a parecer reconhecido | Marca d'água de sequência, detecção de equivocação, `expires_at` curto | FR-TR-02, FR-TR-07, I-TR-09, AC-TR-04 |
+| T-04 | T, I | TB-7 | Cache desatualizado apresentado como confirmação atual | Confiança indevida após revogação | Validade do cache = min(TTL, `expires_at`); cache expirado gera `CACHE_EXPIRED` | I-TR-10, QA-AV-01, Q-TR-2 |
+| T-05 | S | TB-1 | Domínio parecido, homógrafo IDN, subdomínio enganoso ou URL com `userinfo` | Falso positivo: canal falso tratado como reconhecido | Normalização ADR-0010, comparação exata por origem, `LOOKALIKE_SUSPECTED`, `USERINFO_PRESENT` | ADR-0010, FR-TR-05, I-TR-11, AC-TR-07 |
+| T-06 | S | TB-1 | Phishing que usa `NOT_RECOGNIZED` ou `RECOGNIZED` fora de contexto (captura de tela, mensagem "verificado pela VERITY") | Usuário confia em afirmação que a VERITY não fez | Resultado sempre com versão e horário; textos explicam o limite de `RECOGNIZED`; Lina nunca é selo | ADR-0007, ADR-0009, `product-brief.md` |
+| T-07 | I | TB-1 | Falso negativo comunicado como acusação (`NOT_RECOGNIZED` lido como golpe) | Dano a canal legítimo não registrado | Texto sem palavras de fraude; orientação de canal independente | ADR-0009, FR-TR-06, AC-TR-02 |
+| T-08 | S, E | TB-2 | Roubo, fixação ou reutilização de sessão administrativa | Publicação ou revogação indevida | Cookie `__Host-` `HttpOnly` `Secure` `SameSite=Strict`, rotação no login, expiração por inatividade e absoluta, revogação no servidor | ADR-0011, QA-SEC-03 |
+| T-09 | E | TB-2 | CSRF em ação administrativa | Ação executada sem intenção do operador | Token CSRF sincronizado e `SameSite` | ADR-0011 |
+| T-10 | E | TB-2 | Operador com papel indevido ou abuso de privilégio interno | Revogação ou publicação maliciosa | RBAC no servidor, separação de funções, checagem dupla em revogação vinda de Incident Response | `context-map.md` (papéis), FR-IR-03, AC-IR-01 |
+| T-11 | R | TB-2 | Operador nega ter publicado ou revogado | Perda de responsabilização | Auditoria encadeada com ator, ação e checkpoints assinados | ADR-0012, QA-SEC-06 |
+| T-12 | T | Interna | Alteração ou truncamento da auditoria por quem tem acesso ao banco | Ocultação de ações | Cadeia de hash, checkpoints assinados com chave separada e exportados fora do banco; ancoragem independente como evolução | ADR-0012 |
+| T-13 | T | TB-1 | Manipulação da transação: a calldata analisada difere da que a carteira vai assinar | Usuário aprova algo diferente do analisado | Exibir `to`, selector, parâmetros e `value` para comparação; avisar que a análise vale só para os dados enviados | FR-TX-07, `transaction-intelligence.md` |
+| T-14 | T, I | TB-4 | Simulação reporta sucesso ou delta que não ocorreu (nó indisponível, revert não executado) | Confiança falsa no efeito da transação | `SIMULATION_UNAVAILABLE` em qualquer falha; verificação do revert; nada inferido | ADR-0005, FR-TX-08, I-TX-10, I-TX-11, QA-OB-04 |
+| T-15 | T | TB-4 | Estado de uma simulação vaza para a próxima | Resultados incorretos entre usuários | Snapshot e revert por execução; falha no revert descarta o resultado e reinicia o nó | AC-TX-06, I-TX-11 |
+| T-16 | S, E | TB-4 | Configuração aponta o adaptador para RPC externo ou rede pública | Interação com rede real | Allowlist de endpoint e chain ID validada em runtime; rede `evm_net` interna | ADR-0005, FR-TX-06, QA-SEC-05, DP-02 |
+| T-17 | I | TB-1 | `approve` ilimitado ou `setApprovalForAll` explicado como inofensivo | Usuário concede permissão total sem perceber | Achados `UNLIMITED_ALLOWANCE` e `OPERATOR_ALL_APPROVAL`; nenhum nível "seguro" | I-TX-05 a I-TX-07, AC-TX-01, AC-TX-03 |
+| T-18 | D | TB-1 | Abuso de rotas públicas (volume, payload grande, mensagens com muitos identificadores) | Indisponibilidade da demo | Rate limit por IP, limites de payload e de identificadores por mensagem, timeouts | Blueprint §9, QA-PF-04 |
+| T-19 | I | TB-1 | Enumeração do registro ou detalhes internos em erros | Mapeamento facilitado para atacante | Erros genéricos externamente; resposta sem lista de entradas parecidas | Blueprint §5, `trust-identity.md` §10 |
+| T-20 | I | Interna | Segredos, tokens, PII ou texto de mensagem em logs e eventos | Vazamento | Sanitização de logs, eventos com dados mínimos, mensagem nunca persistida | QA-SEC-07, `data-model.md` §6, SQ-02 |
+| T-21 | T | TB-1 | Texto de mensagem colado é renderizado como HTML | Execução de script no navegador do usuário | Tratar todo texto do usuário como dado; sem renderização HTML | SQ-02 |
+| T-22 | E, I | TB-5 | Falta de isolamento do laboratório (rede, volume, credencial) | Comprometimento da aplicação a partir do alvo | Projeto Compose separado, sem recurso compartilhado, evidência de isolamento antes do primeiro achado | ADR-0006, FR-LAB-02, I-SA-03, DP-03 |
+| T-23 | T | TB-5 | Teste contra alvo não autorizado | Violação das regras do desafio e da lei | Status `pending official lab`; achado `LAB` bloqueado sem autorização registrada | ADR-0006, FR-LAB-01, FR-LAB-04, I-SA-01 |
+| T-24 | T, E | TB-6 | Dependência comprometida ou vulnerável | Execução de código malicioso | Versões fixadas, auditoria de dependências, CI bloqueando críticos, revisão de novas dependências | Blueprint §9, QA-SEC-08 |
+| T-25 | T | Interna | Manipulação do relógio do servidor | Registro expirado aceito ou válido rejeitado | `ClockPort` único; fonte de tempo do host sincronizada; limites de tolerância documentados no Lote 3 | I-TR-02, I-TR-06 |
+| T-26 | S | TB-7 | Âncora de confiança falsa entregue ao verificador no bootstrap | Verificador aceita chave do atacante | Chave pública fixada no build do frontend e publicada em canal independente; rotação só por declaração assinada | ADR-0003, SQ-06, Q-ARCH-4 |
+| T-27 | D | Interna | Incidente: revogação emergencial atrasada por indisponibilidade de Trust ou perda de evento | Canal falso continua reconhecido por mais tempo | Ação `FAILED`/`IN_PROGRESS` visível, nova tentativa idempotente, reconciliação | I-IR-04, SQ-08, Q-ARCH-6 |
+
+## Requisitos de segurança derivados
+Os requisitos derivados são as colunas "Requisitos e controles" acima. Eles serão consolidados no catálogo de controles do Lote 5 (`docs/security/security-controls.md`) e na matriz de rastreabilidade do Lote 9. Nenhum está implementado.
+
+## Questões abertas do threat model
+- **Q-TM-1 (decidida em 2026-11-28, Lote 5):** status unificados como `planned`, `partial`, `implemented`, `not_applicable`, `out_of_scope` e `pending official lab` (`docs/security/security-controls.md`, seção "Status documental"). O termo `not_implemented`, usado na seção "Controles e evidências" acima, vira `planned` quando há intenção de implementar e `out_of_scope` quando não há. O texto original daquela seção foi mantido como registro histórico.
+- **Q-TM-2 (decidida em 2026-11-28):** tolerância inicial de 60 s, somente em `not_before` e `issued_at`; `expires_at` estrito (`specs/trust-verification/design.md` §6.2). Parâmetro documentado e sujeito a teste, não garantia.
+- **Atualização de 2026-11-28 (Lote 3):** T-01 passa a ser mitigada pelo Offline Signer (ADR-0013) e pela aprovação dupla (ADR-0014); T-03 também pela marca d'água por época; T-27 pela outbox (ADR-0015). Novos riscos registrados em `specs/trust-verification/design.md` §13: reutilização de código de referência em mensagem falsa e janela de replay de até 24 h para verificador sem histórico.
+
+## Ameaças adicionais de Transaction Intelligence (Lote 4, planned)
+Complementa T-13 a T-17. Referência: `specs/transaction-intelligence/design.md`.
+
+| ID | STRIDE | Fronteira | Cenário | Impacto | Requisitos e controles (planned) | Rastreabilidade |
+|---|---|---|---|---|---|---|
+| T-28 | S, I | TB-1 | Seletor compartilhado entre padrões: `approve` de ERC-721 interpretado como quantidade de ERC-20 | Explicação errada da permissão concedida | Catálogo fechado; semântica só com perfil de contrato; sem perfil, `UNDETERMINED` | ADR-0016, FR-TX-09, I-TX-15, R-TX-013 |
+| T-29 | T | TB-4 | Contrato com comportamento divergente do nome da função ou que emite eventos falsos | Usuário confia em descrição que não corresponde ao efeito | Delta por leitura de estado; comparação com tipo semântico e eventos | I-TX-17, R-TX-018, R-TX-019 |
+| T-30 | S | TB-1 | Phishing por assinatura fora da cadeia (`permit`, EIP-712, Permit2), sem transação | Permissão concedida sem passar pela análise | Fora do catálogo v1; interface informa a limitação | Design §10, Q-TX-6 |
+| T-31 | S | TB-1 | Contrato declara símbolo ou `decimals` enganosos | Valor exibido diferente do real | Símbolo e `decimals` vêm do perfil do catálogo, nunca do contrato; sem perfil, unidade-base | Design §2.5, I-TX-04 |
+| T-32 | D | TB-4 | Transações pesadas ou volume de pedidos esgotam o simulador | Indisponibilidade da simulação | Limite de gás, timeouts, fila serializada, rate limit e recursos do container | P-TX-05 a P-TX-08, P-TX-11, P-TX-12, I-TX-16 |
+| T-33 | I | TB-1 | Resultado de simulação lido como garantia do que acontecerá na rede real | Confiança indevida | Modo `SIMULATED` sempre rotulado com limitações; texto proíbe "garante" | FR-TX-07, design §10 |
+| T-34 | T | TB-4 | Simulações simultâneas interferem no snapshot uma da outra | Delta incorreto atribuído a outra análise | Execução serializada; conferência do revert | I-TX-16, AC-TX-18, complementa T-15 |
+| T-35 | I | TB-1 | Ausência de evidência (regra não avaliada, simulação indisponível) apresentada como resultado favorável | Falsa sensação de segurança | `NOT_EVALUATED` explícito; `SIMULATION_UNAVAILABLE` como `UNDETERMINED`; sem nível `SAFE` | FR-TX-11, I-TX-14, R-TX-020 |
+
+## Ameaças adicionais de autenticação, entrada e auditoria (Lote 5, planned)
+Referência: `specs/security-lab/design.md`; controles em `docs/security/security-controls.md`.
+
+| ID | STRIDE | Fronteira | Cenário | Impacto | Requisitos e controles (planned) | Rastreabilidade |
+|---|---|---|---|---|---|---|
+| T-36 | S | TB-2 | Tentativas em massa de senha contra contas administrativas | Tomada de conta | Atraso crescente por conta, limite por IP, senha longa, MFA proposta | SC-08, SC-15, P-SEC-05, Q-SEC-1 |
+| T-37 | I | TB-2 | Enumeração de contas por mensagem ou tempo de resposta do login | Lista de alvos para ataque | Mensagem única, tempo semelhante com hash fictício, `403` uniforme | SC-16, design C.5 |
+| T-38 | E | TB-2 | `ADMIN` atribui papéis a si mesmo ou concentra papéis privilegiados | Contorno da separação de funções | SoD-03, SoD-04, auditoria de mudança de papel | SC-05, Q-SEC-2 |
+| T-39 | T | Interna | Comprometimento da chave de checkpoint de auditoria | Checkpoints forjados ocultam alterações | Chave offline, custodiante diferente do registro, rotação, recuperação a partir do último checkpoint confiável | SC-18, design E.2, ADR-0012 (nota) |
+| T-40 | T | Interna | Injeção de quebras de linha ou caracteres de controle em logs | Registros falsos ou ilegíveis | Logs estruturados com escape de controle | SC-17 |
+| T-41 | T, D, E | TB-2 | Arquivo de evidência malicioso (compactado expansivo, SVG com script, tipo disfarçado) | Indisponibilidade ou script no navegador do operador | Lista de tipos, conferência de bytes, sem compactados e SVG, download como anexo, `nosniff` | SC-14, P-SEC-10 |
+| T-42 | D, T | TB-1 | JSON com aninhamento profundo, chaves duplicadas ou números enormes | Indisponibilidade ou interpretação ambígua | Limites de profundidade e itens, chaves duplicadas rejeitadas, inteiros grandes como texto | SC-12, P-SEC-09, ADR-0010 |
+| T-43 | E | TB-2 | Sessão administrativa aberta usada por terceiro para ação crítica | Publicação ou revogação indevida | Reautenticação recente, CSRF com conferência de `Origin`, expiração por inatividade | SC-10, SC-11, P-SEC-01, P-SEC-03 |
+
+## Ameaças adicionais de Incident Response (Lote 6, planned)
+Referência: `specs/incident-response/design.md`.
+
+| ID | STRIDE | Fronteira | Cenário | Impacto | Requisitos e controles (planned) | Rastreabilidade |
+|---|---|---|---|---|---|---|
+| T-44 | T, R | Interna | Incidente encerrado com revogação apenas solicitada ou não verificada | Canal ou chave comprometidos continuam reconhecidos | Rastreamento até `VERIFIED`; critérios CL-03 e CL-04 bloqueiam o encerramento; a exceção `RISK_ACCEPTED` não conta como verificada e força o resultado `CLOSED_WITH_ACCEPTED_RISK`, nunca `RESOLVED` (decisão Q-IR-2) | FR-IR-08, FR-IR-12, I-IR-13, I-IR-14, I-IR-18, SC-34, SC-40 |
+| T-45 | T | Interna | Evidência alterada, substituída ou perdida durante ou depois do incidente | Conclusões sem base verificável | Hash na coleta, cadeia de custódia, reconferência no acesso e no encerramento, retenção, checkpoint assinado | FR-IR-09, I-IR-15, I-IR-16, SC-35 |
+| T-46 | D, R | Interna | Alerta recebido e ignorado, sem dono nem decisão | Incidente real não tratado | Sinal com dono obrigatório, prazo de triagem, destaque de vencidos | FR-IR-07, I-IR-12, P-IR-01, SC-36 |
+| T-47 | S | TB-1 | Atacante imita uma comunicação de incidente da VERITY para pedir credenciais ou assinaturas | Phishing apoiado no próprio incidente | Comunicação só por canal independente, modelos aprovados que nunca pedem credenciais, códigos ou assinaturas | FR-IR-05, I-IR-11, SC-37 |
+| T-48 | I | Interna | Coleta excessiva de dados pessoais em evidências | Exposição de terceiros | Coleta mínima, remoção antes do armazenamento, acesso restrito ao original | FR-IR-06, SC-38 |
+| T-49 | R, E | Interna | Comandante encerra incidente para ocultar falhas, ou declara falso alarme indevidamente | Perda de responsabilização | Critérios CL-01 a CL-09, checkpoint assinado por custodiante distinto, confirmação obrigatória de falso alarme por segunda pessoa independente (decisão Q-IR-3), equipe mínima de três pessoas com segregação (decisão Q-IR-6), ampliada por cenário e com SoD-IR-05 impedindo que o comandante, o aprovador de risco ou o confirmador de falso alarme assine o checkpoint (decisão Q-IR-7) | FR-IR-11, FR-IR-13, FR-IR-14, I-IR-17, I-IR-19, I-IR-20, SC-39, SC-41 |
+| T-50 | T, E | Interna | Projeção de incidentes desatualizada: incidente encerrado ainda aparece ativo e permite revogação emergencial, ou incidente recém-declarado ainda não aparece | Revogação pela via emergencial fora de incidente ativo, ou atraso na contenção | Projeção alimentada só por eventos idempotentes; `IncidentClosed` aplicado antes de novas emergências; rejeição segura e retentável; monitoramento de atraso e falhas; reconstrução idempotente (Lote 7) | ADR-0017, I-TR-21, AC-TR-19, SC-42 |
+| T-51 | S, E | TB-8 | Chave de um perfil usada para assinar documento de outro tipo (por exemplo, chave de auditoria assinando registro) | Documento forjado aceito | Perfis de chave com lista de prefixos permitidos no signer; verificação no backend do `key_id` esperado por tipo de documento (Lote 7) | ADR-0013 (nota do Lote 7), SC-44 |
+| T-52 | E | TB-2 | `AUDIT_CUSTODIAN` acumulado com `KEY_CUSTODIAN` ou `ADMIN`, concentrando custódia das duas chaves ou o poder de atribuir papéis | Checkpoints e registro sob controle de uma só pessoa | SoD-07 validada no backend na atribuição e no caso de uso (Lote 7) | Q-SEC-5, SoD-07, CN-33, SC-43 |
