@@ -1,4 +1,4 @@
-"""Configuração tipada lida do ambiente (Steering 10-backend).
+"""Configuração tipada lida do ambiente.
 
 A chave privada do registro nunca é lida pelo backend (ADR-0013): variáveis como
 ED25519_PRIVATE_KEY_PATH são ignoradas por `extra="ignore"` e não têm campo aqui.

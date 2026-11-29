@@ -1,4 +1,4 @@
-"""Composição da aplicação FastAPI (Fatia 1: saúde e correlação de requisições).
+"""Composição da aplicação FastAPI (raiz de composição).
 
 Execução local, em `apps/backend`:
 `PYTHONPATH=src:../../packages/trust-core/src uv run uvicorn verity.main:create_app --factory`.

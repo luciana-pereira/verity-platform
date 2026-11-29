@@ -15,7 +15,7 @@ Regras:
 4. Os nomes são idênticos em API, eventos, código, testes, mensagens da Lina e documentação. Traduções mudam só o texto exibido, nunca o identificador.
 5. Proibido apresentar sinônimos como `OFFICIAL`, `VERIFIED`, `SAFE`, `FRAUD` ou `SCAM`.
 ## Consequências
-- Mantém o vocabulário já usado em `blueprint.md` §5, `product-brief.md`, `specs/trust-verification/requirements.md` e `docs/delivery/kiro-workflow.md`; esses documentos não precisam de alteração.
+- Mantém o vocabulário já usado em `blueprint.md` §5, `product-brief.md` e `specs/trust-verification/requirements.md`; esses documentos não precisam de alteração.
 - Testes de contrato devem verificar que cada falha conhecida resulta em `UNABLE_TO_CONFIRM`.
 - Textos de interface precisam deixar claro que `RECOGNIZED` não garante a segurança de um investimento ou de toda a mensagem.
 ## Nota de esclarecimento — 2026-11-28 (decisões Q-TR-1, Q-TR-2, Q-ARCH-2)

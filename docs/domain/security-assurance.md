@@ -1,7 +1,7 @@
 # Domínio — Security Assurance
 
 - Status: **planned**. Laboratório: **pending official lab**. Nenhum elemento deste documento está implementado.
-- Referências: `docs/architecture/blueprint.md` §7 e §9, ADR-0006, `specs/security-lab/requirements.md` (FR-LAB-01 a FR-LAB-05), `docs/security/security-controls.md`, `docs/security/threat-model.md`, `.kiro/steering/50-lab.md`.
+- Referências: `docs/architecture/blueprint.md` §7 e §9, ADR-0006, `specs/security-lab/requirements.md` (FR-LAB-01 a FR-LAB-05), `docs/security/security-controls.md`, `docs/security/threat-model.md`.
 - O catálogo de controles de autenticação, autorização, sessões, validação, segredos, logs e limites é detalhado no Lote 5; aqui só se modela como controles e evidências são registrados.
 
 ## 1. Objetivo e limites

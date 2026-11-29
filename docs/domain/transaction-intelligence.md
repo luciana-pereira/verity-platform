@@ -1,7 +1,7 @@
 # Domínio — Transaction Intelligence
 
 - Status: **planned**. Nenhum elemento deste documento está implementado.
-- Referências: `docs/architecture/blueprint.md` §6, ADR-0005, ADR-0008, ADR-0010, ADR-0015, ADR-0016, `specs/transaction-intelligence/requirements.md` (FR-TX-01 a FR-TX-15), `.kiro/steering/40-evm.md`, `docs/architecture/context-map.md`.
+- Referências: `docs/architecture/blueprint.md` §6, ADR-0005, ADR-0008, ADR-0010, ADR-0015, ADR-0016, `specs/transaction-intelligence/requirements.md` (FR-TX-01 a FR-TX-15), `docs/architecture/context-map.md`.
 - Revisão integrada (2026-11-28): ADR-0016 aceito; catálogo v1 sem `increaseAllowance`/`decreaseAllowance`; distinção entre valor nativo para EOA e para contrato (I-TX-19, AC-TX-20).
 - Catálogo de funções, perfis de contrato, limites, regras de risco (R-TX-001 a R-TX-021) e simulação: `specs/transaction-intelligence/design.md`.
 - Atualizado em 2026-11-28 (Lote 4): catálogo fechado, perfil de contrato, resultado `NOT_EVALUATED`, reconhecimento `REVOKED` e invariantes I-TX-14 a I-TX-18.
