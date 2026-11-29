@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Executa o Offline Signer com o ambiente isolado de signer/.venv e o trust-core pelo caminho.
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PYTHONPATH="$HERE/src:$HERE/../packages/trust-core/src"
+exec "$HERE/.venv/bin/python" -m verity_signer "$@"

@@ -1,0 +1,45 @@
+[project]
+name = "verity-signer"
+version = "0.1.0"
+description = "VERITY by OneMind - Offline Signer (ADR-0013), CLI local sem rede"
+requires-python = ">=3.12,<3.13"
+# Mesmas versões fixadas do backend (Q-DEP-1, Q-DEP-3); nenhuma dependência nova.
+dependencies = [
+    "cryptography==50.0.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+]
+
+[tool.uv]
+# Ferramenta local, não biblioteca: sem build backend (mesma decisão do backend).
+package = false
+exclude-newer = "2026-11-21T00:00:00Z"
+
+[tool.pytest.ini_options]
+# trust-core é consumido pelo caminho, como no backend; o signer não importa apps/backend (DR-06).
+pythonpath = ["src", "../packages/trust-core/src"]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "N", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S603"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src:../packages/trust-core/src"
+files = ["src", "tests"]
+explicit_package_bases = true
