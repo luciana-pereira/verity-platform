@@ -17,9 +17,14 @@ class ChannelType(StrEnum):
     INSTITUTION_REFERENCE_CODE = "INSTITUTION_REFERENCE_CODE"
 
 
-# Tipos de entrada verificáveis na Fatia 2A (D-F2-1). O schema aceita todos os tipos.
+# Tipos de entrada verificáveis (D-F2-1, D-2B-1). O schema aceita todos os tipos;
+# WALLET não é suportado e gera INPUT_TYPE_NOT_SUPPORTED (D-2B-7).
 SUPPORTED_INPUT_TYPES: frozenset[ChannelType] = frozenset(
-    {ChannelType.URL_ORIGIN, ChannelType.DOMAIN, ChannelType.EMAIL, ChannelType.PHONE_TEST}
+    {ChannelType.URL_ORIGIN, ChannelType.DOMAIN, ChannelType.EMAIL, ChannelType.PHONE_TEST,
+     ChannelType.INSTITUTION_REFERENCE_CODE}
+)
+HOST_TYPES: frozenset[ChannelType] = frozenset(
+    {ChannelType.URL_ORIGIN, ChannelType.DOMAIN, ChannelType.EMAIL}
 )
 
 
@@ -118,9 +123,52 @@ class RegistryVersion:
 
 
 @dataclass(frozen=True)
+class BoundChannel:
+    """Canal vinculado a um código, com o próprio estado (D-2B-10)."""
+
+    channel_type: ChannelType
+    value: str
+    display_label: str
+    state: VerificationState
+    reason: ReasonCode
+
+
+@dataclass(frozen=True)
+class ReferenceCodeDetails:
+    """Só para código RECOGNIZED: não autentica a mensagem que o contém (I-TR-18)."""
+
+    display_label: str
+    bound_channels: tuple[BoundChannel, ...]
+
+
+@dataclass(frozen=True)
 class VerificationResult:
     state: VerificationState
     reason_codes: tuple[ReasonCode, ...]
     registry_version: RegistryVersion | None
+    checked_at: datetime
+    next_safe_action: str
+    reference_code: ReferenceCodeDetails | None = None
+
+
+@dataclass(frozen=True)
+class MessageItem:
+    """Resultado de um identificador extraído (D-2B-6). `value_normalized` é None quando
+    a normalização falha ou o tipo não é suportado."""
+
+    input_type: ChannelType
+    value_normalized: str | None
+    start: int
+    end: int
+    result: VerificationResult
+
+
+@dataclass(frozen=True)
+class MessageVerificationResult:
+    """Sem estado agregado (I-TR-17). `state` só existe quando não há itens."""
+
+    items: tuple[MessageItem, ...]
+    notices: tuple[ReasonCode, ...]
+    state: VerificationState | None
     checked_at: datetime
     next_safe_action: str

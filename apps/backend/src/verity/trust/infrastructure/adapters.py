@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 def verify_signature(public_key: bytes, message: bytes, signature: bytes) -> bool:
-    """SignatureVerifier do domínio, via trust-core (Q-DEP-3)."""
+    """Implementa `SignatureVerifierPort` (trust/domain/ports.py), via trust-core (Q-DEP-3)."""
     return verify(public_key, message, signature)
 
 

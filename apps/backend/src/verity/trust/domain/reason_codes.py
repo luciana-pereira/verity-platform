@@ -1,7 +1,6 @@
 """Estados e motivos de verificação (ADR-0009, docs/domain/trust-identity.md §11).
 
-Somente os motivos usados pela Fatia 2A. Os da 2B (mensagem, código, lookalike) entram
-com as respectivas funcionalidades.
+Motivos das Fatias 2A e 2B.
 """
 
 from enum import StrEnum
@@ -37,3 +36,12 @@ class ReasonCode(StrEnum):
     UNSUPPORTED_SCHEME = "UNSUPPORTED_SCHEME"
     USERINFO_PRESENT = "USERINFO_PRESENT"
     NORMALIZATION_FAILED = "NORMALIZATION_FAILED"
+    # Fatia 2B.
+    INPUT_TYPE_NOT_SUPPORTED = "INPUT_TYPE_NOT_SUPPORTED"  # D-2B-7 (WALLET)
+    NO_IDENTIFIER_FOUND = "NO_IDENTIFIER_FOUND"
+    # Sinais adicionais: nunca mudam o estado calculado (§11).
+    SCHEME_ASSUMED = "SCHEME_ASSUMED"
+    IDENTIFIERS_TRUNCATED = "IDENTIFIERS_TRUNCATED"
+    CODE_CHANNEL_MISMATCH = "CODE_CHANNEL_MISMATCH"
+    LOOKALIKE_SUSPECTED = "LOOKALIKE_SUSPECTED"
+    MIXED_SCRIPT = "MIXED_SCRIPT"

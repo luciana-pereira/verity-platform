@@ -32,7 +32,7 @@ Fora do escopo: testes em sistemas externos, certificação, conformidade formal
 
 ### A.3 Laboratório oficial e disponibilidade
 - Estado atual: **`pending official lab`**. O repositório oficial não foi localizado nem confirmado.
-- Enquanto pendente: documentação, modelo de achado, harness não ofensivo e separação de infraestrutura podem avançar (ADR-0006). Nenhum alvo vulnerável é criado e nenhum teste ofensivo é executado.
+- Enquanto pendente: documentação, modelo de achado, harness não ofensivo e separação de infraestrutura podem avançar (`docs/delivery/engineering-rules.md` §6). Nenhum alvo vulnerável é criado e nenhum teste ofensivo é executado.
 - Transição para `CONFIRMED` (UC-SA-01, I-SA-02) exige: fonte oficial (documento ou mensagem do organizador), concedente, data, escopo permitido e proibido, versão ou commit do alvo, registrados por `ADMIN`.
 - Primeiro achado `LAB` exige evidência de isolamento (UC-SA-02, I-SA-03).
 - A interface mostra `pending official lab` e não exibe achados `LAB` enquanto o estado não muda (AC-SA-01).

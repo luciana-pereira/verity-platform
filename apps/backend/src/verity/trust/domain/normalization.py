@@ -1,10 +1,11 @@
 """IdentifierNormalizer (ADR-0010; docs/domain/trust-identity.md §6).
 
 Correspondência posterior é por igualdade exata do valor normalizado (I-TR-11).
-Hosts IP são recusados (D-F2-4). Sinais de lookalike e mistura de scripts ficam para a 2B.
+Hosts IP são recusados (D-F2-4). Sinais Unicode ficam em `signals.py`.
 """
 
 import re
+import unicodedata
 from typing import Final
 
 from verity.trust.domain.model import SUPPORTED_INPUT_TYPES, ChannelType, NormalizedIdentifier
@@ -18,6 +19,11 @@ _LOCAL_FORBIDDEN: Final = re.compile(r"[\s\"<>()\[\]\\,;:@\x00-\x1f\x7f]")
 _CONTROL: Final = re.compile(r"[\x00-\x1f\x7f]")
 _PHONE_SEPARATORS: Final = re.compile(r"[ ().-]")
 _E164: Final = re.compile(r"\+[1-9][0-9]{1,14}")
+CODE_MIN_LENGTH: Final = 6  # P-TR-07 (D-2B-2)
+CODE_MAX_LENGTH: Final = 32
+_CODE: Final = re.compile(rf"[A-Z0-9]{{{CODE_MIN_LENGTH},{CODE_MAX_LENGTH}}}")
+# Espaços (inclusive o NBSP, que o NFKC converte em espaço) e hífens usados como separador.
+_CODE_SEPARATORS: Final = re.compile(r"[\s\-\u2010-\u2015\u2212]")
 
 
 class NormalizationError(ValueError):
@@ -86,8 +92,27 @@ def _normalize_phone(raw: str) -> str:
     return compact
 
 
+def normalize_reference_code(raw: str) -> str:
+    """Código de referência (design §3.2, P-TR-07).
+
+    NFKC, remoção de espaços e hífens separadores, maiúsculas, conjunto final [A-Z0-9].
+    Depois do NFKC o texto precisa ser ASCII: mapeamentos de caixa fora do ASCII (U+00DF
+    para "SS", U+0131 e U+017F para "I" e "S") não são aceitos, para que grafias diferentes
+    não virem o mesmo código.
+    """
+    compact = _CODE_SEPARATORS.sub("", unicodedata.normalize("NFKC", raw))
+    if not compact.isascii():
+        raise _fail(ReasonCode.INPUT_INVALID)
+    code = compact.upper()
+    if not _CODE.fullmatch(code):
+        raise _fail(ReasonCode.INPUT_INVALID)
+    return code
+
+
 def normalize(channel_type: ChannelType, raw: str, parser: UrlParserPort) -> NormalizedIdentifier:
     """Normaliza a entrada ou lança `NormalizationError` com o motivo."""
+    if channel_type is ChannelType.WALLET:
+        raise _fail(ReasonCode.INPUT_TYPE_NOT_SUPPORTED)
     if channel_type not in SUPPORTED_INPUT_TYPES:
         raise _fail(ReasonCode.INPUT_INVALID)
     if len(raw) > MAX_INPUT_LENGTH:
@@ -101,6 +126,8 @@ def normalize(channel_type: ChannelType, raw: str, parser: UrlParserPort) -> Nor
         value = _normalize_domain(text, parser)
     elif channel_type is ChannelType.EMAIL:
         value = _normalize_email(text, parser)
+    elif channel_type is ChannelType.INSTITUTION_REFERENCE_CODE:
+        value = normalize_reference_code(text)
     else:
         value = _normalize_phone(text)
     return NormalizedIdentifier(channel_type, value)

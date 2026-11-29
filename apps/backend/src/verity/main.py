@@ -9,12 +9,15 @@ from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
 from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from verity.shared.config import Settings
 from verity.shared.infrastructure.db import create_sqlite_engine, session_factory
 from verity.shared.infrastructure.logging import configure_logging, request_id_var
 from verity.shared.kernel.clock import ClockPort, SystemClock
 from verity.shared.kernel.ids import new_id
+from verity.trust.application.message import VerifyMessage
 from verity.trust.application.registry_state import TrustRegistryState
 from verity.trust.application.verification import PublicRegistry, VerifyIdentifier
 from verity.trust.domain.validation import ValidationParams
@@ -24,6 +27,7 @@ from verity.trust.infrastructure.file_sources import (
     FileTrustAnchorSource,
 )
 from verity.trust.infrastructure.sql_trust_state import SqlTrustStateStore
+from verity.trust.infrastructure.unicode_security import shared_unicode_security
 from verity.trust.infrastructure.url_parser import AdaUrlParser
 from verity.trust.presentation.api import TrustApi
 from verity.trust.presentation.api import router as trust_router
@@ -31,7 +35,30 @@ from verity.trust.presentation.api import router as trust_router
 REQUEST_ID_HEADER = "X-Request-ID"
 _VALID_REQUEST_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
 
+_SAFE_LOC_PART = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+
 health_router = APIRouter(prefix="/api/v1", tags=["health"])
+
+
+def _safe_loc(part: object) -> object:
+    if isinstance(part, int) or (isinstance(part, str) and _SAFE_LOC_PART.fullmatch(part)):
+        return part
+    return "<redacted>"
+
+
+async def validation_error_handler(_request: Request, exc: Exception) -> JSONResponse:
+    """422 sem eco do conteúdo enviado (I-TR-17, T-20).
+
+    Mantém o formato `{"detail": [{"type", "loc", "msg"}]}` do FastAPI, mas remove
+    `input`, `ctx` e `url`, e troca por `<redacted>` partes de `loc` que não sejam nomes
+    simples de campo (uma chave extra escolhida pelo cliente pode conter o texto).
+    """
+    errors = exc.errors() if isinstance(exc, RequestValidationError) else []
+    detail = [{"type": error.get("type", "value_error"),
+               "loc": [_safe_loc(part) for part in error.get("loc", ())],
+               "msg": "Invalid request."} for error in errors]
+    return JSONResponse({"detail": detail}, status_code=422,
+                        headers={"Cache-Control": "no-store"})
 
 
 @health_router.get("/health")
@@ -55,9 +82,11 @@ def _build_trust(settings: Settings, clock: ClockPort) -> TrustApi:
         ),
         cache_ttl=timedelta(seconds=settings.trust_cache_ttl_seconds),
     )
+    parser, counter = AdaUrlParser(), SqlVerificationCounter(sessions, clock)
+    verify = VerifyIdentifier(state, parser, shared_unicode_security(), clock, counter)
     return TrustApi(
-        verify=VerifyIdentifier(state, AdaUrlParser(), clock,
-                                SqlVerificationCounter(sessions, clock)),
+        verify=verify,
+        message=VerifyMessage(verify, state, parser, clock, counter),
         registry=PublicRegistry(state, anchors),
     )
 
@@ -74,6 +103,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     )
     app.state.settings = settings
     app.state.trust = _build_trust(settings, clock)
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
 
     @app.middleware("http")
     async def correlate(

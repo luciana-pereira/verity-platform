@@ -21,9 +21,11 @@ from verity.trust.domain.model import (
     SignedDocument,
     TrustAnchors,
 )
+from verity.trust.domain.normalization import NormalizationError, normalize_reference_code
 from verity.trust.domain.reason_codes import ReasonCode
 
 SCHEMA_VERSION: Final = "1"
+_CODE_PREFIX: Final = re.compile(r"[A-Z0-9]{1,32}")
 MAX_ENTRIES: Final = 10_000
 _TIMESTAMP: Final = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 _HEX64: Final = re.compile(r"[0-9a-f]{64}")
@@ -165,13 +167,36 @@ def parse_payload(raw: Mapping[str, object]) -> RegistryPayload:
     )
 
 
+def _code_problem(payload: RegistryPayload, types: Mapping[str, ChannelType]) -> bool:
+    """D-2B-9: código normalizado, com prefixo declarado, vinculado só a canais."""
+    prefixes = payload.code_prefixes
+    if any(not _CODE_PREFIX.fullmatch(prefix) for prefix in prefixes):
+        return True
+    for entry in payload.entries:
+        if entry.channel_type is not ChannelType.INSTITUTION_REFERENCE_CODE:
+            continue
+        try:
+            normalized = normalize_reference_code(entry.normalized_value)
+        except NormalizationError:
+            return True
+        if normalized != entry.normalized_value or not normalized.startswith(prefixes):
+            return True
+        if any(types[bound] is ChannelType.INSTITUTION_REFERENCE_CODE
+               for bound in entry.bound_channels):
+            return True
+    return False
+
+
 def consistency_problem(payload: RegistryPayload) -> ReasonCode | None:
-    """Passo 12: ids únicos, `bound_channels` existentes, sem duplicata ACTIVE."""
+    """Passo 12: ids únicos, `bound_channels` existentes, códigos coerentes (D-2B-9), sem
+    duplicata ACTIVE."""
     ids = [entry.entry_id for entry in payload.entries]
     if len(ids) != len(set(ids)):
         return ReasonCode.SCHEMA_INVALID
-    known = set(ids)
-    if any(bound not in known for entry in payload.entries for bound in entry.bound_channels):
+    types = {entry.entry_id: entry.channel_type for entry in payload.entries}
+    if any(bound not in types for entry in payload.entries for bound in entry.bound_channels):
+        return ReasonCode.SCHEMA_INVALID
+    if _code_problem(payload, types):
         return ReasonCode.SCHEMA_INVALID
     active = [(e.channel_type, e.normalized_value) for e in payload.entries
               if e.status is EntryStatus.ACTIVE]

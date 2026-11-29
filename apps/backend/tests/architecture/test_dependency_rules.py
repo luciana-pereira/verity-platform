@@ -1,7 +1,7 @@
 """Regras de dependência DR-01 a DR-06 (docs/architecture/c4.md), verificadas com `ast`.
 
 As regras são escritas por camada e contexto, para valerem também quando novos contextos
-chegarem. Hoje existem `verity.shared` e `verity.trust` (Fatia 2A).
+chegarem. Hoje existem `verity.shared` e `verity.trust` (Fatias 2A e 2B).
 """
 
 import ast
@@ -78,12 +78,22 @@ def _layer(module: Module) -> str | None:
     return None
 
 
+_OUTER_LAYERS = frozenset({"application", "infrastructure", "presentation"})
+
+
 def dr01(module: Module) -> list[str]:
-    return _hits(module, FRAMEWORKS) if _layer(module) in {"domain", "kernel"} else []
+    """Domínio e kernel: sem frameworks e sem camadas externas (presentation → application →
+    domain), de nenhum contexto, nem a raiz de composição."""
+    if _layer(module) not in {"domain", "kernel"}:
+        return []
+    outward = [i for i in module.imports if i.startswith("verity.")
+               and (_OUTER_LAYERS & set(i.split(".")) or i == COMPOSITION_ROOT)]
+    return sorted({*_hits(module, FRAMEWORKS), *outward})
 
 
 def dr02(module: Module) -> list[str]:
-    if _layer(module) != "application":
+    """`application` e `domain` não importam `infrastructure` (D-ARCH-1)."""
+    if _layer(module) not in {"application", "domain"}:
         return []
     return sorted(i for i in module.imports if ".infrastructure" in f".{i}")
 
@@ -189,6 +199,31 @@ def test_backend_source_never_handles_private_keys() -> None:
         assert not [m for m in PRIVATE_KEY_MARKERS if m.lower() in text.lower()], path.name
 
 
+LLM_AND_RESOLVERS = ("openai", "anthropic", "transformers", "langchain", "llama_cpp",
+                     "dns", "dnspython", "whois", "tldextract")
+
+
+def test_no_llm_dns_or_network_anywhere_in_backend() -> None:
+    # ADR-0008 e design §3.1: extração e verificação sem LLM, DNS nem rede.
+    forbidden = (*NETWORK, *LLM_AND_RESOLVERS)
+    violations = {m.name: hits for m in SOURCE if (hits := _hits(m, forbidden))}
+    assert violations == {}
+
+
+def test_unicode_data_is_read_only_by_its_adapter() -> None:
+    owner = SRC_DIR / "verity" / "trust" / "infrastructure" / "unicode_security.py"
+    readers = {path for path in SRC_DIR.rglob("*.py")
+               if "unicode_data" in path.read_text(encoding="utf-8")}
+    assert readers == {owner}
+
+
+def test_message_text_is_never_passed_to_loggers() -> None:
+    # I-TR-17, T-20: o use case de mensagem só registra o tipo da exceção.
+    source = (SRC_DIR / "verity" / "trust" / "application" / "message.py").read_text("utf-8")
+    calls = [line.strip() for line in source.splitlines() if "logger." in line]
+    assert calls and all("text" not in call for call in calls)
+
+
 def test_env_example_has_no_private_key_path() -> None:
     # Q-SEC-7.
     env_example = BACKEND_DIR.parents[1] / ".env.example"
@@ -212,6 +247,12 @@ def test_migrations_only_touch_shared_infrastructure() -> None:
         ("DR-05", "verity.trust.presentation.api", "from verity.shared.infrastructure.db import X"),
         ("DR-06", "verity.trust.application.s", "import signer.cli"),
         ("DR-01", "verity.trust.domain.v", "from trust_core.ed25519 import verify"),
+        ("DR-01", "verity.trust.domain.x", "from verity.trust.application.ports import P"),
+        ("DR-01", "verity.trust.domain.x", "from ..presentation import api"),
+        ("DR-01", "verity.trust.domain.x", "from verity.incident.application import uc"),
+        ("DR-01", "verity.shared.kernel.x", "from verity.shared.infrastructure.db import R"),
+        ("DR-01", "verity.trust.domain.x", "import verity.main"),
+        ("DR-02", "verity.trust.domain.x", "from verity.trust.infrastructure.adapters import a"),
         ("DR-01", "verity.trust.domain.n", "import ada_url"),
         ("DR-03", "verity.incident.application.x", "from verity.trust.infrastructure import a"),
     ],

@@ -5,7 +5,7 @@
 - Revisão integrada (2026-11-28): ADR-0016 aceito; `increaseAllowance` e `decreaseAllowance` saíram do catálogo v1 (Q-TX-2); transferência nativa para EOA distinguida de chamada com valor para contrato (Q-TX-8); contratos sintéticos autorizados só para testes futuros em Anvil local (Q-TX-4); `permit` fica para v2 (Q-TX-6). O `RuleSet` v1.0.0 nunca foi publicado; as regras foram ajustadas antes da primeira publicação e mantêm a versão 1.0.0.
 - Domínio: `docs/domain/transaction-intelligence.md` (UC-TX, I-TX, AC-TX).
 - Decisões: ADR-0005, ADR-0008, ADR-0010, ADR-0015, ADR-0016; `docs/architecture/decision-register.md`.
-- Sequências: `docs/architecture/sequences.md` SQ-07 e SQ-10. Ameaças: `docs/security/threat-model.md` T-13 a T-17, T-28 a T-35.
+- Sequências: `docs/architecture/sequences.md` SQ-07 e SQ-10. Ameaças: `docs/security/threat-model.md` T-13 a T-17, T-28 a T-35. Regras de engenharia: `docs/delivery/engineering-rules.md` §5.
 
 Princípios deste design:
 - O resultado nunca diz que uma transação é segura. Não existe nível `SAFE`.

@@ -26,5 +26,12 @@ O código deste repositório é distribuído sob a licença MIT (`LICENSE`). Os 
 - Licenças: 3-Clause BSD (web-platform-tests contributors), texto em `apps/backend/tests/vectors/wpt/UPSTREAM-LICENSE.md`; `IdnaTestV2.json` deriva dos dados de teste do Unicode, sob Unicode License v3, texto em `apps/backend/tests/vectors/wpt/UNICODE-LICENSE.txt`.
 - Detalhes e SHA-256: `apps/backend/tests/vectors/wpt/SOURCES.md`.
 
+## Unicode 15.0.0: dados de confusáveis e scripts (runtime)
+- Arquivos: `apps/backend/src/verity/trust/infrastructure/unicode_data/confusables.txt`, `Scripts.txt`, `ScriptExtensions.txt` e `PropertyValueAliases.txt`.
+- Origem: https://www.unicode.org/Public/15.0.0/ (UCD) e https://www.unicode.org/Public/security/15.0.0/ (UTS #39), sem modificação.
+- Uso: em runtime, pelos sinais `LOOKALIKE_SUSPECTED` e `MIXED_SCRIPT` (D-2B-3).
+- Licença: Unicode License v3, texto em `apps/backend/src/verity/trust/infrastructure/unicode_data/UNICODE-LICENSE.txt`.
+- Detalhes e SHA-256: `apps/backend/src/verity/trust/infrastructure/unicode_data/SOURCES.md`.
+
 ## Dependências Python do backend
 Versões, hashes e origem em `apps/backend/uv.lock` (Q-DEP-1). Inventário de licenças pendente para a publicação pública.
