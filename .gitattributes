@@ -12,3 +12,6 @@
 *.woff binary
 *.woff2 binary
 *.zip binary
+# Vetores criptográficos e avisos de terceiros: bytes originais, sem conversão de fim de
+# linha nem checagem de espaços (o aviso de licença de origem usa CRLF)
+packages/trust-core/test-vectors/** -text -whitespace
