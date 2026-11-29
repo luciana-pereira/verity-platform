@@ -1,0 +1,55 @@
+# Third-party notices
+
+
+O código deste repositório é distribuído sob a licença MIT (`LICENSE`). Os itens abaixo são de terceiros e mantêm a licença de origem.
+
+## JSON Canonicalization Scheme: vetores de teste
+- Arquivos: `packages/trust-core/test-vectors/jcs/rfc8785-cyberphone/input/*.json` e `packages/trust-core/test-vectors/jcs/rfc8785-cyberphone/output/*.json`.
+- Origem: https://github.com/cyberphone/json-canonicalization (`testdata/`, commit `32a48195b9b20fe67b1795e39e4509f14d860b45`), sem modificação.
+- Uso: testes de conformidade do `trust_core.jcs` (RFC 8785); não são distribuídos em runtime.
+- Copyright 2018 Anders Rundgren.
+- Licença: Apache License 2.0. Aviso original em `packages/trust-core/test-vectors/jcs/rfc8785-cyberphone/UPSTREAM-LICENSE`; texto integral em `packages/trust-core/test-vectors/jcs/rfc8785-cyberphone/LICENSE-2.0.txt`.
+- Detalhes e SHA-256: `packages/trust-core/test-vectors/jcs/SOURCES.md`.
+
+## Dependências Python do backend
+Versões, hashes e origem (PyPI) em `apps/backend/uv.lock` (Q-DEP-1). As dependências não são copiadas para o repositório; são instaladas pelo `uv` a partir do lock. Licenças lidas dos metadados dos pacotes instalados (`License-Expression` ou classificadores); `colorama` só é instalado no Windows. "execução" = dependência direta ou transitiva de `[project].dependencies`; "desenvolvimento" = grupo `dev` (testes, lint e tipos), fora da aplicação em execução.
+
+| Pacote | Versão | Licença | Uso |
+|---|---|---|---|
+| alembic | 1.20.1 | MIT | execução |
+| annotated-doc | 0.0.7 | MIT | execução |
+| annotated-types | 0.8.0 | MIT | execução |
+| anyio | 4.16.0 | MIT | execução |
+| ast-serialize | 0.13.1 | MIT | desenvolvimento |
+| certifi | 2026.11.20 | MPL-2.0 | desenvolvimento |
+| click | 8.5.1 | BSD-3-Clause | execução |
+| colorama | 0.4.6 | BSD-3-Clause | desenvolvimento |
+| fastapi | 0.165.0 | MIT | execução |
+| h11 | 0.16.0 | MIT | execução |
+| httpcore | 1.0.9 | BSD-3-Clause | desenvolvimento |
+| httpx | 0.28.1 | BSD-3-Clause | desenvolvimento |
+| idna | 3.20 | BSD-3-Clause | execução |
+| iniconfig | 2.3.1 | MIT | desenvolvimento |
+| librt | 0.17.0 | MIT | desenvolvimento |
+| mako | 1.4.3 | MIT | execução |
+| markupsafe | 3.0.4 | BSD-3-Clause | execução |
+| mypy | 2.4.1 | MIT | desenvolvimento |
+| mypy-extensions | 1.2.0 | MIT | desenvolvimento |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | execução |
+| packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | desenvolvimento |
+| pathspec | 1.1.1 | MPL-2.0 | desenvolvimento |
+| pluggy | 1.7.0 | MIT | desenvolvimento |
+| pydantic | 2.14.4 | MIT | execução |
+| pydantic-core | 2.50.5 | MIT | execução |
+| pydantic-settings | 2.16.3 | MIT | execução |
+| pygments | 2.21.0 | BSD-2-Clause | desenvolvimento |
+| pytest | 9.2.0 | MIT | desenvolvimento |
+| python-dotenv | 1.2.4 | BSD-3-Clause | execução |
+| ruff | 0.17.6 | MIT | desenvolvimento |
+| sqlalchemy | 2.1.9 | MIT | execução |
+| starlette | 1.10.0 | BSD-3-Clause | execução |
+| typing-extensions | 4.16.0 | PSF-2.0 | execução |
+| typing-inspection | 0.4.5 | MIT | execução |
+| uvicorn | 0.54.0 | BSD-3-Clause | execução |
+
+`pip-audit` 2.10.1 é executado via `uvx` e não faz parte do lock. Nenhum asset de terceiros (imagens, fontes, mascote) está incluído nesta entrega.

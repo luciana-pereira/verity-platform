@@ -1,0 +1,17 @@
+# Normaliza arquivos de texto para LF no repositório e no checkout
+* text=auto eol=lf
+
+# Binários: sem conversão
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+# Vetores criptográficos e avisos de terceiros: bytes originais, sem conversão de fim de
+# linha nem checagem de espaços (o aviso de licença de origem usa CRLF)
+packages/trust-core/test-vectors/** -text -whitespace
