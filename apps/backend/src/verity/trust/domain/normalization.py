@@ -1,0 +1,106 @@
+"""IdentifierNormalizer (ADR-0010; docs/domain/trust-identity.md §6).
+
+Correspondência posterior é por igualdade exata do valor normalizado (I-TR-11).
+Hosts IP são recusados (D-F2-4). Sinais de lookalike e mistura de scripts ficam para a 2B.
+"""
+
+import re
+from typing import Final
+
+from verity.trust.domain.model import SUPPORTED_INPUT_TYPES, ChannelType, NormalizedIdentifier
+from verity.trust.domain.ports import UrlParseError, UrlParserPort
+from verity.trust.domain.reason_codes import ReasonCode
+
+MAX_INPUT_LENGTH: Final = 2048  # P-TR-04
+MAX_EMAIL_LOCAL: Final = 64
+_HOST_FORBIDDEN: Final = re.compile(r"[\s/?#@:\[\]\\\x00-\x1f\x7f]")
+_LOCAL_FORBIDDEN: Final = re.compile(r"[\s\"<>()\[\]\\,;:@\x00-\x1f\x7f]")
+_CONTROL: Final = re.compile(r"[\x00-\x1f\x7f]")
+_PHONE_SEPARATORS: Final = re.compile(r"[ ().-]")
+_E164: Final = re.compile(r"\+[1-9][0-9]{1,14}")
+
+
+class NormalizationError(ValueError):
+    def __init__(self, reason: ReasonCode) -> None:
+        super().__init__(reason.value)
+        self.reason = reason
+
+
+def _fail(reason: ReasonCode) -> NormalizationError:
+    return NormalizationError(reason)
+
+
+def _host(hostname: str) -> str:
+    """Remove um único ponto final e recusa rótulos vazios."""
+    host = hostname[:-1] if hostname.endswith(".") else hostname
+    if not host or any(label == "" for label in host.split(".")):
+        raise _fail(ReasonCode.INPUT_INVALID)
+    return host
+
+
+def _normalize_domain(raw: str, parser: UrlParserPort) -> str:
+    if _HOST_FORBIDDEN.search(raw):
+        raise _fail(ReasonCode.INPUT_INVALID)
+    try:
+        parsed = parser.parse(f"https://{raw}/")
+    except UrlParseError as error:
+        raise _fail(ReasonCode.NORMALIZATION_FAILED) from error
+    if parsed.is_ip:
+        raise _fail(ReasonCode.INPUT_INVALID)
+    return _host(parsed.hostname)
+
+
+def _normalize_url_origin(raw: str, parser: UrlParserPort) -> str:
+    # O WHATWG remove tab e quebra de linha no meio da URL; aqui isso é entrada inválida,
+    # para que um caractere oculto não produza correspondência.
+    if _CONTROL.search(raw):
+        raise _fail(ReasonCode.INPUT_INVALID)
+    try:
+        parsed = parser.parse(raw)
+    except UrlParseError as error:
+        raise _fail(ReasonCode.INPUT_INVALID) from error
+    if parsed.scheme != "https":
+        raise _fail(ReasonCode.UNSUPPORTED_SCHEME)
+    if parsed.username or parsed.password:
+        raise _fail(ReasonCode.USERINFO_PRESENT)
+    if parsed.is_ip:
+        raise _fail(ReasonCode.INPUT_INVALID)
+    host = _host(parsed.hostname)
+    # O parser WHATWG já omite a porta padrão 443; porta explícita diferente é identidade.
+    return f"https://{host}:{parsed.port}" if parsed.port else f"https://{host}"
+
+
+def _normalize_email(raw: str, parser: UrlParserPort) -> str:
+    local, separator, domain = raw.rpartition("@")
+    if (not separator or not local or len(local) > MAX_EMAIL_LOCAL
+            or _LOCAL_FORBIDDEN.search(local)):
+        raise _fail(ReasonCode.INPUT_INVALID)
+    # Parte local preservada; domínio normalizado como host (ADR-0010).
+    return f"{local}@{_normalize_domain(domain, parser)}"
+
+
+def _normalize_phone(raw: str) -> str:
+    compact = _PHONE_SEPARATORS.sub("", raw)
+    if not _E164.fullmatch(compact):
+        raise _fail(ReasonCode.INPUT_INVALID)
+    return compact
+
+
+def normalize(channel_type: ChannelType, raw: str, parser: UrlParserPort) -> NormalizedIdentifier:
+    """Normaliza a entrada ou lança `NormalizationError` com o motivo."""
+    if channel_type not in SUPPORTED_INPUT_TYPES:
+        raise _fail(ReasonCode.INPUT_INVALID)
+    if len(raw) > MAX_INPUT_LENGTH:
+        raise _fail(ReasonCode.INPUT_INVALID)
+    text = raw.strip()
+    if not text:
+        raise _fail(ReasonCode.INPUT_INVALID)
+    if channel_type is ChannelType.URL_ORIGIN:
+        value = _normalize_url_origin(text, parser)
+    elif channel_type is ChannelType.DOMAIN:
+        value = _normalize_domain(text, parser)
+    elif channel_type is ChannelType.EMAIL:
+        value = _normalize_email(text, parser)
+    else:
+        value = _normalize_phone(text)
+    return NormalizedIdentifier(channel_type, value)

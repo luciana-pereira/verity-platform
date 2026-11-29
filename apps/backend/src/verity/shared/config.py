@@ -1,12 +1,13 @@
 """Configuração tipada lida do ambiente.
 
-A chave privada do registro nunca é lida pelo backend (ADR-0013): variáveis como
-ED25519_PRIVATE_KEY_PATH são ignoradas por `extra="ignore"` e não têm campo aqui.
+A chave privada do registro nunca é lida pelo backend (ADR-0013): não existe campo para
+ela, e variáveis desconhecidas são ignoradas (`extra="ignore"`).
 """
 
+from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 AppEnv = Literal["local-dev", "test", "demo-public"]
@@ -19,6 +20,14 @@ class Settings(BaseSettings):
     app_env: AppEnv = "local-dev"
     database_url: str = "sqlite:///./data/verity.db"
     log_level: LogLevel = "INFO"
+
+    # Trust, Fatia 2A (D-F2-3): arquivos somente leitura; ausentes => UNABLE_TO_CONFIRM.
+    trust_anchors_path: Path | None = None
+    registry_document_path: Path | None = None
+    # P-TR-01 a P-TR-03 (Q-TR-2, Q-TM-2). Configuráveis só para baixo do valor decidido.
+    registry_max_validity_hours: int = Field(default=24, ge=1, le=24)
+    trust_cache_ttl_seconds: int = Field(default=300, ge=1, le=300)
+    trust_clock_skew_seconds: int = Field(default=60, ge=0, le=60)
 
     @field_validator("database_url")
     @classmethod

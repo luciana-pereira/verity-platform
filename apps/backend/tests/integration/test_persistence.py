@@ -26,8 +26,9 @@ def _append(sessions: sessionmaker[Session], clock: FixedClock, count: int) -> N
                        context="trust")
 
 
-def test_migration_creates_only_shared_tables(engine: Engine) -> None:
-    assert set(inspect(engine).get_table_names()) - {"alembic_version"} == SHARED_TABLES
+def test_migrations_create_only_expected_tables(engine: Engine) -> None:
+    tables = set(inspect(engine).get_table_names()) - {"alembic_version"}
+    assert tables == SHARED_TABLES | {"trust_watermarks"}
 
 
 def test_audit_chain_persists_and_verifies(sessions: sessionmaker[Session],
