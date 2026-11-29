@@ -26,8 +26,8 @@ def _chain(length: int) -> list[AuditEntry]:
 
 
 def test_entry_hashes_are_pinned() -> None:
-    # Hashes calculados com a serialização provisória anterior; a troca para trust-core
-    # (JCS completo) não pode alterá-los. Inclui não ASCII, aspas e barra invertida.
+    # Hashes fixos: qualquer mudança no prefixo ou na serialização JCS quebra a cadeia já
+    # gravada e precisa falhar aqui. Inclui não ASCII, aspas e barra invertida.
     first = build_entry(None, actor="admin-1", action="CHANNEL_REVOKED", target="ch-1",
                         context="trust", occurred_at="2026-11-28T12:00:00.000000Z")
     second = build_entry(first, actor="operação-ç", action="KEY_REVOKED",
