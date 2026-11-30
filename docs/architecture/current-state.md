@@ -4,8 +4,8 @@ Fonte versionada de "como funciona hoje" (QA-MT-04). Atualizar ao concluir entre
 
 ## Resumo
 - Produto: VERITY by OneMind, HackLab Glina, Desafio 10.
-- Fase: implementação. Entregues: Fatia 1 (Shared Kernel), Fatia 2A (caminho de verificação Trust, D-F2-1) e Fatia 2B (código de referência, `MESSAGE_TEXT` e sinais Unicode, D-2B-1).
-- Não existem ainda: `WALLET`, publicação, aprovação dupla, sessões, rate limit, Offline Signer (`signer/`), frontend (`apps/frontend/`), contratos (`contracts/`) nem infraestrutura (`infra/`).
+- Fase: implementação. Entregues: Fatia 1 (Shared Kernel), Fatia 2A (caminho de verificação Trust, D-F2-1), Fatia 2B (código de referência, `MESSAGE_TEXT` e sinais Unicode, D-2B-1) e Fatia 3 (Offline Signer, CLI local).
+- Não existem ainda: `WALLET`, publicação, aprovação dupla, sessões, rate limit, rotação de chave, frontend (`apps/frontend/`), contratos (`contracts/`) nem infraestrutura (`infra/`).
 - Todos os requisitos e controles estão `planned`, exceto SC-22 (isolamento do laboratório), que está `pending official lab`. Laboratório: `pending official lab`.
 
 ## Arquitetura implementada
@@ -25,6 +25,8 @@ Fonte versionada de "como funciona hoje" (QA-MT-04). Atualizar ao concluir entre
 Portas (DR-02, D-ARCH-1): `trust/application/ports.py` para casos de uso (`TrustAnchorSource`, `RegistryDocumentSource`, `TrustStateStore`, `VerificationCounter`); `trust/domain/ports.py` para serviços de domínio (`UrlParserPort`, `UnicodeSecurityPort`, `SignatureVerifierPort`); `ClockPort` no Shared Kernel.
 
 `packages/trust-core/` contém `trust_core.jcs` (RFC 8785, biblioteca padrão, Q-DEP-2), `trust_core.envelope` (bytes assinados, `key_id`, `document_hash`, base64url; D-F2-2) e `trust_core.ed25519` (somente verificação, `cryptography`, Q-DEP-3; o pacote raiz não o importa). Vetores em `packages/trust-core/test-vectors/`; vetores WHATWG/IDNA em `apps/backend/tests/vectors/wpt/`; terceiros listados em `THIRD_PARTY_NOTICES.md`. O backend consome o trust-core pelo caminho `../../packages/trust-core/src` (pytest, mypy, `alembic.ini`, `PYTHONPATH`), sem empacotamento.
+
+`signer/` (Offline Signer, ADR-0013) é uma CLI local com ambiente próprio (`signer/pyproject.toml` e `signer/uv.lock`, mesmas versões fixadas: `cryptography` 50.0.2). Comandos `keygen` (Ed25519, PKCS#8 PEM cifrado com senha, `0600`, sem sobrescrever), `sign` (valida schema v1, vigência, `key_id` e documento anterior; resumo e confirmação explícita; envelope `{payload, signature, key_id}` via `trust_core`; registro local de assinaturas sem segredos) e `verify` (`trust_core.ed25519`). Não importa `apps/backend` nem usa rede, banco ou variáveis de ambiente. Demonstração de ponta a ponta com o backend: `scripts/demo-offline-signer.sh`.
 
 Executar em `apps/backend`: `PYTHONPATH=src:../../packages/trust-core/src uv run uvicorn verity.main:create_app --factory`. Testes (incluem os de `trust-core`): `uv run pytest`, `uv run ruff check . ../../packages/trust-core`, `uv run mypy`.
 
@@ -50,7 +52,7 @@ Fixadas em `apps/backend/pyproject.toml` e `apps/backend/uv.lock` (com hashes, `
 - Sinais Unicode são heurísticos: não detectam typosquatting nem homóglifos fora do `confusables.txt`; ausência de sinal não indica segurança.
 - Posições `start`/`end` de `MESSAGE_TEXT` são índices de code point.
 - Cache do documento em memória (instância única).
-- Sem documento assinado para a demo até existir o Offline Signer: sem ele, a verificação responde `UNABLE_TO_CONFIRM`.
+- O documento da demo é assinado localmente pelo Offline Signer; não há publicação automática no backend (D-F2-3: arquivos somente leitura).
 
 ## Decisões vigentes
 Fonte única: `docs/architecture/decision-register.md`. ADRs aceitos: ADR-0001 a ADR-0017 em `docs/architecture/decisions/`. Repositório: configurações locais de ferramentas de desenvolvimento não são versionadas (D-REPO-1).

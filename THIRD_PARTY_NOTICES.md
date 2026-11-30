@@ -76,4 +76,26 @@ Versões, hashes e origem (PyPI) em `apps/backend/uv.lock` (Q-DEP-1, Q-DEP-3, Q-
 | typing-inspection | 0.4.5 | MIT | execução |
 | uvicorn | 0.54.0 | BSD-3-Clause | execução |
 
+## Dependências Python do Offline Signer
+Versões, hashes e origem (PyPI) em `signer/uv.lock`, mesmas versões fixadas do backend (Q-DEP-1, Q-DEP-3). Instaladas pelo `uv` a partir do lock, fora do repositório.
+
+| Pacote | Versão | Licença | Uso |
+|---|---|---|---|
+| ast-serialize | 0.13.1 | MIT | desenvolvimento |
+| cffi | 2.1.1 | MIT-0 | execução |
+| colorama | 0.4.6 | BSD-3-Clause | desenvolvimento |
+| cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | execução |
+| iniconfig | 2.3.1 | MIT | desenvolvimento |
+| librt | 0.17.0 | MIT | desenvolvimento |
+| mypy | 2.4.1 | MIT | desenvolvimento |
+| mypy-extensions | 1.2.0 | MIT | desenvolvimento |
+| packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | desenvolvimento |
+| pathspec | 1.1.1 | MPL-2.0 | desenvolvimento |
+| pluggy | 1.7.0 | MIT | desenvolvimento |
+| pycparser | 3.12 | BSD-3-Clause | execução |
+| pygments | 2.21.0 | BSD-2-Clause | desenvolvimento |
+| pytest | 9.2.0 | MIT | desenvolvimento |
+| ruff | 0.17.6 | MIT | desenvolvimento |
+| typing-extensions | 4.16.0 | PSF-2.0 | desenvolvimento |
+
 `pip-audit` 2.10.1 é executado via `uvx` e não faz parte do lock. Nenhum asset de terceiros (imagens, fontes, mascote) está incluído nesta entrega.

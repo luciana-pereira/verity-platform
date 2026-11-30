@@ -4,7 +4,7 @@ VERITY propõe tornar a confiança verificável e compreensível antes de o inve
 
 Projeto desenvolvido para um desafio de hackathon do HackLab (`docs/delivery/release-checklist.md`).
 
-> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519) e a verificação pública do contexto Trust & Identity: identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo. Não existem ainda publicação do registro pelo backend, administração, os contextos Transaction Intelligence, Security Assurance e Incident Response, nem interface web. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
+> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro) e a verificação pública do contexto Trust & Identity: identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo. Não existem ainda publicação do registro pelo backend, administração, os contextos Transaction Intelligence, Security Assurance e Incident Response, nem interface web. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
 
 ## Sumário
 
@@ -76,6 +76,18 @@ Caminhos curtos relativos a `apps/backend/src/verity/trust/`.
 | `WALLET` | Não suportado: retorna `INPUT_TYPE_NOT_SUPPORTED` | `domain/model.py` |
 | Registro, âncoras e documento | Parcial: lidos de arquivos somente leitura (`TRUST_ANCHORS_PATH`, `REGISTRY_DOCUMENT_PATH`); sem publicação nem aprovação dupla | `infrastructure/` |
 
+### Offline Signer
+
+Caminhos relativos a `signer/`. Ferramenta local, sem rede, banco nem servidor, com ambiente próprio (ADR-0013, DR-06).
+
+| Item | Situação | Onde |
+|---|---|---|
+| `keygen`: par Ed25519; chave privada PKCS#8 PEM cifrada com senha, permissão `0600`, sem sobrescrever | Implementado | `src/verity_signer/keys.py` |
+| `sign`: valida schema v1, vigência (até 24 h, `not_before` recente), `key_id` e documento anterior; mostra resumo e exige confirmação; grava registro local de assinaturas sem segredos | Implementado | `src/verity_signer/registry.py`, `cli.py` |
+| `verify`: confere a assinatura com a chave pública | Implementado | `cli.py` |
+| Demonstração ponta a ponta com o backend (assinatura válida e adulterada) | Implementado | `scripts/demo-offline-signer.sh` |
+| Perfis de declaração de chave e de checkpoint de auditoria, rotação, pedido de assinatura preparado pelo backend | Não implementado | — |
+
 ### Shared Kernel e trust-core
 
 Na coluna "Onde", caminhos curtos são relativos a `apps/backend/src/verity/shared/`.
@@ -106,7 +118,7 @@ O banco guarda auditoria, outbox, contadores e a marca d'água anti-rollback; o 
 Nada desta lista está implementado nesta branch. O detalhamento está nos documentos indicados.
 
 - **Trust & Identity (restante):** `WALLET`, publicação do registro pelo backend, aprovação dupla, rotação e revogação de chave, rate limit da verificação pública (`docs/domain/trust-identity.md`, `specs/trust-verification/`, ADR-0014).
-- **Offline Signer:** assinatura fora do processo web, na estação do custodiante (ADR-0013, `docs/security/key-management.md`).
+- **Offline Signer (restante):** perfis de declaração de chave e de checkpoint de auditoria, rotação e pedido de assinatura preparado pelo backend (ADR-0013, `docs/security/key-management.md`).
 - **Transaction Intelligence:** decodificação de chamadas EVM por catálogo fechado e simulação só em Anvil local, chain ID 31337 (`docs/domain/transaction-intelligence.md`, ADR-0005, ADR-0016).
 - **Security Assurance:** registro de achados, correções e testes de regressão do laboratório. Estado: **`pending official lab`**; nenhum alvo vulnerável é criado e nenhum teste ofensivo é executado até a confirmação do laboratório oficial (ADR-0006, `specs/security-lab/`).
 - **Incident Response:** incidente, linha do tempo e playbook de exercício de 30 minutos (`docs/domain/incident-response.md`, `specs/incident-response/`).
@@ -118,7 +130,7 @@ Nada desta lista está implementado nesta branch. O detalhamento está nos docum
 
 - **Modular Monolith** com quatro Bounded Contexts e Shared Kernel; sem microsserviços no MVP (ADR-0001).
 - **DDD, Clean Architecture e Ports & Adapters:** `presentation → application → domain`; `infrastructure` implementa portas; o domínio não importa framework, banco nem biblioteca concreta (ADR-0002, DR-01 a DR-05 em `docs/architecture/c4.md`).
-- **Isolamento do signer (planejado):** `signer/` e `apps/backend` não importam um ao outro; ambos podem usar `packages/trust-core/`, que não importa rede, banco nem framework web (DR-06).
+- **Isolamento do signer:** `signer/` e `apps/backend` não importam um ao outro (verificado por teste de arquitetura); ambos podem usar `packages/trust-core/`, que não importa rede, banco nem framework web (DR-06).
 - **SQLite no MVP**, com SQLAlchemy 2 e Alembic; PostgreSQL só como evolução (ADR-0004). Instância única.
 - **Canonicalização JCS** dos payloads assinados e encadeados (ADR-0010).
 - **Auditoria encadeada por hash** (ADR-0012) e **transactional outbox** para eventos críticos (ADR-0015).
@@ -171,6 +183,8 @@ Estrutura atual desta branch. A árvore de destino está em `docs/architecture/d
 │   ├── src/trust_core/             # JCS (RFC 8785), envelope, verificação Ed25519
 │   ├── tests/
 │   └── test-vectors/               # jcs/, ed25519/, registry/v1/ (origem e SHA-256 em cada SOURCES.md)
+├── signer/                         # Offline Signer: CLI local (keygen, sign, verify), ambiente próprio
+├── scripts/                        # demonstração signer + backend
 ├── docs/                           # produto, arquitetura, ADRs, domínio, segurança, testes, entrega
 ├── specs/                          # requisitos e design por contexto
 ├── .env.example
@@ -257,6 +271,16 @@ curl -s -X POST http://127.0.0.1:8000/api/v1/verifications \
 
 Sem registro configurado, a resposta é `UNABLE_TO_CONFIRM` com `REGISTRY_UNAVAILABLE`, e as rotas `/api/v1/registry/*` respondem 503.
 
+### Demonstração com o Offline Signer
+
+Depois de `uv sync --frozen` em `apps/backend` e em `signer`, a partir da raiz do repositório:
+
+```bash
+bash scripts/demo-offline-signer.sh
+```
+
+O script cria, num diretório temporário fora do repositório, uma chave e um registro sintéticos, assina com o signer e consulta o backend: o documento íntegro dá `RECOGNIZED`, e o adulterado dá `UNABLE_TO_CONFIRM` com `SIGNATURE_INVALID`.
+
 ## Testes e verificações
 
 Comandos executados em `apps/backend`:
@@ -270,6 +294,16 @@ uv lock --check                                # lock coerente com pyproject.tom
 uv export --frozen --format requirements-txt --no-emit-project -o /tmp/verity-requirements.txt
 uvx --from pip-audit==2.10.1 pip-audit --strict --require-hashes --disable-pip \
   -r /tmp/verity-requirements.txt               # vulnerabilidades conhecidas
+```
+
+Offline Signer, em `signer`:
+
+```bash
+uv sync --frozen
+uv run pytest
+uv run ruff check .
+uv run mypy
+uv lock --check
 ```
 
 Integridade dos vetores JCS de terceiros, a partir da raiz do repositório:
@@ -320,7 +354,7 @@ Limitações conhecidas:
 - Vetores JCS de `packages/trust-core/test-vectors/jcs/rfc8785-cyberphone/`: Apache License 2.0, Copyright 2018 Anders Rundgren, sem modificação; não são relicenciados como MIT (`packages/trust-core/test-vectors/jcs/SOURCES.md`).
 - Tabela do Apêndice B da RFC 8785 transcrita com citação.
 - Vetores Ed25519 do Wycheproof (Apache License 2.0), vetores WHATWG URL e IDNA do web-platform-tests (3-Clause BSD; dados derivados do Unicode) e dados Unicode 15.0.0 usados em execução (Unicode License v3); origem e SHA-256 nos `SOURCES.md` indicados em `THIRD_PARTY_NOTICES.md`.
-- Dependências Python: licenças permissivas, exceto MPL-2.0 (copyleft fraco, por arquivo) em `certifi` e `pathspec`, usadas só em desenvolvimento; inventário em `THIRD_PARTY_NOTICES.md`.
+- Dependências Python do backend e do Offline Signer: licenças permissivas, exceto MPL-2.0 (copyleft fraco, por arquivo) em `certifi` e `pathspec`, usadas só em desenvolvimento; inventário em `THIRD_PARTY_NOTICES.md`.
 - Imagens da mascote Lina não estão incluídas; quando forem, seguirão o kit oficial e o edital do evento.
 
 ## Documentação
