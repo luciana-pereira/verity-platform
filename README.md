@@ -4,7 +4,7 @@ VERITY propõe tornar a confiança verificável e compreensível antes de o inve
 
 Projeto desenvolvido para um desafio de hackathon do HackLab (`docs/delivery/release-checklist.md`).
 
-> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro) e a verificação pública do contexto Trust & Identity: identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo. Não existem ainda publicação do registro pelo backend, administração, os contextos Transaction Intelligence, Security Assurance e Incident Response, nem interface web. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
+> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro), a verificação pública do contexto Trust & Identity (identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo) e a interface web dessa verificação, servida pelo próprio backend. Não existem ainda publicação do registro pelo backend, administração nem os contextos Transaction Intelligence, Security Assurance e Incident Response. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
 
 ## Sumário
 
@@ -52,14 +52,14 @@ Usuários previstos (`docs/product/product-brief.md`):
 
 Jornadas previstas:
 
-1. Verificar canal ou link em menos de 10 segundos. **Parcial:** a API de verificação existe; a interface web e a meta de tempo não foram implementadas nem medidas.
+1. Verificar canal ou link em menos de 10 segundos. **Parcial:** a API e a interface web de verificação existem; a meta de tempo não foi medida.
 2. Entender o que uma transação autoriza antes de assinar. **Planejada.**
 3. Responder a incidente com responsabilidades e evidências. **Planejada.**
 4. Demonstrar correção de falha em laboratório autorizado. **Planejada** (`pending official lab`).
 
 ## O que está implementado
 
-Tudo abaixo tem testes automatizados em `apps/backend/tests/` ou `packages/trust-core/tests/`. Detalhes por módulo: `docs/architecture/current-state.md`.
+Tudo abaixo tem testes automatizados em `apps/backend/tests/`, `packages/trust-core/tests/`, `signer/tests/` ou `apps/frontend/src/test/`. Detalhes por módulo: `docs/architecture/current-state.md`.
 
 ### Trust & Identity
 
@@ -87,6 +87,23 @@ Caminhos relativos a `signer/`. Ferramenta local, sem rede, banco nem servidor, 
 | `verify`: confere a assinatura com a chave pública | Implementado | `cli.py` |
 | Demonstração ponta a ponta com o backend (assinatura válida e adulterada) | Implementado | `scripts/demo-offline-signer.sh` |
 | Perfis de declaração de chave e de checkpoint de auditoria, rotação, pedido de assinatura preparado pelo backend | Não implementado | — |
+
+### Frontend web
+
+Caminhos relativos a `apps/frontend/src/`. React, TypeScript `strict` e Vite (D-FE-1); consome só os endpoints acima.
+
+| Item | Situação | Onde |
+|---|---|---|
+| Verificação de mensagem (`/verifications/message`), com código de referência opcional (`/verifications` com `INSTITUTION_REFERENCE_CODE`) | Implementado | `App.tsx`, `api.ts` |
+| Verificação de canal (site, domínio, e-mail, telefone de teste, código de referência) | Implementado | `App.tsx`, `api.ts` |
+| Cartão de resultado com o estado recebido da API, motivos, versão do registro, horário, próxima ação segura e canais vinculados ao código | Implementado | `components/ResultCard.tsx`, `content.ts` |
+| Avisos de endereço parecido (`LOOKALIKE_SUSPECTED`) e de alfabetos misturados (`MIXED_SCRIPT`) | Implementado | `components/ResultCard.tsx` |
+| Indisponibilidade: erro de rede, 5xx ou resposta inválida viram "Não foi possível confirmar", nunca estado positivo | Implementado | `api.ts` |
+| Situação do registro assinado (vigente ou indisponível), via `GET /api/v1/registry/current` | Implementado | `App.tsx` |
+| Temas Claro, Escuro e Alto contraste (escolha salva, preferência do sistema ou `?theme=`) | Implementado | `theme.ts`, `styles.css` |
+| Lina com os 10 arquivos originais do kit do Hacklab, sem edição, pose escolhida pelo contexto (D-FE-3) | Implementado | `components/Lina.tsx`, `linaContext.ts`, `assets/lina/` |
+| Build servido pelo FastAPI na mesma origem da API; proxy `/api` do Vite em desenvolvimento (D-FE-2) | Implementado | `apps/backend/src/verity/main.py`, `apps/frontend/vite.config.ts` |
+| Textos em inglês e espanhol, telas de transação, incidente e evidências | Não implementado | — |
 
 ### Shared Kernel e trust-core
 
@@ -123,8 +140,8 @@ Nada desta lista está implementado nesta branch. O detalhamento está nos docum
 - **Security Assurance:** registro de achados, correções e testes de regressão do laboratório. Estado: **`pending official lab`**; nenhum alvo vulnerável é criado e nenhum teste ofensivo é executado até a confirmação do laboratório oficial (ADR-0006, `specs/security-lab/`).
 - **Incident Response:** incidente, linha do tempo e playbook de exercício de 30 minutos (`docs/domain/incident-response.md`, `specs/incident-response/`).
 - **Administração:** sessões opacas no servidor, RBAC, aprovação dupla e separação de funções (ADR-0011, ADR-0014).
-- **Frontend:** React, TypeScript `strict` e Vite, com a Lina como guia educativa determinística, nunca como selo de segurança (ADR-0007, `docs/architecture/blueprint.md` §11).
-- **Operação:** rate limiting, CORS restrito, CI e Docker Compose para desenvolvimento (`docs/architecture/deployment.md`, `docs/security/security-controls.md`).
+- **Frontend (restante):** catálogos de texto em inglês e espanhol e as telas de transação, incidente e evidências de segurança (`docs/delivery/engineering-rules.md` §3, `docs/architecture/blueprint.md` §11).
+- **Operação:** rate limiting, CI, Docker Compose para desenvolvimento e publicação da demonstração (`docs/architecture/deployment.md`, `docs/security/security-controls.md`).
 
 ## Arquitetura e princípios técnicos
 
@@ -161,6 +178,16 @@ Versões fixadas em `apps/backend/pyproject.toml` e travadas com hashes em `apps
 
 `packages/trust-core` depende só de `cryptography`. Dados Unicode 15.0.0 versionados (D-2B-3), sem dependência Python. Inventário completo de licenças: `THIRD_PARTY_NOTICES.md`.
 
+Frontend (`apps/frontend/`, D-FE-1), versões exatas em `package.json` e travadas com integridade em `package-lock.json`:
+
+| Uso | Pacote | Versão |
+|---|---|---|
+| Runtime | Node.js | 24 (`engines`: `>=24 <25`), com nvm |
+| Interface | React, React DOM | 19.3.1 |
+| Linguagem | TypeScript (`strict`) | 7.0.2 |
+| Build e servidor de desenvolvimento | Vite, `@vitejs/plugin-react` | 8.3.8, 6.3.0 |
+| Testes | Vitest, Testing Library (React), jsdom | 5.1.1, 16.3.3, 31.0.1 |
+
 ## Estrutura de diretórios
 
 Estrutura atual desta branch. A árvore de destino está em `docs/architecture/directory-tree.md`.
@@ -183,8 +210,9 @@ Estrutura atual desta branch. A árvore de destino está em `docs/architecture/d
 │   ├── src/trust_core/             # JCS (RFC 8785), envelope, verificação Ed25519
 │   ├── tests/
 │   └── test-vectors/               # jcs/, ed25519/, registry/v1/ (origem e SHA-256 em cada SOURCES.md)
+├── apps/frontend/                  # interface web: React, TypeScript, Vite (src/, src/assets/lina/, src/test/)
 ├── signer/                         # Offline Signer: CLI local (keygen, sign, verify), ambiente próprio
-├── scripts/                        # demonstração signer + backend
+├── scripts/                        # dev.sh (execução local com um comando) e demonstração signer + backend
 ├── docs/                           # produto, arquitetura, ADRs, domínio, segurança, testes, entrega
 ├── specs/                          # requisitos e design por contexto
 ├── .env.example
@@ -201,19 +229,22 @@ Pré-requisitos:
 
 - shell POSIX; os comandos foram verificados em Linux (WSL, Ubuntu 24.04);
 - [uv](https://docs.astral.sh/uv/) 0.13.9;
-- Python 3.12 (`apps/backend/.python-version`).
+- Python 3.12 (`apps/backend/.python-version`);
+- [nvm](https://github.com/nvm-sh/nvm) com Node.js 24 e npm (para o frontend); verificado com Node 24.22.3 e npm 11.19.1.
 
-O repositório é privado; o clone exige acesso. Até o merge da PR #1, o código está na branch `feat/fatia-1-shared-kernel`, e não na `master`.
+O repositório é privado; o clone exige acesso. Faça o checkout da branch que contém esta entrega; a `master` só recebe o conteúdo quando as PRs são integradas.
 
 ```bash
 git clone https://github.com/luciana-pereira/verity-platform.git
 cd verity-platform
-git switch feat/fatia-1-shared-kernel
-cd apps/backend
-uv sync --frozen
+# git switch <branch desta entrega>
+(cd apps/backend && uv sync --frozen)
+(cd signer && uv sync --frozen)
+source ~/.nvm/nvm.sh && nvm install 24 && nvm use 24
+(cd apps/frontend && npm ci)
 ```
 
-`--frozen` instala exatamente o que está em `uv.lock`, sem resolver de novo.
+`uv sync --frozen` e `npm ci` instalam exatamente o que está em `uv.lock` e `package-lock.json`, sem resolver de novo. Quem só quer executar a aplicação pode pular estes comandos: `scripts/dev.sh` faz as instalações que faltarem (seção "Execução com um comando").
 
 ## Configuração de ambiente
 
@@ -226,11 +257,12 @@ uv sync --frozen
 | `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | `INFO` |
 | `TRUST_ANCHORS_PATH` | Arquivo JSON de âncoras de confiança | ausente |
 | `REGISTRY_DOCUMENT_PATH` | Arquivo JSON do documento de registro assinado | ausente |
+| `FRONTEND_DIST_PATH` | Diretório do build do frontend (`apps/frontend/dist`), servido em `/` na mesma origem da API (D-FE-2). Ausente: só a API. Diretório inexistente: o backend não inicia. Não defina como vazio | ausente |
 | `REGISTRY_MAX_VALIDITY_HOURS` | 1 a 24 (P-TR-01) | 24 |
 | `TRUST_CACHE_TTL_SECONDS` | 1 a 300 (P-TR-02) | 300 |
 | `TRUST_CLOCK_SKEW_SECONDS` | 0 a 60 (P-TR-03) | 60 |
 
-Sem os dois arquivos de Trust, ou com documento inválido, expirado ou com assinatura que não confere, a verificação responde `UNABLE_TO_CONFIRM`. Os formatos estão em `docs/architecture/current-state.md` (Contratos). Nesta branch o documento precisa ser assinado fora do backend; o repositório não traz um registro pronto para execução.
+Sem os dois arquivos de Trust, ou com documento inválido, expirado ou com assinatura que não confere, a verificação responde `UNABLE_TO_CONFIRM`. Os formatos estão em `docs/architecture/current-state.md` (Contratos). Nesta branch o documento precisa ser assinado fora do backend; o repositório não traz um registro pronto para execução. `scripts/dev.sh` gera e assina um registro sintético temporário para a demonstração.
 
 Para usar um arquivo local, copie o exemplo para `.env` na raiz do repositório (o `.env` é ignorado pelo Git) e passe-o com `--env-file`. Em `apps/backend`:
 
@@ -239,6 +271,41 @@ cp ../../.env.example ../../.env
 ```
 
 O backend não lê chave privada nem caminho de chave privada (ADR-0013).
+
+## Execução com um comando
+
+A partir da raiz do repositório:
+
+```bash
+bash scripts/dev.sh
+```
+
+O script carrega o nvm e confere Node 24 e npm; confere uv e Python 3.12; instala o que faltar (`uv sync --frozen` no backend e no signer, `npm ci` no frontend); gera uma chave e um registro sintéticos num diretório temporário fora do repositório; aplica as migrações num banco SQLite temporário; compila o frontend; e inicia o backend, que serve a interface e a API na mesma origem. Ao terminar, mostra a URL e exemplos para testar:
+
+```text
+Interface: http://127.0.0.1:8000/
+API:       http://127.0.0.1:8000/api/v1/health
+```
+
+- Escuta somente em `127.0.0.1`; não há opção para expor a aplicação na rede.
+- Use `VERITY_PORT=8010 bash scripts/dev.sh` se a porta 8000 estiver ocupada.
+- `bash scripts/dev.sh --tampered` assina o registro e o adultera em seguida: toda verificação responde `UNABLE_TO_CONFIRM` com `SIGNATURE_INVALID`, e a interface continua sendo servida.
+- Ctrl+C encerra o servidor e apaga a chave, o banco e o registro temporários. Nada disso fica no repositório.
+- Os dados são sintéticos (`glina.example`); a chave existe só durante a execução. O script nunca usa chave real nem credencial pessoal.
+- Exemplos na interface: `https://glina.example` (`RECOGNIZED`), `antigo@glina.example` (`NOT_RECOGNIZED`, canal revogado), `https://g1ina.example` (`NOT_RECOGNIZED` com aviso de endereço parecido), uma mensagem sem link nem e-mail (`UNABLE_TO_CONFIRM`) e o código de referência `GLN202611`.
+
+## Frontend: build e execução manual
+
+Em `apps/frontend`, com Node 24 (`source ~/.nvm/nvm.sh && nvm use 24`):
+
+```bash
+npm ci               # instala do package-lock.json
+npm run typecheck    # tsc --noEmit (strict)
+npm test             # vitest
+npm run build        # gera dist/
+```
+
+Para servir o build pelo backend (mesma origem), exporte `FRONTEND_DIST_PATH` e inicie o backend como na seção seguinte, por exemplo `FRONTEND_DIST_PATH=../frontend/dist` em `apps/backend`; o registro assinado precisa estar configurado (`TRUST_ANCHORS_PATH` e `REGISTRY_DOCUMENT_PATH`), senão a interface mostra o registro como indisponível e as verificações respondem "Não foi possível confirmar". Para desenvolver o frontend, mantenha o backend em `127.0.0.1:8000` e execute `npm run dev`: o Vite serve em `http://127.0.0.1:5173` e faz proxy de `/api` para o backend. `?theme=light`, `?theme=dark` ou `?theme=contrast` abre a interface no tema indicado.
 
 ## Execução do backend
 
@@ -306,6 +373,16 @@ uv run mypy
 uv lock --check
 ```
 
+Frontend, em `apps/frontend` (Node 24):
+
+```bash
+npm ci
+npm run typecheck   # tsc --noEmit (strict)
+npm test            # vitest (jsdom)
+npm run build
+npm audit           # vulnerabilidades conhecidas (consulta o registro npm)
+```
+
 Integridade dos vetores JCS de terceiros, a partir da raiz do repositório:
 
 ~~~bash
@@ -313,7 +390,7 @@ cd packages/trust-core/test-vectors/jcs/rfc8785-cyberphone
 grep -E '^[0-9a-f]{64}  ' ../SOURCES.md | sha256sum -c
 ~~~
 
-Os testes de integração usam um SQLite temporário por teste; nenhum banco é criado no repositório. Na revisão desta branch, `uv run pytest` reportou 684 testes aprovados e as demais verificações terminaram sem erros.
+Os testes de integração usam um SQLite temporário por teste; nenhum banco é criado no repositório. Na revisão desta entrega, `uv run pytest` reportou 692 testes aprovados no backend, 32 no signer e 22 no frontend, e Ruff, mypy, `npm run typecheck` e o build terminaram sem erros.
 
 Estratégia de testes: `docs/testing/test-strategy.md`.
 
@@ -328,7 +405,10 @@ Medidas presentes nesta branch:
 - eventos de integração recusam chaves sensíveis no payload;
 - contadores sem dados individuais;
 - `/api/v1/health` sem versão, ambiente ou detalhes internos;
-- dependências fixadas com hashes e verificáveis com pip-audit (execução manual; não há CI).
+- dependências fixadas com hashes e verificáveis com pip-audit e `npm audit` (execução manual; não há CI);
+- frontend servido na mesma origem da API, com `Content-Security-Policy` (sem scripts nem estilos inline, sem incorporação em outros sites), `nosniff`, `Referrer-Policy: no-referrer` e sem CORS (D-FE-2);
+- interface que nunca mostra resultado positivo quando o serviço falha ou responde fora do contrato, e que não guarda o texto da mensagem no navegador;
+- `scripts/dev.sh` escuta só em `127.0.0.1` e usa chave e dados sintéticos temporários.
 
 Limitações conhecidas:
 
@@ -355,7 +435,8 @@ Limitações conhecidas:
 - Tabela do Apêndice B da RFC 8785 transcrita com citação.
 - Vetores Ed25519 do Wycheproof (Apache License 2.0), vetores WHATWG URL e IDNA do web-platform-tests (3-Clause BSD; dados derivados do Unicode) e dados Unicode 15.0.0 usados em execução (Unicode License v3); origem e SHA-256 nos `SOURCES.md` indicados em `THIRD_PARTY_NOTICES.md`.
 - Dependências Python do backend e do Offline Signer: licenças permissivas, exceto MPL-2.0 (copyleft fraco, por arquivo) em `certifi` e `pathspec`, usadas só em desenvolvimento; inventário em `THIRD_PARTY_NOTICES.md`.
-- Imagens da mascote Lina não estão incluídas; quando forem, seguirão o kit oficial e o edital do evento.
+- Mascote Lina: os 10 PNGs originais do kit oficial do Hacklab Glina estão em `apps/frontend/src/assets/lina/`, sem modificação (SHA-256 em `SOURCES.md`). Eles seguem os termos do kit (`LEIA-ME.txt`), **não** a licença MIT do repositório.
+- Dependências npm do frontend (138 pacotes no `package-lock.json`): React, React DOM e Scheduler (MIT) no build; as demais só em desenvolvimento, com licenças permissivas, exceto MPL-2.0 (copyleft fraco, por arquivo) em pacotes de desenvolvimento; inventário em `THIRD_PARTY_NOTICES.md`.
 
 ## Documentação
 

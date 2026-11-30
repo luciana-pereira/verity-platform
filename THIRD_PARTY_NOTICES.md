@@ -98,4 +98,155 @@ Versões, hashes e origem (PyPI) em `signer/uv.lock`, mesmas versões fixadas do
 | ruff | 0.17.6 | MIT | desenvolvimento |
 | typing-extensions | 4.16.0 | PSF-2.0 | desenvolvimento |
 
-`pip-audit` 2.10.1 é executado via `uvx` e não faz parte do lock. Nenhum asset de terceiros (imagens, fontes, mascote) está incluído nesta entrega.
+## Mascote Lina: kit oficial do Hacklab Glina (runtime do frontend)
+- Arquivos: os 10 PNGs de `apps/frontend/src/assets/lina/` (`lina-alerta.png`, `lina-bracos-cruzados.png`, `lina-cofrinho.png`, `lina-comemorando.png`, `lina-comparando.png`, `lina-explicando.png`, `lina-ola.png`, `lina-pensando.png`, `lina-prancheta.png`, `lina-rosto.png`), além de `LEIA-ME.txt` e `SOURCES.md`.
+- Origem: kit oficial distribuído aos participantes do Hacklab Glina 2026 (`Lina_kit_Hacklab_Glina.zip`, pasta `Lina/`), copiado sem nenhuma modificação: sem recorte, redimensionamento, compressão, recoloração ou edição. SHA-256 de cada arquivo em `apps/frontend/src/assets/lina/SOURCES.md`; o teste `apps/frontend/src/test/Lina.test.tsx` compara os arquivos com esses valores.
+- Uso: pose escolhida de forma determinística pelo contexto da tela (ADR-0007). O build copia os bytes sem alteração para `dist/assets/`.
+- Termos: os do próprio kit, em `apps/frontend/src/assets/lina/LEIA-ME.txt` (cópia do original; SHA-256 `dfafde006079c6684f17ea5dd7ee9e5ab569c26f9ab56a44bd95c666b5d80602`). Eles autorizam o uso da Lina em projetos do Hacklab e pedem que proporções e cores sejam mantidas.
+- Licença: **não é a MIT do repositório**. Os arquivos da Lina não são relicenciados e não podem ser reutilizados fora do Hacklab com base na `LICENSE` deste repositório.
+
+## Dependências npm do frontend
+Versões, hashes de integridade e origem (registro npm) em `apps/frontend/package-lock.json`, instalado por `npm ci` (Node 24). As dependências não são copiadas para o repositório. Licenças lidas do campo `license` de cada pacote no lockfile (138 pacotes). "execução" = incluído no build servido ao navegador (`react`, `react-dom` e `scheduler`, todos MIT); "desenvolvimento" = testes, tipos, compilação e empacotamento, fora do build. Pacotes marcados "opcional por plataforma" são binários nativos instalados só no sistema correspondente. A única licença com copyleft fraco (MPL-2.0, por arquivo) está em pacotes de desenvolvimento, sem código no build. O build (`dist/`) não é versionado.
+
+| Pacote | Versão | Licença | Uso |
+|---|---|---|---|
+| @babel/code-frame | 7.29.7 | MIT | desenvolvimento |
+| @babel/helper-validator-identifier | 7.29.7 | MIT | desenvolvimento |
+| @babel/runtime | 7.29.16 | MIT | desenvolvimento |
+| @emnapi/core | 2.0.0-beta.2 | MIT | desenvolvimento (opcional por plataforma) |
+| @emnapi/runtime | 2.0.0-beta.2 | MIT | desenvolvimento (opcional por plataforma) |
+| @emnapi/wasi-threads | 2.2.0 | MIT | desenvolvimento (opcional por plataforma) |
+| @exodus/bytes | 1.16.0 | MIT | desenvolvimento |
+| @jridgewell/resolve-uri | 3.1.3 | MIT | desenvolvimento |
+| @jridgewell/sourcemap-codec | 1.6.0 | MIT | desenvolvimento |
+| @jridgewell/trace-mapping | 0.3.31 | MIT | desenvolvimento |
+| @napi-rs/wasm-runtime | 1.2.6 | MIT | desenvolvimento (opcional por plataforma) |
+| @oxc-project/types | 0.156.0 | MIT | desenvolvimento |
+| @rolldown/binding-android-arm-eabi | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-android-arm64 | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-darwin-arm64 | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-darwin-x64 | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-freebsd-x64 | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-linux-arm-gnueabihf | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-linux-arm64-gnu | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-linux-arm64-musl | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-linux-ppc64-gnu | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-linux-s390x-gnu | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-linux-x64-gnu | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-linux-x64-musl | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-openharmony-arm64 | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-wasm32-wasi | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-win32-arm64-msvc | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/binding-win32-x64-msvc | 1.2.19 | MIT | desenvolvimento (opcional por plataforma) |
+| @rolldown/pluginutils | 1.1.1 | MIT | desenvolvimento |
+| @testing-library/dom | 10.4.2 | MIT | desenvolvimento |
+| @testing-library/react | 16.3.3 | MIT | desenvolvimento |
+| @tybys/wasm-util | 0.10.5 | MIT | desenvolvimento (opcional por plataforma) |
+| @types/aria-query | 5.0.4 | MIT | desenvolvimento |
+| @types/chai | 5.2.3 | MIT | desenvolvimento |
+| @types/deep-eql | 4.0.2 | MIT | desenvolvimento |
+| @types/estree | 1.0.11 | MIT | desenvolvimento |
+| @types/react | 19.3.0 | MIT | desenvolvimento |
+| @types/react-dom | 19.3.0 | MIT | desenvolvimento |
+| @typescript/typescript-aix-ppc64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-darwin-arm64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-darwin-x64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-freebsd-arm64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-freebsd-x64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-linux-arm | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-linux-arm64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-linux-loong64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-linux-mips64el | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-linux-ppc64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-linux-riscv64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-linux-s390x | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-linux-x64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-netbsd-arm64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-netbsd-x64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-openbsd-arm64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-openbsd-x64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-sunos-x64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-win32-arm64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @typescript/typescript-win32-x64 | 7.0.2 | Apache-2.0 | desenvolvimento (opcional por plataforma) |
+| @vitejs/plugin-react | 6.3.0 | MIT | desenvolvimento |
+| @vitest/mocker | 5.1.1 | MIT | desenvolvimento |
+| @vitest/spy | 5.1.1 | MIT | desenvolvimento |
+| ansi-regex | 5.0.1 | MIT | desenvolvimento |
+| ansi-styles | 5.2.0 | MIT | desenvolvimento |
+| aria-query | 5.3.0 | Apache-2.0 | desenvolvimento |
+| assertion-error | 2.0.1 | MIT | desenvolvimento |
+| bcp-47 | 2.1.2 | MIT | desenvolvimento |
+| bcp-47-match | 2.0.3 | MIT | desenvolvimento |
+| chai | 6.3.0 | MIT | desenvolvimento |
+| csstype | 3.2.4 | MIT | desenvolvimento |
+| data-urls | 8.0.0 | MIT | desenvolvimento |
+| decimal.js | 10.6.0 | MIT | desenvolvimento |
+| dequal | 2.0.3 | MIT | desenvolvimento |
+| detect-libc | 2.1.2 | Apache-2.0 | desenvolvimento |
+| dom-accessibility-api | 0.5.16 | MIT | desenvolvimento |
+| entities | 9.0.0 | BSD-2-Clause | desenvolvimento |
+| es-module-lexer | 2.3.2 | MIT | desenvolvimento |
+| estree-walker | 3.0.3 | MIT | desenvolvimento |
+| expect-type | 1.4.0 | Apache-2.0 | desenvolvimento |
+| fdir | 6.5.0 | MIT | desenvolvimento |
+| fsevents | 2.3.3 | MIT | desenvolvimento (opcional por plataforma) |
+| html-encoding-sniffer | 7.0.0 | MIT | desenvolvimento |
+| is-alphabetical | 2.0.1 | MIT | desenvolvimento |
+| is-alphanumerical | 2.0.1 | MIT | desenvolvimento |
+| is-decimal | 2.0.1 | MIT | desenvolvimento |
+| is-potential-custom-element-name | 1.0.1 | MIT | desenvolvimento |
+| js-tokens | 4.0.0 | MIT | desenvolvimento |
+| jsdom | 31.0.1 | MIT | desenvolvimento |
+| lightningcss | 1.33.0 | MPL-2.0 | desenvolvimento |
+| lightningcss-android-arm64 | 1.33.0 | MPL-2.0 | desenvolvimento (opcional por plataforma) |
+| lightningcss-darwin-arm64 | 1.33.0 | MPL-2.0 | desenvolvimento (opcional por plataforma) |
+| lightningcss-darwin-x64 | 1.33.0 | MPL-2.0 | desenvolvimento (opcional por plataforma) |
+| lightningcss-freebsd-x64 | 1.33.0 | MPL-2.0 | desenvolvimento (opcional por plataforma) |
+| lightningcss-linux-arm-gnueabihf | 1.33.0 | MPL-2.0 | desenvolvimento (opcional por plataforma) |
+| lightningcss-linux-arm64-gnu | 1.33.0 | MPL-2.0 | desenvolvimento (opcional por plataforma) |
+| lightningcss-linux-arm64-musl | 1.33.0 | MPL-2.0 | desenvolvimento (opcional por plataforma) |
+| lightningcss-linux-x64-gnu | 1.33.0 | MPL-2.0 | desenvolvimento (opcional por plataforma) |
+| lightningcss-linux-x64-musl | 1.33.0 | MPL-2.0 | desenvolvimento (opcional por plataforma) |
+| lightningcss-win32-arm64-msvc | 1.33.0 | MPL-2.0 | desenvolvimento (opcional por plataforma) |
+| lightningcss-win32-x64-msvc | 1.33.0 | MPL-2.0 | desenvolvimento (opcional por plataforma) |
+| lru-cache | 11.5.4 | BlueOak-1.0.0 | desenvolvimento |
+| lz-string | 1.5.0 | MIT | desenvolvimento |
+| magic-string | 1.4.5 | MIT | desenvolvimento |
+| nanoid | 3.3.20 | MIT | desenvolvimento |
+| obug | 3.0.0 | MIT | desenvolvimento |
+| parse5 | 8.1.1 | MIT | desenvolvimento |
+| parse5-parser-stream | 8.1.1 | MIT | desenvolvimento |
+| picocolors | 1.1.1 | ISC | desenvolvimento |
+| picomatch | 4.0.7 | MIT | desenvolvimento |
+| postcss | 8.5.34 | MIT | desenvolvimento |
+| pretty-format | 27.5.1 | MIT | desenvolvimento |
+| punycode | 2.3.1 | MIT | desenvolvimento |
+| react | 19.3.1 | MIT | execução |
+| react-dom | 19.3.1 | MIT | execução |
+| react-is | 17.0.2 | MIT | desenvolvimento |
+| rolldown | 1.2.19 | MIT | desenvolvimento |
+| saxes | 6.0.0 | ISC | desenvolvimento |
+| scheduler | 0.28.0 | MIT | execução |
+| source-map-js | 1.3.0 | BSD-3-Clause | desenvolvimento |
+| std-env | 4.3.0 | MIT | desenvolvimento |
+| tinybench | 6.2.5 | MIT | desenvolvimento |
+| tinyexec | 1.4.0 | MIT | desenvolvimento |
+| tinyglobby | 0.2.17 | MIT | desenvolvimento |
+| tldts | 7.6.4 | MIT | desenvolvimento |
+| tldts-core | 7.6.4 | MIT | desenvolvimento |
+| tough-cookie | 6.1.0 | BSD-3-Clause | desenvolvimento |
+| tr46 | 7.0.0 | MIT | desenvolvimento |
+| tslib | 2.9.1 | 0BSD | desenvolvimento (opcional por plataforma) |
+| typescript | 7.0.2 | Apache-2.0 | desenvolvimento |
+| undici | 8.14.0 | MIT | desenvolvimento |
+| vite | 8.3.8 | MIT | desenvolvimento |
+| vitest | 5.1.1 | MIT | desenvolvimento |
+| w3c-xmlserializer | 6.0.0 | MIT | desenvolvimento |
+| webidl-conversions | 8.0.1 | BSD-2-Clause | desenvolvimento |
+| whatwg-mimetype | 5.0.0 | MIT | desenvolvimento |
+| whatwg-url | 17.3.0 | MIT | desenvolvimento |
+| why-is-node-running | 3.2.1 | MIT | desenvolvimento |
+| xml-name-validator | 5.0.0 | Apache-2.0 | desenvolvimento |
+| xmlchars | 2.2.0 | MIT | desenvolvimento |
+
+`pip-audit` 2.10.1 é executado via `uvx` e não faz parte do lock. Nenhuma fonte de terceiros está incluída: o frontend usa fontes do sistema. As imagens de terceiros são somente as da Lina, descritas acima. `npm audit` e `pip-audit` são executados manualmente e não fazem parte dos locks.
