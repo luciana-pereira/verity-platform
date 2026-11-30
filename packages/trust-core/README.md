@@ -1,6 +1,6 @@
 # trust-core
 
-Pacote puro compartilhado por `apps/backend` e pelo futuro `signer/` (ADR-0013, DR-06). Depende só da biblioteca padrão do Python 3.12 e de `cryptography`; não importa rede, banco, framework web, `apps/backend` nem `signer/`.
+Pacote puro compartilhado por `apps/backend` e pelo futuro `signer/` (ADR-0013, DR-06). Usa só a biblioteca padrão do Python 3.12 e não importa rede, banco, framework web, `apps/backend` nem `signer/`.
 
 Conteúdo atual:
 - `trust_core.jcs`: JSON Canonicalization Scheme (RFC 8785). `canonicalize(valor)` e `canonicalize_json(texto)` devolvem bytes UTF-8. Inteiros fora de ±(2^53 − 1) são recusados (I-JSON); use string para números grandes.

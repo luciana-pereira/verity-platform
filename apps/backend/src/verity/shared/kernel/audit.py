@@ -4,7 +4,7 @@ entry_hash = SHA-256("VERITY-AUDIT-v1\\n" + JCS(registro sem entry_hash)), com J
 `packages/trust-core` (ADR-0010, ADR-0013).
 A cadeia detecta alteração e truncamento até o último checkpoint conhecido; registros
 posteriores ao último checkpoint podem ser removidos sem detecção (limite do ADR-0012).
-A assinatura dos checkpoints (Offline Signer, perfil de auditoria) não faz parte da Fatia 1.
+A assinatura dos checkpoints (Offline Signer, perfil de auditoria) ainda não está implementada.
 """
 
 import hashlib
