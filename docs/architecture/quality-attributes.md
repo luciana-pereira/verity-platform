@@ -50,7 +50,7 @@ As metas QA-PF-02 e QA-PF-03 são propostas e podem ser revistas após a primeir
 | QA-MT-01 | Regras de dependência DR-01 a DR-05 (`c4.md`) aplicadas | Teste de arquitetura no CI |
 | QA-MT-02 | Domínio testável sem framework, banco ou rede | Testes unitários de domínio sem fixtures de infraestrutura |
 | QA-MT-03 | Lint e typecheck sem erros no backend e no frontend (`strict`) | CI |
-| QA-MT-04 | Toda mudança arquitetural atualiza `.kiro/context/verity-platform.md` | Hook `architecture-context-gate` e revisão |
+| QA-MT-04 | Toda mudança arquitetural é registrada em ADR ou em `docs/architecture/decision-register.md` | Revisão de cada entrega |
 | QA-MT-05 | Regras de risco, ABIs e playbook versionados como dados, não espalhados no código | Revisão |
 
 Cobertura de testes é indicador e não substitui asserções relevantes (`blueprint.md` §13).

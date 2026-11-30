@@ -1,4 +1,4 @@
-"""Configuração tipada lida do ambiente (Steering 10-backend).
+"""Configuração tipada lida do ambiente.
 
 A chave privada do registro nunca é lida pelo backend (ADR-0013): não existe campo para
 ela, e variáveis desconhecidas são ignoradas (`extra="ignore"`).

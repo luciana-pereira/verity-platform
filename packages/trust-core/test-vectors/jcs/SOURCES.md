@@ -1,6 +1,6 @@
 # Vetores JCS (RFC 8785)
 
-Vetores publicados não são alterados (`.kiro/steering/60-signer.md`). Os arquivos são comparados byte a byte; `.gitattributes` os marca como `-text` para o Git não converter fim de linha.
+Vetores publicados não são alterados: são o contrato entre backend e signer (ADR-0013). Os arquivos são comparados byte a byte; `.gitattributes` os marca como `-text` para o Git não converter fim de linha.
 
 | Arquivos | Origem | Licença |
 |---|---|---|

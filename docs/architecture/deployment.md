@@ -86,7 +86,7 @@ flowchart LR
 | Contas Anvil | Padrão do Anvil, descartáveis (`key-management.md`) | Idem | Idem, nunca reaproveitadas | Qualquer rede não local |
 | Credenciais do laboratório | Somente no projeto do lab | — | — | Projeto da aplicação |
 
-`.env.example` continua apenas com placeholders. O `.kiro/.env` é do kit Kiro e não é lido pela aplicação.
+`.env.example` continua apenas com placeholders. Arquivos locais de ferramentas (`.kiro/`) não são lidos pela aplicação nem versionados.
 
 ## 5. Persistência
 | Dado | Armazenamento | Backup | Observação |

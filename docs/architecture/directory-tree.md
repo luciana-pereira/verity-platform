@@ -2,9 +2,6 @@
 
 ```text
 verity/
-├── .kiro/
-│   ├── steering/
-│   └── specs/
 ├── .github/workflows/
 ├── apps/
 │   ├── backend/
@@ -81,4 +78,4 @@ verity/
     └── tests/
 ```
 
-Regras: `signer/` não importa `apps/backend` (DR-06 em `docs/architecture/c4.md`); chaves privadas nunca ficam nesses diretórios (`keys/` e `*.key` estão no `.gitignore`); o código do signer segue `.kiro/steering/60-signer.md`.
+Regras: `signer/` não importa `apps/backend` (DR-06 em `docs/architecture/c4.md`); chaves privadas nunca ficam nesses diretórios (`keys/` e `*.key` estão no `.gitignore`); o código do signer segue ADR-0013 e `docs/security/key-management.md`.

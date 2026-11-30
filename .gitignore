@@ -6,14 +6,9 @@
 **/.env.*
 !.env.example
 
-# Private Kiro configuration
-.kiro/.env
-.kiro/argv.json
-# Ephemeral Kiro task plans (see .kiro/specs/README.md)
-.kiro/tasks/
-# Personal or local Kiro context; only the project context is shared
-.kiro/context/*
-!.kiro/context/verity-platform.md
+# Kiro: pasta exclusivamente local; nunca versionada (agentes, hooks, steering,
+# ferramentas, configurações, contextos e arquivos pessoais).
+.kiro/
 
 # Credentials and cryptographic material
 *.pem

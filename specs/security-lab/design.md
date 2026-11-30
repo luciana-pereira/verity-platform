@@ -32,7 +32,7 @@ Fora do escopo: testes em sistemas externos, certificação, conformidade formal
 
 ### A.3 Laboratório oficial e disponibilidade
 - Estado atual: **`pending official lab`**. O repositório oficial não foi localizado nem confirmado.
-- Enquanto pendente: documentação, modelo de achado, harness não ofensivo e separação de infraestrutura podem avançar (`.kiro/steering/50-lab.md`). Nenhum alvo vulnerável é criado e nenhum teste ofensivo é executado.
+- Enquanto pendente: documentação, modelo de achado, harness não ofensivo e separação de infraestrutura podem avançar (ADR-0006). Nenhum alvo vulnerável é criado e nenhum teste ofensivo é executado.
 - Transição para `CONFIRMED` (UC-SA-01, I-SA-02) exige: fonte oficial (documento ou mensagem do organizador), concedente, data, escopo permitido e proibido, versão ou commit do alvo, registrados por `ADMIN`.
 - Primeiro achado `LAB` exige evidência de isolamento (UC-SA-02, I-SA-03).
 - A interface mostra `pending official lab` e não exibe achados `LAB` enquanto o estado não muda (AC-SA-01).
@@ -256,7 +256,7 @@ Proteção contra injeção e abuso:
 - Cada ambiente (`local-dev`, `test`, `demo-public`) tem segredos e chaves próprios; nenhum valor é reaproveitado entre eles.
 - `test` usa chaves efêmeras geradas por execução.
 - `demo-public` usa chave de demonstração identificada como tal; o registro é sintético.
-- `.env.example` contém só placeholders. A variável `ED25519_PRIVATE_KEY_PATH` não deve ser lida pelo backend (ADR-0013); propõe-se removê-la quando a configuração for implementada (Q-SEC-7).
+- `.env.example` contém só placeholders. A variável `ED25519_PRIVATE_KEY_PATH` não deve ser lida pelo backend (ADR-0013); propõe-se removê-la quando a configuração for implementada (Q-SEC-7). Feito: removida do `.env.example`.
 
 ### E.2 Chave de checkpoint de auditoria (decisão Q-KM-1)
 - Chave Ed25519 independente da chave do registro, gerada e guardada no Offline Signer de um custodiante de auditoria, que não é o custodiante do registro (SoD-05). No sistema, esse custodiante tem o papel `AUDIT_CUSTODIAN` (Lote 7, B.2a, SoD-07), e o signer roda com perfil de chave de auditoria (ADR-0013, nota do Lote 7).
@@ -379,5 +379,5 @@ Mapeamento do termo anterior: `not_implemented` (usado na seção "Controles e e
 - **Q-SEC-4:** aprovar os valores P-SEC-03 a P-SEC-14.
 - **Q-SEC-5 (decidida no Lote 7):** papel `AUDIT_CUSTODIAN` submete as assinaturas de checkpoint; `AUDITOR` continua somente leitura (B.2a, SoD-07, catálogo de papéis em `docs/architecture/context-map.md`).
 - **Q-SEC-6:** escala de severidade de achados (A.5).
-- **Q-SEC-7:** remover `ED25519_PRIVATE_KEY_PATH` do `.env.example` na implementação.
+- **Q-SEC-7:** remover `ED25519_PRIVATE_KEY_PATH` do `.env.example` na implementação. Decidida e feita (`docs/architecture/decision-register.md`).
 - **Q-SEC-8:** atualizar `docs/security/key-management.md` §11 para refletir a decisão Q-KM-1 (arquivo fora da lista deste lote).
