@@ -60,7 +60,7 @@ def test_recognized_exact_origin(env: Env) -> None:
         ("EMAIL", "atendimento@glina.example", "NOT_RECOGNIZED", "CHANNEL_REVOKED"),
         ("URL_ORIGIN", "https://glina.example.evil.example", "NOT_RECOGNIZED", "NO_MATCH"),
         ("URL_ORIGIN", "http://glina.example", "UNABLE_TO_CONFIRM", "UNSUPPORTED_SCHEME"),
-        ("WALLET", "0x" + "ab" * 20, "UNABLE_TO_CONFIRM", "INPUT_INVALID"),
+        ("WALLET", "0x" + "ab" * 20, "UNABLE_TO_CONFIRM", "INPUT_TYPE_NOT_SUPPORTED"),
         ("MESSAGE_TEXT", "texto", "UNABLE_TO_CONFIRM", "INPUT_INVALID"),
         ("DOMAIN", "a" * 2049, "UNABLE_TO_CONFIRM", "INPUT_INVALID"),
         ("PHONE_TEST", "+55 11 99999-0000", "RECOGNIZED", "EXACT_MATCH"),

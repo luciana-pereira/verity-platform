@@ -17,14 +17,10 @@ from verity.trust.application.ports import (
     TrustStateStore,
 )
 from verity.trust.domain.model import AcceptedDocument, Watermark
+from verity.trust.domain.ports import SignatureVerifierPort
 from verity.trust.domain.reason_codes import ReasonCode
 from verity.trust.domain.schema import SchemaError
-from verity.trust.domain.validation import (
-    SignatureVerifier,
-    ValidationOutcome,
-    ValidationParams,
-    validate_document,
-)
+from verity.trust.domain.validation import ValidationOutcome, ValidationParams, validate_document
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +39,7 @@ class TrustRegistryState:
         anchors: TrustAnchorSource,
         documents: RegistryDocumentSource,
         store: TrustStateStore,
-        verify_signature: SignatureVerifier,
+        verify_signature: SignatureVerifierPort,
         clock: ClockPort,
         params: ValidationParams,
         cache_ttl: timedelta,

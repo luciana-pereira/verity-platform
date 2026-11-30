@@ -5,6 +5,8 @@ não é registrado em log, evento nem banco.
 """
 
 import logging
+from dataclasses import replace
+from datetime import datetime
 
 from verity.shared.kernel.clock import ClockPort
 from verity.trust.application.ports import (
@@ -13,23 +15,32 @@ from verity.trust.application.ports import (
     VerificationCounter,
 )
 from verity.trust.application.registry_state import RegistryStatus, TrustRegistryState
-from verity.trust.domain.model import ChannelType, TrustAnchors, VerificationResult
+from verity.trust.domain.model import (
+    ChannelType,
+    NormalizedIdentifier,
+    TrustAnchors,
+    VerificationResult,
+)
 from verity.trust.domain.normalization import NormalizationError, normalize
 from verity.trust.domain.policy import decide, unable
-from verity.trust.domain.ports import UrlParserPort
+from verity.trust.domain.ports import UnicodeSecurityPort, UrlParserPort
 from verity.trust.domain.reason_codes import ReasonCode
 from verity.trust.domain.schema import SchemaError
+from verity.trust.domain.signals import HostIndex, build_host_index, unicode_signals
 
 logger = logging.getLogger(__name__)
 
 
 class VerifyIdentifier:
-    def __init__(self, state: TrustRegistryState, parser: UrlParserPort, clock: ClockPort,
+    def __init__(self, state: TrustRegistryState, parser: UrlParserPort,
+                 unicode: UnicodeSecurityPort, clock: ClockPort,
                  counter: VerificationCounter) -> None:
         self._state = state
         self._parser = parser
+        self._unicode = unicode
         self._clock = clock
         self._counter = counter
+        self._index: HostIndex | None = None
 
     def execute(self, input_type: str, value: str) -> VerificationResult:
         now = self._clock.now()
@@ -49,10 +60,25 @@ class VerifyIdentifier:
             identifier = normalize(ChannelType(input_type), value, self._parser)
         except NormalizationError as error:
             return unable((error.reason,), now)
-        status = self._state.current()
+        return self.check(identifier, self._state.current(), now)
+
+    def check(self, identifier: NormalizedIdentifier, status: RegistryStatus,
+              now: datetime) -> VerificationResult:
+        """Estado do identificador normalizado, com os sinais Unicode depois do motivo."""
         if status.document is None:
-            return unable(status.reasons, now)
-        return decide(status.document, identifier, now)
+            base, index = unable(status.reasons, now), None
+        else:
+            base, index = decide(status.document, identifier, now), self._host_index(status)
+        signals = unicode_signals(identifier, base.state, index, self._parser, self._unicode)
+        return replace(base, reason_codes=base.reason_codes + signals) if signals else base
+
+    def _host_index(self, status: RegistryStatus) -> HostIndex | None:
+        document = status.document
+        if document is None:
+            return None
+        if self._index is None or self._index.document_hash != document.document_hash:
+            self._index = build_host_index(document, self._parser, self._unicode)
+        return self._index
 
 
 class PublicRegistry:

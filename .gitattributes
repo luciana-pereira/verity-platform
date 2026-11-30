@@ -16,3 +16,4 @@
 # linha nem checagem de espaços (o aviso de licença de origem usa CRLF)
 packages/trust-core/test-vectors/** -text -whitespace
 apps/backend/tests/vectors/** -text -whitespace
+apps/backend/src/verity/trust/infrastructure/unicode_data/** -text -whitespace

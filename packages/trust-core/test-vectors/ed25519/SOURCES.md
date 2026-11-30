@@ -1,6 +1,6 @@
 # Vetores Ed25519
 
-Vetores publicados não são alterados: são o contrato entre backend e signer (ADR-0013). `.gitattributes` marca este diretório como `-text -whitespace`.
+Vetores publicados não são alterados (`docs/delivery/engineering-rules.md` §7). `.gitattributes` marca este diretório como `-text -whitespace`.
 
 | Arquivo | Origem | Licença |
 |---|---|---|

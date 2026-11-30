@@ -5,7 +5,7 @@ Ordem obrigatória; a primeira falha encerra e define o motivo. Antes da assinat
 O passo 1 (obter o documento) é da camada de aplicação.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -25,11 +25,9 @@ from verity.trust.domain.model import (
     TrustAnchors,
     Watermark,
 )
+from verity.trust.domain.ports import SignatureVerifierPort
 from verity.trust.domain.reason_codes import ReasonCode
 from verity.trust.domain.schema import SchemaError, consistency_problem, parse_payload
-
-SignatureVerifier = Callable[[bytes, bytes, bytes], bool]
-"""(chave pública, mensagem, assinatura) -> válida. Implementada fora do domínio."""
 
 
 @dataclass(frozen=True)
@@ -54,7 +52,7 @@ def validate_document(
     anchors: TrustAnchors,
     now: datetime,
     watermark: Watermark | None,
-    verify_signature: SignatureVerifier,
+    verify_signature: SignatureVerifierPort,
     params: ValidationParams = ValidationParams(),
 ) -> ValidationOutcome:
     # Passo 2: estrutura e schema_version.

@@ -19,3 +19,6 @@ class AdaUrlParser:
             port=url.port,
             is_ip=url.host_type in (ada_url.HostType.IPV4, ada_url.HostType.IPV6),
         )
+
+    def to_unicode(self, host: str) -> str:
+        return str(ada_url.idna_to_unicode(host))

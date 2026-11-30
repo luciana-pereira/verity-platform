@@ -1,4 +1,4 @@
-"""Trust: marca d'água por (registry_id, trust_epoch) (Fatia 2A).
+"""Trust: marca d'água por (registry_id, trust_epoch).
 
 Revision ID: 0002_trust_watermarks
 Revises: 0001_shared_kernel

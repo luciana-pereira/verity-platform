@@ -1,4 +1,4 @@
-"""Rotas públicas da Fatia 2A (design §10). Rate limit fica para a fatia de Security (Q-TR-5)."""
+"""Rotas públicas de Trust (design §10). Ainda sem rate limit (Q-TR-5)."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -9,8 +9,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from trust_core import b64url_encode
 
+from verity.trust.application.message import VerifyMessage
 from verity.trust.application.verification import PublicRegistry, VerifyIdentifier
-from verity.trust.domain.model import VerificationResult
+from verity.trust.domain.model import MessageVerificationResult, VerificationResult
 
 router = APIRouter(prefix="/api/v1", tags=["trust"])
 
@@ -18,6 +19,7 @@ router = APIRouter(prefix="/api/v1", tags=["trust"])
 @dataclass(frozen=True)
 class TrustApi:
     verify: VerifyIdentifier
+    message: VerifyMessage
     registry: PublicRegistry
 
 
@@ -41,10 +43,45 @@ class RegistryVersionOut(BaseModel):
     sequence: int
 
 
+class BoundChannelOut(BaseModel):
+    channel_type: str
+    value: str
+    display_label: str
+    state: str
+    reason_code: str
+
+
+class ReferenceCodeOut(BaseModel):
+    display_label: str
+    bound_channels: list[BoundChannelOut]
+
+
 class VerificationResponse(BaseModel):
     state: str
     reason_codes: list[str]
     registry_version: RegistryVersionOut | None
+    checked_at: str
+    next_safe_action: str
+    reference_code: ReferenceCodeOut | None = None
+
+
+class MessageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # Limite de payload; o limite de domínio (P-TR-05, 10 000) gera INPUT_INVALID.
+    text: str = Field(max_length=20_000)
+
+
+class MessageItemOut(VerificationResponse):
+    input_type: str
+    value_normalized: str | None
+    start: int
+    end: int
+
+
+class MessageResponse(BaseModel):
+    items: list[MessageItemOut]
+    notices: list[str]
+    state: str | None
     checked_at: str
     next_safe_action: str
 
@@ -53,13 +90,31 @@ def _timestamp(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _response(result: VerificationResult) -> VerificationResponse:
+def _fields(result: VerificationResult) -> dict[str, Any]:
     version = result.registry_version
-    return VerificationResponse(
-        state=result.state.value,
-        reason_codes=[reason.value for reason in result.reason_codes],
-        registry_version=None if version is None else RegistryVersionOut(
+    code = result.reference_code
+    return {
+        "state": result.state.value,
+        "reason_codes": [reason.value for reason in result.reason_codes],
+        "registry_version": None if version is None else RegistryVersionOut(
             trust_epoch=version.trust_epoch, sequence=version.sequence),
+        "checked_at": _timestamp(result.checked_at),
+        "next_safe_action": result.next_safe_action,
+        "reference_code": None if code is None else ReferenceCodeOut(
+            display_label=code.display_label,
+            bound_channels=[BoundChannelOut(
+                channel_type=c.channel_type.value, value=c.value, display_label=c.display_label,
+                state=c.state.value, reason_code=c.reason.value) for c in code.bound_channels]),
+    }
+
+
+def _message_response(result: MessageVerificationResult) -> MessageResponse:
+    return MessageResponse(
+        items=[MessageItemOut(input_type=item.input_type.value,
+                              value_normalized=item.value_normalized, start=item.start,
+                              end=item.end, **_fields(item.result)) for item in result.items],
+        notices=[notice.value for notice in result.notices],
+        state=None if result.state is None else result.state.value,
         checked_at=_timestamp(result.checked_at),
         next_safe_action=result.next_safe_action,
     )
@@ -68,7 +123,14 @@ def _response(result: VerificationResult) -> VerificationResponse:
 @router.post("/verifications")
 def verify(body: VerificationRequest, trust: TrustDep, response: Response) -> VerificationResponse:
     response.headers["Cache-Control"] = "no-store"
-    return _response(trust.verify.execute(body.input_type, body.value))
+    return VerificationResponse(**_fields(trust.verify.execute(body.input_type, body.value)))
+
+
+@router.post("/verifications/message")
+def verify_message(body: MessageRequest, trust: TrustDep, response: Response) -> MessageResponse:
+    # SQ-02: o texto não é persistido nem registrado; a resposta é sempre JSON (T-21).
+    response.headers["Cache-Control"] = "no-store"
+    return _message_response(trust.message.execute(body.text))
 
 
 def _unavailable(reasons: list[str]) -> JSONResponse:

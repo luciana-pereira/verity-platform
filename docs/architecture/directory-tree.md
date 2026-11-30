@@ -66,6 +66,8 @@ verity/
 
 Não criar todos os diretórios vazios no primeiro commit. Criar cada pacote quando a primeira fatia vertical exigir seu uso. A árvore é o destino arquitetural, não uma obrigação de scaffolding integral.
 
+Configurações locais de ferramentas de desenvolvimento não fazem parte do repositório nem da árvore versionada (D-REPO-1). Regras técnicas: `docs/delivery/engineering-rules.md`; estado atual: `docs/architecture/current-state.md`.
+
 ## Atualização do Lote 7 (decisão Q-ARCH-8)
 A árvore acima é preservada. Acrescentam-se, na raiz do repositório:
 
@@ -78,4 +80,4 @@ verity/
     └── tests/
 ```
 
-Regras: `signer/` não importa `apps/backend` (DR-06 em `docs/architecture/c4.md`); chaves privadas nunca ficam nesses diretórios (`keys/` e `*.key` estão no `.gitignore`); o código do signer segue ADR-0013 e `docs/security/key-management.md`.
+Regras: `signer/` não importa `apps/backend` (DR-06 em `docs/architecture/c4.md`); chaves privadas nunca ficam nesses diretórios (`keys/` e `*.key` estão no `.gitignore`); o código do signer segue `docs/delivery/engineering-rules.md` §7.

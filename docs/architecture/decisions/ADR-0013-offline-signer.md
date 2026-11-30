@@ -25,4 +25,4 @@ Acrescenta detalhes sem alterar a decisão acima.
 - **Código compartilhado:** canonicalização JCS e verificação Ed25519 ficam num pacote mínimo e puro (`packages/trust-core/`), usado pelo backend e pelo signer. Ambos passam pelos mesmos vetores criptográficos versionados e reproduzíveis, que são o contrato entre eles.
 - **Perfis de chave:** cada perfil só assina os prefixos autorizados. Perfil do registro: `VERITY-REGISTRY-v1`, prefixo da `KeyTransitionStatement` e prefixo da `KeyRevocationStatement`. Perfil de auditoria: somente `VERITY-AUDIT-CHECKPOINT-v1`. Pedido com prefixo fora do perfil é recusado.
 - **Chaves:** permanecem fora do ambiente web e do repositório (`keys/` e `*.key` já estão no `.gitignore`).
-- Regras de desenvolvimento para esse código: DR-06 (`docs/architecture/c4.md`) e `docs/security/key-management.md`.
+- Regras de desenvolvimento para esse código: `docs/delivery/engineering-rules.md` §7.
