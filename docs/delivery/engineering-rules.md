@@ -219,4 +219,5 @@ Origem: regras do signer aprovadas no Lote 7 (Q-ARCH-8); ADR-0003, ADR-0010, ADR
 ## 8. Repositório
 Origem: D-REPO-1.
 - Configurações locais de ferramentas de desenvolvimento (agentes, automações, regras, contextos e arquivos pessoais) existem só no ambiente local e nunca são versionadas, inclusive no histórico publicado. A exclusão é feita por configuração local ou global do Git, fora do repositório.
+- Cada pessoa configura essa exclusão na própria máquina: em `core.excludesFile` (todas as cópias) ou em `.git/info/exclude` (uma cópia). A regra não vai para o `.gitignore` do repositório.
 - Documentos versionados não dependem dessas configurações locais; regras técnicas ficam neste documento e o estado atual em `docs/architecture/current-state.md`.

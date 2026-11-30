@@ -1,4 +1,4 @@
-"""Rotas públicas de Trust (design §10). Rate limit fica para a fatia de Security (Q-TR-5)."""
+"""Rotas públicas de Trust (design §10). Ainda sem rate limit (Q-TR-5)."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime

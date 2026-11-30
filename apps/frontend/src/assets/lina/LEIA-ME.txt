@@ -1,0 +1,14 @@
+LINA - MASCOTE DA GLINA
+Kit para os participantes do Hacklab Glina 2026.
+
+A Lina e a mascote da Glina: uma menina descolada e criativa, sempre com sua caixa de massinha de modelar.
+Na massinha mora a Glina, uma personagem imaginaria.
+
+Como usar
+- Use a Lina no seu projeto do Hacklab: telas, boas-vindas, mensagens de ajuda, video pitch e apresentacao.
+- As imagens tem fundo transparente (PNG) e funcionam sobre qualquer cor.
+- Mantenha as proporcoes e as cores da personagem.
+- Paleta: azul-petroleo (macacao), laranja queimado (oculos e tenis), marrom (cabelo) e bege (pele).
+
+Arquivos: 10 poses em PNG transparente, em alta resolucao.
+hacklabglina.com

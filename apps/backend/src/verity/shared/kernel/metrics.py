@@ -1,8 +1,8 @@
 """Contadores agregados sem dados individuais (Q-INT-2, CN-31, QA-SUS-02).
 
-Cada métrica aceita apenas rótulos declarados, e cada valor de rótulo é um código
-enumerado em maiúsculas. Isso impede gravar identificador consultado, URL, endereço,
-IP ou texto livre.
+Cada métrica aceita apenas rótulos declarados, e cada valor de rótulo precisa ter o
+formato de código em maiúsculas (`[A-Z][A-Z0-9_]*`, até 64 caracteres). Isso impede
+gravar identificador consultado, URL, endereço, IP ou texto livre.
 """
 
 import re

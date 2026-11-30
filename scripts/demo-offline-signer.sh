@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Demonstração sintética do Offline Signer + backend VERITY (Fatia 3).
+# Demonstração sintética do Offline Signer + backend VERITY.
 # Chave e registro sintéticos, gerados num diretório temporário fora do repositório.
 # Pré-requisito: ambientes `signer/.venv` e `apps/backend/.venv` sincronizados com `uv sync`.
 set -euo pipefail

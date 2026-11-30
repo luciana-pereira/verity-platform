@@ -1,7 +1,7 @@
 """Regras de dependência DR-01 a DR-06 (docs/architecture/c4.md), verificadas com `ast`.
 
 As regras são escritas por camada e contexto, para valerem também quando novos contextos
-chegarem. Hoje existem `verity.shared` e `verity.trust` (Fatias 2A e 2B).
+chegarem. Hoje existem `verity.shared` e `verity.trust`.
 """
 
 import ast

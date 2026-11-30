@@ -49,7 +49,7 @@ class AuditCheckpointRow(Base):
     sequence: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     entry_hash: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[str] = mapped_column(String(40))
-    # Assinatura do Offline Signer (perfil de auditoria) chega em fatia futura.
+    # Assinatura do Offline Signer (perfil de auditoria): ainda não implementada.
     audit_key_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     signature: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 

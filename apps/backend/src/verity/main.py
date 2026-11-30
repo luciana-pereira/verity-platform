@@ -11,6 +11,8 @@ from datetime import timedelta
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.types import Scope
 
 from verity.shared.config import Settings
 from verity.shared.infrastructure.db import create_sqlite_engine, session_factory
@@ -37,6 +39,17 @@ _VALID_REQUEST_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
 
 _SAFE_LOC_PART = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 
+# Política do frontend servido (D-FE-2): só recursos da própria origem, sem scripts ou
+# estilos inline, sem incorporação em outros sites.
+FRONTEND_SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; "
+        "form-action 'self'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
 health_router = APIRouter(prefix="/api/v1", tags=["health"])
 
 
@@ -91,6 +104,15 @@ def _build_trust(settings: Settings, clock: ClockPort) -> TrustApi:
     )
 
 
+class FrontendFiles(StaticFiles):
+    """Arquivos do build do frontend com os cabeçalhos de segurança acima."""
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers.update(FRONTEND_SECURITY_HEADERS)
+        if path in {".", "index.html"}:
+            # index.html aponta para arquivos com hash; precisa ser revalidado a cada carga.
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 def create_app(settings: Settings | None = None, clock: ClockPort | None = None) -> FastAPI:
     settings = settings or Settings()
     clock = clock or SystemClock()
@@ -121,4 +143,8 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
 
     app.include_router(health_router)
     app.include_router(trust_router)
+    if settings.frontend_dist_path is not None:
+        # Montado depois das rotas da API, que continuam com precedência.
+        app.mount("/", FrontendFiles(directory=settings.frontend_dist_path, html=True),
+                  name="frontend")
     return app

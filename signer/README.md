@@ -20,7 +20,7 @@ bin/verity-signer verify --input signed-registry.json --public-key keys/registry
 ## Limitações
 - Em sistemas sem permissões POSIX (Windows), a CLI avisa que não consegue aplicar `0600`; o arquivo precisa ser protegido pelo sistema operacional.
 - MVP de demonstração: a cópia de recuperação cifrada em mídia separada (key-management.md §2) não é automatizada; com chave de teste, ela é opcional.
-- Apenas o perfil de registro (`VERITY-REGISTRY-v1`). Perfis de declaração de chave e de checkpoint de auditoria, rotação e pedido de assinatura preparado pelo backend ficam para fatias futuras.
+- Apenas o perfil de registro (`VERITY-REGISTRY-v1`). Perfis de declaração de chave e de checkpoint de auditoria, rotação e pedido de assinatura preparado pelo backend ainda não estão implementados.
 - O schema v1 é verificado aqui de forma independente do backend (o signer não confia no backend). A compatibilidade é comprovada pelo vetor `registry/v1` e por `scripts/demo-offline-signer.sh`.
 
 ## Testes

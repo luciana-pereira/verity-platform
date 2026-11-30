@@ -63,6 +63,15 @@ def test_env_example_is_accepted_by_settings(monkeypatch: pytest.MonkeyPatch) ->
     assert settings.registry_document_path == Path("data/registry-document.json")
 
 
+def test_frontend_dist_path_is_optional_and_documented(monkeypatch: pytest.MonkeyPatch) -> None:
+    # D-FE-2: ausente = só a API. O exemplo a documenta comentada (sem build, a subida falharia).
+    monkeypatch.delenv("FRONTEND_DIST_PATH", raising=False)
+    assert Settings(_env_file=ENV_EXAMPLE).frontend_dist_path is None
+    assert "# FRONTEND_DIST_PATH=" in ENV_EXAMPLE.read_text(encoding="utf-8")
+    monkeypatch.setenv("FRONTEND_DIST_PATH", "../frontend/dist")
+    assert Settings().frontend_dist_path == Path("../frontend/dist")
+
+
 def test_settings_are_immutable() -> None:
     settings = Settings()
     with pytest.raises(ValidationError):

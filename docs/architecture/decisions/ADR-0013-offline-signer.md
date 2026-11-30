@@ -16,7 +16,7 @@ ADR-0003 define Ed25519 como raiz de confiança do registro e proíbe a chave pr
 ## Consequências
 - Cada publicação exige uma cerimônia manual com o custodiante. Com validade máxima de 24 horas (ADR-0009, nota de 2026-11-28; `specs/trust-verification/design.md`), a cerimônia é no mínimo diária; se não ocorrer, as verificações passam a `UNABLE_TO_CONFIRM` (falha segura).
 - A porta `SigningPort` do domínio passa a ser `SigningRequestPort` (exporta o pedido e recebe a assinatura submetida).
-- O segredo `ED25519_PRIVATE_KEY_PATH` do `.env.example` não é usado pelo backend; deve ser revisto quando a configuração for implementada.
+- O segredo `ED25519_PRIVATE_KEY_PATH` do `.env.example` não é usado pelo backend; deve ser revisto quando a configuração for implementada. Feito: a variável foi removida do `.env.example` (Q-SEC-7).
 - O comprometimento da estação do custodiante continua sendo o principal risco residual (threat model T-01).
 ## Nota — 2026-11-28 (Lote 7, decisão Q-ARCH-8)
 Acrescenta detalhes sem alterar a decisão acima.
