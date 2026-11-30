@@ -1,0 +1,339 @@
+# VERITY by OneMind
+
+VERITY propõe tornar a confiança verificável e compreensível antes de o investidor clicar, compartilhar dados ou assinar uma transação (`docs/product/product-brief.md`).
+
+Projeto desenvolvido para um desafio de hackathon do HackLab (`docs/delivery/release-checklist.md`).
+
+> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519) e a verificação pública do contexto Trust & Identity: identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo. Não existem ainda publicação do registro pelo backend, administração, os contextos Transaction Intelligence, Security Assurance e Incident Response, nem interface web. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
+
+## Sumário
+
+- [Problema e proposta de valor](#problema-e-proposta-de-valor)
+- [Público-alvo e jornadas](#público-alvo-e-jornadas)
+- [O que está implementado](#o-que-está-implementado)
+- [O que está planejado](#o-que-está-planejado)
+- [Arquitetura e princípios técnicos](#arquitetura-e-princípios-técnicos)
+- [Tecnologias e dependências](#tecnologias-e-dependências)
+- [Estrutura de diretórios](#estrutura-de-diretórios)
+- [Instalação local](#instalação-local)
+- [Configuração de ambiente](#configuração-de-ambiente)
+- [Execução do backend](#execução-do-backend)
+- [Testes e verificações](#testes-e-verificações)
+- [Segurança, privacidade e limitações](#segurança-privacidade-e-limitações)
+- [Uso de IA no desenvolvimento](#uso-de-ia-no-desenvolvimento)
+- [Licenças e terceiros](#licenças-e-terceiros)
+- [Documentação](#documentação)
+
+## Problema e proposta de valor
+
+Investidores recebem mensagens, links e pedidos de assinatura de transação que imitam canais oficiais. A VERITY ajuda a responder três perguntas (`docs/architecture/blueprint.md` §1):
+
+1. Este canal ou identidade consta do registro confiável?
+2. O que esta chamada de transação está pedindo para eu autorizar?
+3. Como a organização deve agir diante de um incidente?
+
+A verificação usa três estados (ADR-0009), sempre acompanhados de `reason_codes`, `registry_version`, `checked_at` e da próxima ação segura:
+
+| Estado | Significado |
+|---|---|
+| `RECOGNIZED` | Um registro assinado, vigente, com sequência aceita e não revogado contém correspondência exata do identificador normalizado. Isso não garante a segurança de um investimento nem de toda a mensagem. |
+| `NOT_RECOGNIZED` | Não há correspondência no registro consultado. Não é acusação de fraude. |
+| `UNABLE_TO_CONFIRM` | Não foi possível confirmar (assinatura inválida, registro expirado, chave desconhecida, serviço indisponível etc.). |
+
+A decisão é determinística; nenhum LLM participa dela (ADR-0008).
+
+## Público-alvo e jornadas
+
+Usuários previstos (`docs/product/product-brief.md`):
+
+- investidor que recebe uma comunicação e quer verificar sua origem;
+- operador de segurança que publica e revoga canais e responde a incidentes;
+- avaliador que reproduz testes e inspeciona evidências.
+
+Jornadas previstas:
+
+1. Verificar canal ou link em menos de 10 segundos. **Parcial:** a API de verificação existe; a interface web e a meta de tempo não foram implementadas nem medidas.
+2. Entender o que uma transação autoriza antes de assinar. **Planejada.**
+3. Responder a incidente com responsabilidades e evidências. **Planejada.**
+4. Demonstrar correção de falha em laboratório autorizado. **Planejada** (`pending official lab`).
+
+## O que está implementado
+
+Tudo abaixo tem testes automatizados em `apps/backend/tests/` ou `packages/trust-core/tests/`. Detalhes por módulo: `docs/architecture/current-state.md`.
+
+### Trust & Identity
+
+Caminhos curtos relativos a `apps/backend/src/verity/trust/`.
+
+| Item | Situação | Onde |
+|---|---|---|
+| `POST /api/v1/verifications` para `URL_ORIGIN`, `DOMAIN`, `EMAIL`, `PHONE_TEST` e `INSTITUTION_REFERENCE_CODE`, com `state`, `reason_codes`, `registry_version`, `checked_at` e `next_safe_action` | Implementado | `presentation/api.py`, `application/` |
+| `POST /api/v1/verifications/message`: extrai até 20 identificadores de um texto de até 10 000 caracteres e verifica cada um; o texto não é persistido nem registrado em log | Implementado | `domain/`, `application/` |
+| `GET /api/v1/registry/current` e `GET /api/v1/registry/trust-anchors` (503 quando indisponível) | Implementado | `presentation/api.py` |
+| Validação do documento de registro: assinatura Ed25519, schema v1, vigência, chave confiável, revogação, anti-rollback por marca d'água | Implementado | `domain/`, `infrastructure/` |
+| Normalização (WHATWG URL e IDNA via `ada-url`; host IP recusado) | Implementado | `infrastructure/`, ADR-0010 |
+| Sinais `LOOKALIKE_SUSPECTED` e `MIXED_SCRIPT` (UTS #39, dados Unicode 15.0.0); nunca mudam o estado | Implementado | `infrastructure/unicode_security.py` |
+| `WALLET` | Não suportado: retorna `INPUT_TYPE_NOT_SUPPORTED` | `domain/model.py` |
+| Registro, âncoras e documento | Parcial: lidos de arquivos somente leitura (`TRUST_ANCHORS_PATH`, `REGISTRY_DOCUMENT_PATH`); sem publicação nem aprovação dupla | `infrastructure/` |
+
+### Shared Kernel e trust-core
+
+Na coluna "Onde", caminhos curtos são relativos a `apps/backend/src/verity/shared/`.
+
+| Item | Situação | Onde |
+|---|---|---|
+| Aplicação FastAPI com `GET /api/v1/health`, que responde só `{"status": "ok"}` | Implementado | `apps/backend/src/verity/main.py` |
+| Correlação por `X-Request-ID`: valor recebido aceito se tiver 8 a 64 caracteres `[A-Za-z0-9-]`; caso contrário, um UUID v4 novo | Implementado | `main.py` |
+| `/docs` e `/openapi.json` desativados com `APP_ENV=demo-public` | Implementado | `main.py` |
+| Configuração tipada (ver [Configuração de ambiente](#configuração-de-ambiente)); sem campo para chave privada | Implementado | `config.py` |
+| Logs JSON de uma linha com `request_id` e mascaramento de campos e trechos sensíveis | Implementado | `infrastructure/logging.py` |
+| Identificadores UUID v4 e relógio injetável (`ClockPort`) | Implementado | `kernel/ids.py`, `kernel/clock.py` |
+| Auditoria encadeada por hash: `entry_hash = SHA-256("VERITY-AUDIT-v1\n" + JCS(registro))`, verificação da cadeia e checkpoints | Parcial: checkpoints **não são assinados** | `kernel/audit.py`, `infrastructure/audit_log.py` |
+| Tabelas de auditoria somente de inserção (triggers SQLite bloqueiam `UPDATE` e `DELETE`) | Implementado | `infrastructure/db.py`, migração `0001` |
+| Transactional outbox com entrega pelo menos uma vez, nova tentativa em falha e consumidor idempotente | Parcial: Trust produz `RollbackDetected`; ainda não há consumidores | `infrastructure/outbox.py`, `kernel/events.py` |
+| Envelope de eventos restrito aos tipos de integração do Context Map, recusando chaves sensíveis e números de ponto flutuante | Implementado | `kernel/events.py` |
+| Contadores agregados com rótulos declarados por métrica e valores no formato de código em maiúsculas (sem URL, IP ou texto livre) | Implementado para `verification_completed`; `transaction_analyzed` é só previsto | `kernel/metrics.py`, `infrastructure/metrics_store.py` |
+| Migrações Alembic `0001_shared_kernel` (tabelas `shared_*`) e `0002_trust_watermarks` | Implementado | `apps/backend/migrations/` |
+| JCS (RFC 8785) próprio, só com a biblioteca padrão; inteiros fora de ±(2^53 − 1) recusados | Implementado | `packages/trust-core/src/trust_core/jcs.py` |
+| Envelope do documento assinado (`key_id`, `document_hash`, base64url) e verificação Ed25519 via `cryptography`, sem operação com chave privada | Implementado | `packages/trust-core/src/trust_core/envelope.py`, `ed25519.py` |
+| Vetores JCS da implementação de referência e do Apêndice B da RFC 8785, comparados byte a byte nos testes; SHA-256 dos arquivos de terceiros em `SOURCES.md`, conferível pelo comando da seção de testes | Implementado | `packages/trust-core/test-vectors/jcs/` |
+| Regras de dependência DR-01 a DR-06 verificadas por testes de arquitetura (`ast`), incluindo ausência de importação de bibliotecas de rede no backend (verificação estática) e pureza do `trust-core` | Implementado | `apps/backend/tests/architecture/` |
+
+O banco guarda auditoria, outbox, contadores e a marca d'água anti-rollback; o registro e as âncoras vêm de arquivos.
+
+## O que está planejado
+
+Nada desta lista está implementado nesta branch. O detalhamento está nos documentos indicados.
+
+- **Trust & Identity (restante):** `WALLET`, publicação do registro pelo backend, aprovação dupla, rotação e revogação de chave, rate limit da verificação pública (`docs/domain/trust-identity.md`, `specs/trust-verification/`, ADR-0014).
+- **Offline Signer:** assinatura fora do processo web, na estação do custodiante (ADR-0013, `docs/security/key-management.md`).
+- **Transaction Intelligence:** decodificação de chamadas EVM por catálogo fechado e simulação só em Anvil local, chain ID 31337 (`docs/domain/transaction-intelligence.md`, ADR-0005, ADR-0016).
+- **Security Assurance:** registro de achados, correções e testes de regressão do laboratório. Estado: **`pending official lab`**; nenhum alvo vulnerável é criado e nenhum teste ofensivo é executado até a confirmação do laboratório oficial (ADR-0006, `specs/security-lab/`).
+- **Incident Response:** incidente, linha do tempo e playbook de exercício de 30 minutos (`docs/domain/incident-response.md`, `specs/incident-response/`).
+- **Administração:** sessões opacas no servidor, RBAC, aprovação dupla e separação de funções (ADR-0011, ADR-0014).
+- **Frontend:** React, TypeScript `strict` e Vite, com a Lina como guia educativa determinística, nunca como selo de segurança (ADR-0007, `docs/architecture/blueprint.md` §11).
+- **Operação:** rate limiting, CORS restrito, CI e Docker Compose para desenvolvimento (`docs/architecture/deployment.md`, `docs/security/security-controls.md`).
+
+## Arquitetura e princípios técnicos
+
+- **Modular Monolith** com quatro Bounded Contexts e Shared Kernel; sem microsserviços no MVP (ADR-0001).
+- **DDD, Clean Architecture e Ports & Adapters:** `presentation → application → domain`; `infrastructure` implementa portas; o domínio não importa framework, banco nem biblioteca concreta (ADR-0002, DR-01 a DR-05 em `docs/architecture/c4.md`).
+- **Isolamento do signer (planejado):** `signer/` e `apps/backend` não importam um ao outro; ambos podem usar `packages/trust-core/`, que não importa rede, banco nem framework web (DR-06).
+- **SQLite no MVP**, com SQLAlchemy 2 e Alembic; PostgreSQL só como evolução (ADR-0004). Instância única.
+- **Canonicalização JCS** dos payloads assinados e encadeados (ADR-0010).
+- **Auditoria encadeada por hash** (ADR-0012) e **transactional outbox** para eventos críticos (ADR-0015).
+- **Determinismo:** decisões de autenticidade e risco sem IA generativa (ADR-0008); a Lina só apresenta mensagens pré-aprovadas (ADR-0007).
+- **Comunicação de incerteza:** erros não viram `NOT_RECOGNIZED` (ADR-0009).
+
+Visão completa: `docs/architecture/blueprint.md`, `docs/architecture/c4.md`, `docs/architecture/context-map.md`. Decisões: `docs/architecture/decisions/` e `docs/architecture/decision-register.md`.
+
+## Tecnologias e dependências
+
+Versões fixadas em `apps/backend/pyproject.toml` e travadas com hashes em `apps/backend/uv.lock` (decisão Q-DEP-1).
+
+| Uso | Pacote | Versão |
+|---|---|---|
+| Linguagem | Python | 3.12 |
+| Gerenciador de ambiente e lock | uv | 0.13.9 (versão definida em Q-DEP-1) |
+| API | FastAPI | 0.165.0 |
+| Servidor ASGI | Uvicorn | 0.54.0 |
+| ORM | SQLAlchemy | 2.1.9 |
+| Migrações | Alembic | 1.20.1 |
+| Configuração | pydantic-settings | 2.16.3 |
+| Ed25519 (só verificação, Q-DEP-3) | cryptography | 50.0.2 |
+| URL WHATWG e IDNA UTS #46 (Q-DEP-4) | ada-url | 4.1.1 |
+| Testes | pytest, HTTPX | 9.2.0, 0.28.1 |
+| Lint | Ruff | 0.17.6 |
+| Tipos | mypy (`strict`) | 2.4.1 |
+| Auditoria de dependências | pip-audit (via `uvx`, fora do lock) | 2.10.1 |
+
+`packages/trust-core` depende só de `cryptography`. Dados Unicode 15.0.0 versionados (D-2B-3), sem dependência Python. Inventário completo de licenças: `THIRD_PARTY_NOTICES.md`.
+
+## Estrutura de diretórios
+
+Estrutura atual desta branch. A árvore de destino está em `docs/architecture/directory-tree.md`.
+
+```text
+.
+├── apps/backend/
+│   ├── src/verity/
+│   │   ├── main.py                 # composição FastAPI, health e X-Request-ID
+│   │   ├── shared/
+│   │   │   ├── config.py           # Settings tipadas
+│   │   │   ├── kernel/             # primitivas puras: auditoria, eventos, ids, relógio, métricas
+│   │   │   └── infrastructure/     # SQLAlchemy, auditoria, outbox, contadores, logs
+│   │   └── trust/                  # Trust & Identity: domain, application, infrastructure, presentation
+│   ├── migrations/                 # Alembic (0001_shared_kernel, 0002_trust_watermarks)
+│   ├── tests/                      # unit, integration, architecture, vectors (WPT)
+│   ├── pyproject.toml
+│   └── uv.lock
+├── packages/trust-core/
+│   ├── src/trust_core/             # JCS (RFC 8785), envelope, verificação Ed25519
+│   ├── tests/
+│   └── test-vectors/               # jcs/, ed25519/, registry/v1/ (origem e SHA-256 em cada SOURCES.md)
+├── docs/                           # produto, arquitetura, ADRs, domínio, segurança, testes, entrega
+├── specs/                          # requisitos e design por contexto
+├── .env.example
+├── .gitattributes
+├── .gitignore
+├── LICENSE
+├── README.md
+└── THIRD_PARTY_NOTICES.md
+```
+
+## Instalação local
+
+Pré-requisitos:
+
+- shell POSIX; os comandos foram verificados em Linux (WSL, Ubuntu 24.04);
+- [uv](https://docs.astral.sh/uv/) 0.13.9;
+- Python 3.12 (`apps/backend/.python-version`).
+
+O repositório é privado; o clone exige acesso. Até o merge da PR #1, o código está na branch `feat/fatia-1-shared-kernel`, e não na `master`.
+
+```bash
+git clone https://github.com/luciana-pereira/verity-platform.git
+cd verity-platform
+git switch feat/fatia-1-shared-kernel
+cd apps/backend
+uv sync --frozen
+```
+
+`--frozen` instala exatamente o que está em `uv.lock`, sem resolver de novo.
+
+## Configuração de ambiente
+
+`Settings` lê somente variáveis de ambiente; nenhum arquivo `.env` é carregado automaticamente. Variáveis desconhecidas são ignoradas.
+
+| Variável | Valores | Padrão |
+|---|---|---|
+| `APP_ENV` | `local-dev`, `test`, `demo-public` | `local-dev` |
+| `DATABASE_URL` | URL `sqlite:///...` (outro esquema é recusado, ADR-0004) | `sqlite:///./data/verity.db` |
+| `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | `INFO` |
+| `TRUST_ANCHORS_PATH` | Arquivo JSON de âncoras de confiança | ausente |
+| `REGISTRY_DOCUMENT_PATH` | Arquivo JSON do documento de registro assinado | ausente |
+| `REGISTRY_MAX_VALIDITY_HOURS` | 1 a 24 (P-TR-01) | 24 |
+| `TRUST_CACHE_TTL_SECONDS` | 1 a 300 (P-TR-02) | 300 |
+| `TRUST_CLOCK_SKEW_SECONDS` | 0 a 60 (P-TR-03) | 60 |
+
+Sem os dois arquivos de Trust, ou com documento inválido, expirado ou com assinatura que não confere, a verificação responde `UNABLE_TO_CONFIRM`. Os formatos estão em `docs/architecture/current-state.md` (Contratos). Nesta branch o documento precisa ser assinado fora do backend; o repositório não traz um registro pronto para execução.
+
+Para usar um arquivo local, copie o exemplo para `.env` na raiz do repositório (o `.env` é ignorado pelo Git) e passe-o com `--env-file`. Em `apps/backend`:
+
+```bash
+cp ../../.env.example ../../.env
+```
+
+O backend não lê chave privada nem caminho de chave privada (ADR-0013).
+
+## Execução do backend
+
+Comandos executados em `apps/backend`, depois de criar o `.env` (seção anterior); sem ele, `--env-file` falha. O banco padrão fica em `./data/`, que precisa existir.
+
+```bash
+mkdir -p data
+uv run --env-file ../../.env alembic upgrade head
+PYTHONPATH=src:../../packages/trust-core/src \
+  uv run --env-file ../../.env uvicorn verity.main:create_app --factory
+```
+
+O `PYTHONPATH` é necessário porque o backend e o `trust-core` são consumidos pelo caminho, sem empacotamento (`package = false`). Para usar só as variáveis exportadas no shell ou os padrões, remova `--env-file ../../.env` dos comandos.
+
+Verificação:
+
+```bash
+curl -i http://127.0.0.1:8000/api/v1/health
+```
+
+Resposta esperada: `200` com `{"status":"ok"}` e o cabeçalho `X-Request-ID`. Fora de `demo-public`, a documentação OpenAPI fica em `http://127.0.0.1:8000/docs`.
+
+Verificação de um identificador:
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/verifications \
+  -H 'Content-Type: application/json' \
+  -d '{"input_type": "DOMAIN", "value": "exemplo.test"}'
+```
+
+Sem registro configurado, a resposta é `UNABLE_TO_CONFIRM` com `REGISTRY_UNAVAILABLE`, e as rotas `/api/v1/registry/*` respondem 503.
+
+## Testes e verificações
+
+Comandos executados em `apps/backend`:
+
+```bash
+uv run pytest                                  # backend e trust-core
+uv run pytest tests/architecture               # só regras de dependência
+uv run ruff check . ../../packages/trust-core  # lint
+uv run mypy                                    # tipos, modo strict
+uv lock --check                                # lock coerente com pyproject.toml
+uv export --frozen --format requirements-txt --no-emit-project -o /tmp/verity-requirements.txt
+uvx --from pip-audit==2.10.1 pip-audit --strict --require-hashes --disable-pip \
+  -r /tmp/verity-requirements.txt               # vulnerabilidades conhecidas
+```
+
+Integridade dos vetores JCS de terceiros, a partir da raiz do repositório:
+
+~~~bash
+cd packages/trust-core/test-vectors/jcs/rfc8785-cyberphone
+grep -E '^[0-9a-f]{64}  ' ../SOURCES.md | sha256sum -c
+~~~
+
+Os testes de integração usam um SQLite temporário por teste; nenhum banco é criado no repositório. Na revisão desta branch, `uv run pytest` reportou 684 testes aprovados e as demais verificações terminaram sem erros.
+
+Estratégia de testes: `docs/testing/test-strategy.md`.
+
+## Segurança, privacidade e limitações
+
+Este projeto é um MVP de Hackathon. **Não passou por auditoria de segurança independente e não declara conformidade com nenhum padrão.** Os controles previstos e seus estados estão em `docs/security/security-controls.md`; o modelo de ameaças está em `docs/security/threat-model.md`.
+
+Medidas presentes nesta branch:
+
+- segredos fora do Git: `.env`, chaves e bancos locais estão no `.gitignore`; `.env.example` só tem valores não secretos;
+- logs com mascaramento de campos sensíveis (tokens, senhas, cookies, texto de mensagem, calldata);
+- eventos de integração recusam chaves sensíveis no payload;
+- contadores sem dados individuais;
+- `/api/v1/health` sem versão, ambiente ou detalhes internos;
+- dependências fixadas com hashes e verificáveis com pip-audit (execução manual; não há CI).
+
+Limitações conhecidas:
+
+- não há autenticação, autorização, rate limiting (inclusive na verificação pública), CORS configurado nem CI;
+- sinais Unicode são heurísticos: não detectam typosquatting nem homóglifos fora do `confusables.txt`; ausência de sinal não indica segurança;
+- o cache do documento de registro fica em memória (instância única);
+- checkpoints da auditoria não são assinados; a cadeia detecta alteração e truncamento até o último checkpoint conhecido, mas registros posteriores podem ser removidos sem detecção (ADR-0012);
+- os triggers de somente inserção bloqueiam `UPDATE` e `DELETE` comuns, mas não impedem quem pode remover os triggers ou acessar diretamente o arquivo do banco;
+- SQLite e instância única; não há escala horizontal (ADR-0004);
+- o laboratório de segurança está **`pending official lab`** (ADR-0006);
+- todos os dados previstos para a demonstração são sintéticos; não há integração com sistemas reais da Glina ou de terceiros.
+
+## Uso de IA no desenvolvimento
+
+- O código, os testes e parte da documentação desta branch foram produzidos com assistência de ferramentas de IA.
+- As decisões técnicas foram aprovadas pela responsável pelo repositório e estão registradas em `docs/architecture/decision-register.md`.
+- Parte dos documentos em `docs/` e `specs/` tem origem em um pacote Blueprint incorporado ao repositório; os demais foram criados ou alterados depois, com assistência de IA. **A autoria e a procedência desse pacote ainda não foram confirmadas**, e nenhuma autoria individual é atribuída a ele aqui.
+- O produto não usa IA para decidir autenticidade, risco ou fraude (ADR-0008).
+
+## Licenças e terceiros
+
+- Código do repositório: MIT (`LICENSE`).
+- Vetores JCS de `packages/trust-core/test-vectors/jcs/rfc8785-cyberphone/`: Apache License 2.0, Copyright 2018 Anders Rundgren, sem modificação; não são relicenciados como MIT (`packages/trust-core/test-vectors/jcs/SOURCES.md`).
+- Tabela do Apêndice B da RFC 8785 transcrita com citação.
+- Vetores Ed25519 do Wycheproof (Apache License 2.0), vetores WHATWG URL e IDNA do web-platform-tests (3-Clause BSD; dados derivados do Unicode) e dados Unicode 15.0.0 usados em execução (Unicode License v3); origem e SHA-256 nos `SOURCES.md` indicados em `THIRD_PARTY_NOTICES.md`.
+- Dependências Python: licenças permissivas, exceto MPL-2.0 (copyleft fraco, por arquivo) em `certifi` e `pathspec`, usadas só em desenvolvimento; inventário em `THIRD_PARTY_NOTICES.md`.
+- Imagens da mascote Lina não estão incluídas; quando forem, seguirão o kit oficial e o edital do evento.
+
+## Documentação
+
+| Tema | Documento |
+|---|---|
+| Produto | `docs/product/product-brief.md` |
+| Arquitetura | `docs/architecture/blueprint.md`, `c4.md`, `context-map.md`, `data-model.md`, `sequences.md`, `deployment.md`, `quality-attributes.md` |
+| Decisões | `docs/architecture/decisions/` (ADR-0001 a ADR-0017), `docs/architecture/decision-register.md` |
+| Domínio | `docs/domain/` |
+| Segurança | `docs/security/security-controls.md`, `threat-model.md`, `key-management.md` |
+| Testes | `docs/testing/test-strategy.md` |
+| Estado atual | `docs/architecture/current-state.md` |
+| Regras de engenharia | `docs/delivery/engineering-rules.md` |
+| Entrega | `docs/delivery/release-checklist.md` |
+| Specs | `specs/trust-verification/`, `specs/transaction-intelligence/`, `specs/security-lab/`, `specs/incident-response/` |

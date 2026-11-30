@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/verity.db"
     log_level: LogLevel = "INFO"
 
-    # Trust, Fatia 2A (D-F2-3): arquivos somente leitura; ausentes => UNABLE_TO_CONFIRM.
+    # Trust (D-F2-3): arquivos somente leitura; ausentes => UNABLE_TO_CONFIRM.
     trust_anchors_path: Path | None = None
     registry_document_path: Path | None = None
     # P-TR-01 a P-TR-03 (Q-TR-2, Q-TM-2). Configuráveis só para baixo do valor decidido.

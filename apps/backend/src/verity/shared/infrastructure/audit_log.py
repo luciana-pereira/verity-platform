@@ -50,7 +50,7 @@ class SqlAuditLog:
         return entry
 
     def record_checkpoint(self) -> Checkpoint | None:
-        """Registra a cabeça atual. A assinatura offline é anexada em fatia futura."""
+        """Registra a cabeça atual. A assinatura offline ainda não está implementada."""
         head = self._head()
         if head is None:
             return None
