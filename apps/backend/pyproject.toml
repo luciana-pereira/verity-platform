@@ -10,6 +10,9 @@ dependencies = [
     "sqlalchemy==2.1.9",
     "alembic==1.20.1",
     "pydantic-settings==2.16.3",
+    # Fatia 2A: Q-DEP-3 (Ed25519, usado só por trust-core) e Q-DEP-4 (URL WHATWG/UTS #46).
+    "cryptography==50.0.2",
+    "ada-url==4.1.1",
 ]
 
 [dependency-groups]

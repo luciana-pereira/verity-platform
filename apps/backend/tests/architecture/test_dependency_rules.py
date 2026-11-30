@@ -1,7 +1,7 @@
 """Regras de dependência DR-01 a DR-06 (docs/architecture/c4.md), verificadas com `ast`.
 
-As regras são escritas por camada e contexto, para valerem também quando os contextos
-chegarem nas próximas fatias. Por enquanto só existe `verity.shared`.
+As regras são escritas por camada e contexto, para valerem também quando novos contextos
+chegarem. Hoje existem `verity.shared` e `verity.trust` (Fatia 2A).
 """
 
 import ast
@@ -14,8 +14,13 @@ import pytest
 from tests.support import BACKEND_DIR, SRC_DIR, TRUST_CORE_SRC
 
 FRAMEWORKS = ("fastapi", "starlette", "sqlalchemy", "alembic", "pydantic", "pydantic_settings",
-              "uvicorn", "web3", "eth_abi", "eth_account", "cryptography", "nacl")
+              "uvicorn", "web3", "eth_abi", "eth_account", "cryptography", "nacl", "ada_url",
+              "trust_core.ed25519")
 NETWORK = ("requests", "httpx", "urllib.request", "http.client", "socket", "aiohttp")
+# Raiz de composição: liga infraestrutura às portas; isenta de DR-03 e DR-05.
+COMPOSITION_ROOT = "verity.main"
+# Somente estes módulos de trust-core podem importar terceiros (Q-DEP-3).
+TRUST_CORE_THIRD_PARTY = {"trust_core.ed25519": {"cryptography"}}
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,8 @@ def dr02(module: Module) -> list[str]:
 
 
 def dr03(module: Module) -> list[str]:
+    if module.name == COMPOSITION_ROOT:
+        return []
     own = _context(module)
     bad = []
     for name in module.imports:
@@ -102,7 +109,7 @@ def dr04(module: Module) -> list[str]:
 
 
 def dr05(module: Module) -> list[str]:
-    if _layer(module) == "infrastructure":
+    if _layer(module) == "infrastructure" or module.name == COMPOSITION_ROOT:
         return []
     orm = tuple(i for i in module.imports if i == "sqlalchemy" or i.startswith("sqlalchemy."))
     rows = tuple(i for i in module.imports if i.endswith(".infrastructure.db"))
@@ -134,22 +141,58 @@ def test_backend_makes_no_network_calls() -> None:
     assert violations == {}
 
 
-def test_trust_core_is_pure_standard_library() -> None:
-    # DR-06: trust-core não importa backend, signer, rede, banco nem framework.
+def test_trust_core_is_pure() -> None:
+    # DR-06: trust-core não importa backend, signer, rede, banco nem framework; terceiros só
+    # onde Q-DEP-3 permite.
     modules = _modules(TRUST_CORE_SRC)
-    assert {module.name for module in modules} >= {"trust_core.jcs"}
-    forbidden = (*FRAMEWORKS, *NETWORK, "verity", "signer", "sqlite3")
+    assert {module.name for module in modules} >= {"trust_core.jcs", "trust_core.ed25519"}
+    forbidden = (*NETWORK, "fastapi", "starlette", "sqlalchemy", "pydantic", "ada_url",
+                 "verity", "signer", "sqlite3")
     for module in modules:
         assert _hits(module, forbidden) == [], module.name
         tops = {name.split(".")[0] for name in module.imports}
-        assert tops <= set(sys.stdlib_module_names) | {"trust_core"}, module.name
+        allowed = set(sys.stdlib_module_names) | {"trust_core"} \
+            | TRUST_CORE_THIRD_PARTY.get(module.name, set())
+        assert tops <= allowed, module.name
+
+
+def test_trust_core_root_does_not_load_cryptography() -> None:
+    init = next(m for m in _modules(TRUST_CORE_SRC) if m.name == "trust_core.__init__")
+    assert not any(i.startswith(("trust_core.ed25519", "cryptography")) for i in init.imports)
 
 
 def test_canonicalization_lives_only_in_trust_core() -> None:
     names = {module.name for module in SOURCE}
     assert not any(name.endswith(".canonical") for name in names)
-    users = {m.name for m in SOURCE if any(i.startswith("trust_core") for i in m.imports)}
-    assert users <= {m.name for m in SOURCE if _layer(m) in {"kernel", "domain"}}
+
+
+def test_third_party_crypto_and_url_parsing_stay_in_infrastructure() -> None:
+    allowed = {
+        "cryptography": set(),
+        "trust_core.ed25519": {"verity.trust.infrastructure.adapters"},
+        "ada_url": {"verity.trust.infrastructure.url_parser"},
+    }
+    for name, owners in allowed.items():
+        users = {m.name for m in SOURCE if _hits(m, (name,))}
+        assert users <= owners, name
+
+
+PRIVATE_KEY_MARKERS = ("Ed25519PrivateKey", "private_bytes", "-----BEGIN PRIVATE KEY",
+                       "load_pem_private",
+                       "ED25519_PRIVATE_KEY", "private_key_path")
+
+
+def test_backend_source_never_handles_private_keys() -> None:
+    # FR-TR-13, I-TR-12, AC-TR-17: nenhuma operação ou configuração de chave privada.
+    for path in sorted(SRC_DIR.rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        assert not [m for m in PRIVATE_KEY_MARKERS if m.lower() in text.lower()], path.name
+
+
+def test_env_example_has_no_private_key_path() -> None:
+    # Q-SEC-7.
+    env_example = BACKEND_DIR.parents[1] / ".env.example"
+    assert "PRIVATE_KEY" not in env_example.read_text(encoding="utf-8")
 
 
 def test_migrations_only_touch_shared_infrastructure() -> None:
@@ -168,6 +211,9 @@ def test_migrations_only_touch_shared_infrastructure() -> None:
         ("DR-04", "verity.shared.kernel.x", "from verity.trust.application import api"),
         ("DR-05", "verity.trust.presentation.api", "from verity.shared.infrastructure.db import X"),
         ("DR-06", "verity.trust.application.s", "import signer.cli"),
+        ("DR-01", "verity.trust.domain.v", "from trust_core.ed25519 import verify"),
+        ("DR-01", "verity.trust.domain.n", "import ada_url"),
+        ("DR-03", "verity.incident.application.x", "from verity.trust.infrastructure import a"),
     ],
 )
 def test_rules_detect_synthetic_violations(rule: str, name: str, source: str) -> None:
