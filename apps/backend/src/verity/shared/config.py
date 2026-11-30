@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     # Trust (D-F2-3): arquivos somente leitura; ausentes => UNABLE_TO_CONFIRM.
     trust_anchors_path: Path | None = None
     registry_document_path: Path | None = None
+    # D-FE-2: build do frontend (`apps/frontend/dist`) servido na mesma origem da API.
+    # Ausente => só a API é servida.
+    frontend_dist_path: Path | None = None
     # P-TR-01 a P-TR-03 (Q-TR-2, Q-TM-2). Configuráveis só para baixo do valor decidido.
     registry_max_validity_hours: int = Field(default=24, ge=1, le=24)
     trust_cache_ttl_seconds: int = Field(default=300, ge=1, le=300)
