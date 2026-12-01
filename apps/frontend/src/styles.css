@@ -267,3 +267,19 @@ textarea { resize: vertical; min-height: 7rem; }
 .sa-section { margin-top: 0.75rem; border-top: 1px solid var(--border); padding-top: 0.5rem; }
 .sa-section summary { cursor: pointer; font-weight: 700; color: var(--heading); }
 .sa-section-body { margin: 0.5rem 0 0; white-space: pre-wrap; font-family: inherit; font-size: 0.92rem; overflow-wrap: anywhere; }
+
+/* Chat da Lina (D-10): histórico só da sessão, sem persistência. */
+#chat-lina { margin-top: 2rem; }
+.chat-log { display: flex; flex-direction: column; gap: 0.75rem; max-height: 22rem; overflow-y: auto; padding: 0.75rem; margin: 1rem 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.chat-turn { display: flex; gap: 0.5rem; align-items: flex-end; }
+.chat-turn-user { justify-content: flex-end; }
+.chat-bubble { max-width: 32rem; padding: 0.6rem 0.85rem; border-radius: 14px; background: var(--bg-hero); border: 1px solid var(--border); overflow-wrap: anywhere; }
+.chat-bubble p { margin: 0; }
+.chat-turn-user .chat-bubble { background: var(--primary); color: var(--primary-text); border-color: transparent; }
+.chat-bubble-loading { color: var(--muted); font-style: italic; }
+.chat-bubble-error { border-color: var(--unable-text); }
+.chat-sources { list-style: none; margin: 0.5rem 0 0; padding: 0; font-size: 0.8rem; }
+.chat-sources a { word-break: break-all; }
+.chat-form { display: flex; gap: 0.5rem; }
+.chat-form input { flex: 1; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
