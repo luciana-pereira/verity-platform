@@ -13,6 +13,7 @@ import { Brand, ShieldMark } from "./components/Logo";
 import { Lina } from "./components/Lina";
 import { MessageResult, ResultCard } from "./components/ResultCard";
 import { ThemeSwitcher } from "./components/ThemeSwitcher";
+import { LinaChat } from "./features/lina-chat/LinaChat";
 import { SecurityAssurance } from "./features/security-assurance/SecurityAssurance";
 import { TransactionAnalysis } from "./features/transaction-intelligence/TransactionAnalysis";
 import { DISCLAIMER, INPUT_TYPES, UNAVAILABLE_TEXT, rateLimitedText } from "./content";
@@ -129,6 +130,7 @@ export function App() {
         <Brand />
         <nav aria-label="Seções">
           <a href="#transacao">Analisar transação</a>
+          <a href="#chat-lina">Converse com a Lina</a>
           <a href="#como-funciona">Como funciona</a>
           <a href="#seguranca">Segurança</a>
           <a href="#seguranca-lab">Evidências de segurança</a>
@@ -257,6 +259,8 @@ export function App() {
         </section>
 
         <TransactionAnalysis />
+
+        <LinaChat />
 
         <section className="info" id="como-funciona" aria-labelledby="how-title">
           <h2 id="how-title">Como funciona</h2>

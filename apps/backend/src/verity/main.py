@@ -15,6 +15,9 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
+from verity.lina_chat.application.chat import AnswerChatMessage
+from verity.lina_chat.presentation.api import LinaChatApi
+from verity.lina_chat.presentation.api import router as lina_chat_router
 from verity.security_assurance.application.findings import ListFindings
 from verity.security_assurance.infrastructure.markdown_findings import MarkdownFindingSource
 from verity.security_assurance.presentation.api import SecurityAssuranceApi
@@ -74,6 +77,8 @@ VERIFICATION_RATE_RULES = (
 )
 # P-TX-10: análise de transação com balde próprio, no mesmo limite por cliente.
 TRANSACTION_RATE_RULES = (RateLimitRule("POST", "/api/v1/transactions/analyses", "transaction"),)
+# Chat da Lina: balde próprio, mesmo limite por cliente das demais rotas públicas.
+LINA_CHAT_RATE_RULES = (RateLimitRule("POST", "/api/v1/lina-chat/messages", "lina_chat"),)
 health_router = APIRouter(prefix="/api/v1", tags=["health"])
 
 
@@ -154,6 +159,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     findings_dir = settings.security_findings_path or Path("/nonexistent-security-findings")
     app.state.security_assurance = SecurityAssuranceApi(
         findings=ListFindings(MarkdownFindingSource(findings_dir)))
+    app.state.lina_chat = LinaChatApi(answer=AnswerChatMessage())
     hsts = settings.app_env == "demo-public"  # HTTPS só no ambiente publicado
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(Exception, unhandled_error_handler_for(hsts))
@@ -167,8 +173,10 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
                 clock, settings.rate_limit_verification_per_minute),
             "transaction": SlidingWindowRateLimiter(
                 clock, settings.rate_limit_verification_per_minute),
+            "lina_chat": SlidingWindowRateLimiter(
+                clock, settings.rate_limit_verification_per_minute),
         },
-        rules=VERIFICATION_RATE_RULES + TRANSACTION_RATE_RULES,
+        rules=VERIFICATION_RATE_RULES + TRANSACTION_RATE_RULES + LINA_CHAT_RATE_RULES,
         trusted_proxy_hops=settings.trusted_proxy_hops,
         client_ip_header=settings.client_ip_header,
     )
@@ -194,6 +202,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     app.include_router(trust_router)
     app.include_router(transactions_router)
     app.include_router(security_assurance_router)
+    app.include_router(lina_chat_router)
     if settings.frontend_dist_path is not None:
         # Montado depois das rotas da API, que continuam com precedência.
         app.mount("/", FrontendFiles(directory=settings.frontend_dist_path, html=True),
