@@ -33,6 +33,13 @@ class Settings(BaseSettings):
     registry_max_validity_hours: int = Field(default=24, ge=1, le=24)
     trust_cache_ttl_seconds: int = Field(default=300, ge=1, le=300)
     trust_clock_skew_seconds: int = Field(default=60, ge=0, le=60)
+    # P-TR-11: 30 verificações por minuto por IP. O contador é local ao processo (instância única).
+    rate_limit_verification_per_minute: int = Field(default=30, ge=1, le=10_000)
+    # Quantos proxies confiáveis estão à frente da aplicação (Render: 1). Com 0, o cabeçalho
+    # X-Forwarded-For é ignorado, porque o cliente poderia forjá-lo para fugir do limite.
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+    # 128 KiB cobre o texto de 10 000 caracteres no pior caso (12 bytes por code point escapado).
+    max_request_body_bytes: int = Field(default=131_072, ge=1_024, le=1_048_576)
 
     @field_validator("database_url")
     @classmethod
