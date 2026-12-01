@@ -15,7 +15,7 @@ from tests.support import BACKEND_DIR, SRC_DIR, TRUST_CORE_SRC
 
 FRAMEWORKS = ("fastapi", "starlette", "sqlalchemy", "alembic", "pydantic", "pydantic_settings",
               "uvicorn", "web3", "eth_abi", "eth_account", "cryptography", "nacl", "ada_url",
-              "trust_core.ed25519")
+              "trust_core.ed25519", "Crypto")
 NETWORK = ("requests", "httpx", "urllib.request", "http.client", "socket", "aiohttp")
 # Raiz de composição: liga infraestrutura às portas; isenta de DR-03 e DR-05.
 COMPOSITION_ROOT = "verity.main"
@@ -181,6 +181,8 @@ def test_third_party_crypto_and_url_parsing_stay_in_infrastructure() -> None:
         "cryptography": set(),
         "trust_core.ed25519": {"verity.trust.infrastructure.adapters"},
         "ada_url": {"verity.trust.infrastructure.url_parser"},
+        # D-TX-DEP-1: Keccak-256 só no adaptador; o domínio recebe a função por porta.
+        "Crypto": {"verity.transaction_intelligence.infrastructure.keccak"},
     }
     for name, owners in allowed.items():
         users = {m.name for m in SOURCE if _hits(m, (name,))}

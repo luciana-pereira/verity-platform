@@ -27,6 +27,10 @@ from verity.shared.infrastructure.logging import configure_logging, request_id_v
 from verity.shared.infrastructure.rate_limit import SlidingWindowRateLimiter
 from verity.shared.kernel.clock import ClockPort, SystemClock
 from verity.shared.kernel.ids import new_id
+from verity.transaction_intelligence.application.analysis import AnalyzeTransaction
+from verity.transaction_intelligence.infrastructure.keccak import keccak256
+from verity.transaction_intelligence.presentation.api import TransactionApi
+from verity.transaction_intelligence.presentation.api import router as transactions_router
 from verity.trust.application.message import VerifyMessage
 from verity.trust.application.registry_state import TrustRegistryState
 from verity.trust.application.verification import PublicRegistry, VerifyIdentifier
@@ -63,6 +67,8 @@ VERIFICATION_RATE_RULES = (
     RateLimitRule("POST", "/api/v1/verifications", "verification"),
     RateLimitRule("POST", "/api/v1/verifications/message", "verification"),
 )
+# P-TX-10: análise de transação com balde próprio, no mesmo limite por cliente.
+TRANSACTION_RATE_RULES = (RateLimitRule("POST", "/api/v1/transactions/analyses", "transaction"),)
 health_router = APIRouter(prefix="/api/v1", tags=["health"])
 
 
@@ -138,6 +144,8 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     )
     app.state.settings = settings
     app.state.trust = _build_trust(settings, clock)
+    app.state.transactions = TransactionApi(analyze=AnalyzeTransaction(keccak256),
+                                            keccak=keccak256, clock=clock.now)
     hsts = settings.app_env == "demo-public"  # HTTPS só no ambiente publicado
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(Exception, unhandled_error_handler_for(hsts))
@@ -146,9 +154,13 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes)
     app.add_middleware(
         RateLimitMiddleware,
-        limiters={"verification": SlidingWindowRateLimiter(
-            clock, settings.rate_limit_verification_per_minute)},
-        rules=VERIFICATION_RATE_RULES,
+        limiters={
+            "verification": SlidingWindowRateLimiter(
+                clock, settings.rate_limit_verification_per_minute),
+            "transaction": SlidingWindowRateLimiter(
+                clock, settings.rate_limit_verification_per_minute),
+        },
+        rules=VERIFICATION_RATE_RULES + TRANSACTION_RATE_RULES,
         trusted_proxy_hops=settings.trusted_proxy_hops,
         client_ip_header=settings.client_ip_header,
     )
@@ -172,6 +184,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
 
     app.include_router(health_router)
     app.include_router(trust_router)
+    app.include_router(transactions_router)
     if settings.frontend_dist_path is not None:
         # Montado depois das rotas da API, que continuam com precedência.
         app.mount("/", FrontendFiles(directory=settings.frontend_dist_path, html=True),

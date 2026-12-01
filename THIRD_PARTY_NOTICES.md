@@ -65,6 +65,7 @@ Versões, hashes e origem (PyPI) em `apps/backend/uv.lock` (Q-DEP-1, Q-DEP-3, Q-
 | psycopg | 3.3.9 | LGPL-3.0-only | execução |
 | psycopg-binary | 3.3.9 | LGPL-3.0-only (com bibliotecas nativas embutidas, ver abaixo) | execução |
 | pycparser | 3.12 | BSD-3-Clause | execução |
+| pycryptodome | 4.5.0 | BSD-2-Clause AND Unlicense AND MIT | execução (só Keccak-256, D-TX-DEP-1) |
 | pydantic | 2.14.4 | MIT | execução |
 | pydantic-core | 2.50.5 | MIT | execução |
 | pydantic-settings | 2.16.3 | MIT | execução |

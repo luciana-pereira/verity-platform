@@ -126,7 +126,11 @@ function isMessage(value: unknown): value is MessageResponse {
     && Array.isArray(value.notices) && typeof value.next_safe_action === "string";
 }
 
-async function postJson<T>(path: string, body: unknown, isValid: (value: unknown) => value is T): Promise<T> {
+export function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return isRecord(value);
+}
+
+export async function postJson<T>(path: string, body: unknown, isValid: (value: unknown) => value is T): Promise<T> {
   const response = await request(path, { method: "POST", body: JSON.stringify(body) });
   if (response.status === 429) {
     throw new RateLimitedError(parseRetryAfter(response));

@@ -240,3 +240,22 @@ textarea { resize: vertical; min-height: 7rem; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* Análise de transação. O nível sempre aparece em texto; a cor só reforça. */
+#transacao { margin-top: 2rem; }
+.tx-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.tx-examples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0 1rem; }
+.tx-example { padding: 0.4rem 0.75rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; font-size: 0.85rem; }
+.tx-check { display: flex; align-items: center; gap: 0.5rem; margin: 0.75rem 0; font-weight: 500; }
+.tx-findings { list-style: none; padding: 0; margin: 0.5rem 0 0; display: grid; gap: 0.5rem; }
+.tx-finding { padding: 0.6rem 0.8rem; border-radius: 10px; border: 1px solid var(--border); border-left-width: 6px; }
+.tx-finding p { margin: 0.25rem 0 0; }
+.tx-level-tag { font-weight: 800; }
+.tx-level-high { border-left-color: var(--no-text); }
+.tx-level-caution { border-left-color: var(--warn-border); }
+.tx-level-undetermined { border-left-color: var(--unable-text); }
+.tx-level-info { border-left-color: var(--border); }
+.tx-summary-high { background: var(--no-bg); color: var(--no-text); }
+.tx-summary-caution { background: var(--warn-bg); color: var(--text); }
+.tx-summary-info, .tx-summary-none_triggered { background: var(--unable-bg); color: var(--unable-text); }
+.tx-undetermined { padding: 0.5rem 0.75rem; border-radius: 8px; background: var(--unable-bg); color: var(--unable-text); font-weight: 600; }

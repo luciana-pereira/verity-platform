@@ -13,6 +13,7 @@ import { Brand, ShieldMark } from "./components/Logo";
 import { Lina } from "./components/Lina";
 import { MessageResult, ResultCard } from "./components/ResultCard";
 import { ThemeSwitcher } from "./components/ThemeSwitcher";
+import { TransactionAnalysis } from "./features/transaction-intelligence/TransactionAnalysis";
 import { DISCLAIMER, INPUT_TYPES, UNAVAILABLE_TEXT, rateLimitedText } from "./content";
 import { type LinaContext, linaGuide } from "./linaContext";
 import { type ThemeId, applyTheme, initialTheme } from "./theme";
@@ -126,6 +127,7 @@ export function App() {
       <header className="site-header">
         <Brand />
         <nav aria-label="Seções">
+          <a href="#transacao">Analisar transação</a>
           <a href="#como-funciona">Como funciona</a>
           <a href="#seguranca">Segurança</a>
         </nav>
@@ -251,6 +253,8 @@ export function App() {
             </>
           )}
         </section>
+
+        <TransactionAnalysis />
 
         <section className="info" id="como-funciona" aria-labelledby="how-title">
           <h2 id="how-title">Como funciona</h2>

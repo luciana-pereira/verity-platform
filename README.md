@@ -4,7 +4,7 @@ VERITY propõe tornar a confiança verificável e compreensível antes de o inve
 
 Este projeto foi desenvolvido para um desafio de hackathon do HackLab (`docs/delivery/release-checklist.md`), com assistência de ferramentas de IA (veja [Uso de IA no desenvolvimento](#uso-de-ia-no-desenvolvimento)).
 
-> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro), a verificação pública do contexto Trust & Identity (identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo) e a interface web dessa verificação, servida pelo próprio backend, com PostgreSQL, rate limit e os arquivos de publicação para Render + Neon (a publicação em si ainda não foi feita). Não existem ainda publicação do registro pelo backend, administração nem os contextos Transaction Intelligence, Security Assurance e Incident Response. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
+> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro), a verificação pública do contexto Trust & Identity (identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo), a interface web dessa verificação, servida pelo próprio backend, e a análise estática de transações EVM sintéticas (API e tela), com PostgreSQL, rate limit e os arquivos de publicação para Render + Neon (a publicação em si ainda não foi feita). Não existem ainda publicação do registro pelo backend, administração nem os contextos Transaction Intelligence, Security Assurance e Incident Response. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
 
 ## Sumário
 
@@ -54,7 +54,7 @@ Usuários previstos (`docs/product/product-brief.md`):
 Jornadas previstas:
 
 1. Verificar canal ou link em menos de 10 segundos. **Parcial:** a API e a interface web de verificação existem; a meta de tempo não foi medida.
-2. Entender o que uma transação autoriza antes de assinar. **Planejada.**
+2. Entender o que uma transação autoriza antes de assinar. **Parcial:** análise estática de transações EVM sintéticas (rede local, chain ID 31337) por API e tela; sem simulação, sem perfis de contrato e sem reconhecimento de contrapartes.
 3. Responder a incidente com responsabilidades e evidências. **Planejada.**
 4. Demonstrar correção de falha em laboratório autorizado. **Planejada** (`pending official lab`).
 
@@ -104,7 +104,8 @@ Caminhos relativos a `apps/frontend/src/`. React, TypeScript `strict` e Vite (D-
 | Temas Claro, Escuro e Alto contraste (escolha salva, preferência do sistema ou `?theme=`) | Implementado | `theme.ts`, `styles.css` |
 | Lina com os 10 arquivos originais do kit do Hacklab, sem edição, pose escolhida pelo contexto (D-FE-3) | Implementado | `components/Lina.tsx`, `linaContext.ts`, `assets/lina/` |
 | Build servido pelo FastAPI na mesma origem da API; proxy `/api` do Vite em desenvolvimento (D-FE-2) | Implementado | `apps/backend/src/verity/main.py`, `apps/frontend/vite.config.ts` |
-| Textos em inglês e espanhol, telas de transação, incidente e evidências | Não implementado | — |
+| Tela "Analisar transação": exemplos sintéticos, explicação da chamada, regras acionadas, não avaliadas e limites; falas da Lina por `reason_codes` | Implementado (análise estática) | `features/transaction-intelligence/` |
+| Textos em inglês e espanhol, telas de incidente e evidências | Não implementado | — |
 
 ### Shared Kernel e trust-core
 
@@ -131,6 +132,7 @@ Na coluna "Onde", caminhos curtos são relativos a `apps/backend/src/verity/shar
 | Banco: SQLite no desenvolvimento e PostgreSQL no ambiente publicado, mesmas migrations; migrations sob lock consultivo no PostgreSQL (ADR-0018) | Implementado e testado em PostgreSQL 17 real | `infrastructure/db.py`, `migrations/env.py`, `tests/integration/test_postgres.py` |
 | Banco indisponível: sem registro validado em cache, o registro passa a indisponível (503) e a verificação responde `UNABLE_TO_CONFIRM`; com o registro em cache, segue valendo até 5 minutos | Implementado | `trust/infrastructure/sql_trust_state.py`, `tests/integration/test_database_failure.py` |
 | Rate limit de 30 verificações por minuto por cliente nas duas rotas públicas, com `429` e `Retry-After`; cliente identificado pelo cabeçalho da borda (`CF-Connecting-IP` no Render) ou, na falta dele, por proxy confiável, sem aceitar `X-Forwarded-For` forjado (D-HTTP-2) | Implementado; o contador é local ao processo (instância única) | `infrastructure/rate_limit.py`, `infrastructure/http_security.py` |
+| Transaction Intelligence: `POST /api/v1/transactions/analyses` e `GET /api/v1/transactions/catalog`; validação com EIP-55 (Keccak-256), catálogo v1.0.0 (quatro funções) e `RuleSet` v1.0.0 (23 regras, sempre todas na resposta); sem nível "seguro"; um pedido de simulação responde `SIMULATION_UNAVAILABLE` | Implementado (só análise estática; sem simulador, sem perfis de contrato e sem reconhecimento de carteiras) | `apps/backend/src/verity/transaction_intelligence/` |
 | Limite de corpo (128 KiB, `413`), erro `500` genérico sem detalhes internos e cabeçalhos de segurança também nas respostas JSON (HSTS só em `demo-public`) | Implementado | `infrastructure/http_security.py`, `tests/integration/test_http_hardening.py` |
 | Procedimento para criar e renovar o registro assinado da demonstração, com a chave fora do repositório e do servidor | Implementado e testado; o primeiro registro precisa ser criado pela custodiante | `scripts/renew-registry.sh`, `deploy/registry/` |
 | Imagem Docker, Blueprint do Render e teste de fumaça com PostgreSQL real | Implementado e testado localmente; **a publicação no Render ainda não foi feita** | `Dockerfile`, `render.yaml`, `scripts/smoke-image.sh` |
@@ -144,11 +146,11 @@ Nada desta lista está implementado nesta branch. O detalhamento está nos docum
 
 - **Trust & Identity (restante):** `WALLET`, publicação do registro pelo backend, aprovação dupla, rotação e revogação de chave (`docs/domain/trust-identity.md`, `specs/trust-verification/`, ADR-0014).
 - **Offline Signer (restante):** perfis de declaração de chave e de checkpoint de auditoria, rotação e pedido de assinatura preparado pelo backend (ADR-0013, `docs/security/key-management.md`).
-- **Transaction Intelligence:** decodificação de chamadas EVM por catálogo fechado e simulação só em Anvil local, chain ID 31337 (`docs/domain/transaction-intelligence.md`, ADR-0005, ADR-0016).
+- **Transaction Intelligence (restante):** simulação só em Anvil local, chain ID 31337, perfis de contrato e reconhecimento de contrapartes (a análise estática já existe) (`docs/domain/transaction-intelligence.md`, ADR-0005, ADR-0016).
 - **Security Assurance:** registro de achados, correções e testes de regressão do laboratório. Estado: **`pending official lab`**; nenhum alvo vulnerável é criado e nenhum teste ofensivo é executado até a confirmação do laboratório oficial (ADR-0006, `specs/security-lab/`).
 - **Incident Response:** incidente, linha do tempo e playbook de exercício de 30 minutos (`docs/domain/incident-response.md`, `specs/incident-response/`).
 - **Administração:** sessões opacas no servidor, RBAC, aprovação dupla e separação de funções (ADR-0011, ADR-0014).
-- **Frontend (restante):** catálogos de texto em inglês e espanhol e as telas de transação, incidente e evidências de segurança (`docs/delivery/engineering-rules.md` §3, `docs/architecture/blueprint.md` §11).
+- **Frontend (restante):** catálogos de texto em inglês e espanhol e as telas de incidente e de evidências de segurança (`docs/delivery/engineering-rules.md` §3, `docs/architecture/blueprint.md` §11).
 - **Operação:** a publicação efetiva no Render com o banco no Neon, a confirmação do CI no GitHub, monitoramento e alertas, e Docker Compose para desenvolvimento (`docs/architecture/deployment.md`, `docs/security/security-controls.md`).
 
 ## Arquitetura e princípios técnicos
