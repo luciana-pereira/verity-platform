@@ -13,6 +13,7 @@ from verity.shared.kernel.clock import ClockPort
 from verity.trust.application.ports import (
     RegistryDocumentSource,
     SourceUnavailableError,
+    StateStoreUnavailableError,
     TrustAnchorSource,
     TrustStateStore,
 )
@@ -85,18 +86,25 @@ class TrustRegistryState:
             return ReasonCode.REGISTRY_UNAVAILABLE
         except SchemaError:
             return ReasonCode.SCHEMA_INVALID
-        for _attempt in range(2):
-            mark = self._store.watermark(anchors.registry_id, anchors.trust_epoch)
-            outcome = validate_document(document, anchors, now, mark, self._verify, self._params)
-            if outcome.accepted is None:
-                self._signal(outcome, anchors.registry_id, anchors.trust_epoch, mark)
-                return outcome.reason or ReasonCode.REGISTRY_UNAVAILABLE
-            payload = outcome.accepted.payload
-            if self._store.advance(Watermark(payload.registry_id, payload.trust_epoch,
-                                             payload.sequence, outcome.accepted.document_hash)):
-                self._accept(outcome.accepted, now)
-                return None
-            # Outra atualização avançou a marca d'água: revalidar contra a nova marca.
+        try:
+            for _attempt in range(2):
+                mark = self._store.watermark(anchors.registry_id, anchors.trust_epoch)
+                outcome = validate_document(document, anchors, now, mark, self._verify,
+                                            self._params)
+                if outcome.accepted is None:
+                    self._signal(outcome, anchors.registry_id, anchors.trust_epoch, mark)
+                    return outcome.reason or ReasonCode.REGISTRY_UNAVAILABLE
+                payload = outcome.accepted.payload
+                if self._store.advance(Watermark(payload.registry_id, payload.trust_epoch,
+                                                 payload.sequence,
+                                                 outcome.accepted.document_hash)):
+                    self._accept(outcome.accepted, now)
+                    return None
+                # Outra atualização avançou a marca d'água: revalidar contra a nova marca.
+        except StateStoreUnavailableError:
+            # Fail closed: sem a marca d'água não há como recusar um rollback.
+            logger.warning("trust state store unavailable")
+            return ReasonCode.REGISTRY_UNAVAILABLE
         return ReasonCode.ROLLBACK_DETECTED
 
     def _accept(self, document: AcceptedDocument, now: datetime) -> None:
