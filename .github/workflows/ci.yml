@@ -1,0 +1,119 @@
+name: CI
+
+# Mesmas verificações que se rodam localmente (README, "Testes e verificações").
+# Permissão mínima: só leitura do código. Nenhum segredo é usado.
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.9" # versão do uv definida em Q-DEP-1
+
+jobs:
+  secrets:
+    name: Varredura de segredos
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # histórico inteiro: um segredo removido depois continua alcançável
+          persist-credentials: false
+      - name: Árvore atual
+        run: python3 scripts/scan-secrets.py
+      - name: Histórico alcançável
+        run: python3 scripts/scan-secrets.py --history
+
+  backend:
+    name: Backend (SQLite e PostgreSQL)
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          # Credencial sintética de um contêiner descartável do próprio job.
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      VERITY_TEST_POSTGRES_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/postgres
+    defaults:
+      run:
+        working-directory: apps/backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: pip install "uv==${UV_VERSION}"
+      - run: uv sync --frozen
+      - run: uv lock --check
+      - run: uv run --frozen ruff check . ../../packages/trust-core
+      - run: uv run --frozen mypy
+      - run: uv run --frozen pytest
+      - name: Vulnerabilidades conhecidas nas dependências
+        run: |
+          uv export --frozen --format requirements-txt --no-emit-project -o "$RUNNER_TEMP/backend-requirements.txt"
+          uvx --from pip-audit==2.10.1 pip-audit --strict --require-hashes --disable-pip \
+            -r "$RUNNER_TEMP/backend-requirements.txt"
+
+  signer:
+    name: Offline Signer
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: signer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: pip install "uv==${UV_VERSION}"
+      - run: uv sync --frozen
+      - run: uv lock --check
+      - run: uv run --frozen ruff check .
+      - run: uv run --frozen mypy
+      - run: uv run --frozen pytest
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Vulnerabilidades conhecidas nas dependências de execução
+        run: npm audit --omit=dev --audit-level=high
+
+  image:
+    name: Imagem de publicação (teste de fumaça com PostgreSQL)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: pip install "uv==${UV_VERSION}"
+      - run: uv sync --frozen
+        working-directory: signer
+      - name: Constrói a imagem e a exercita contra um PostgreSQL real
+        run: bash scripts/smoke-image.sh
