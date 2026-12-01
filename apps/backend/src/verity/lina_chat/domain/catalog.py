@@ -45,7 +45,7 @@ REPLIES: dict[TopicId, ChatReply] = {
             "taxa antecipada para liberar um prêmio ou empréstimo. Desconfie de pedidos de PIX "
             "ou pagamento antecipado para liberar prêmios, empréstimos ou benefícios. "
             "Antes de pagar, confirme por um canal que você mesmo busque, "
-            "não pelo que a mensagem oferece."        
+            "não pelo que a mensagem oferece."
         ),
         sources=(CERT_BR_HOME,),
     ),
