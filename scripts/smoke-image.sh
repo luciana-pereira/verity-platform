@@ -18,10 +18,10 @@ NET="verity-smoke-net-$SUFFIX"
 PG="verity-smoke-pg-$SUFFIX"
 APP="verity-smoke-app-$SUFFIX"
 BUILD=1
-[ "${1:-}" = "--no-build" ] && BUILD=0
+[[ "${1:-}" = "--no-build" ]] && BUILD=0
 
 command -v docker >/dev/null 2>&1 || { echo "ERRO: docker não encontrado." >&2; exit 1; }
-[ -x "$REPO/signer/.venv/bin/python" ] || { echo "ERRO: execute (cd signer && uv sync --frozen)." >&2; exit 1; }
+[[ -x "$REPO/signer/.venv/bin/python" ]] || { echo "ERRO: execute (cd signer && uv sync --frozen)." >&2; exit 1; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/verity-smoke.XXXXXX")"
 PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
@@ -46,7 +46,7 @@ check() { # $1 descrição; resto: comando ou função que deve sair com 0
   local name="$1"; shift
   if "$@" >/dev/null 2>&1; then ok "$name"; else fail "$name"; fi
 }
-equals() { [ "$1" = "$2" ]; }
+equals() { [[ "$1" = "$2" ]]; }
 contains() { grep -q -- "$2" <<<"$1"; }
 http() { curl -s -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' --max-time 15 "$@" || true; }
 jq_py() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print($2)" "$1"; }
@@ -54,7 +54,7 @@ header() { grep -i "^$1:" "$WORK/headers" | tr -d '\r' | cut -d: -f2- | sed 's/^
 psql_pg() { docker exec "$PG" psql -U postgres -tA -c "$1"; }
 wait_health() {
   for _ in $(seq 1 90); do
-    [ "$(http "$BASE/api/v1/health")" = "200" ] && return 0
+    [[ "$(http "$BASE/api/v1/health")" = "200" ]] && return 0
     sleep 1
   done
   return 1
@@ -80,19 +80,19 @@ absent_from_image() { ! docker exec "$APP" sh -c 'ls /app/signer /app/scripts /a
 no_private_key_in_image() {
   ! docker exec "$APP" sh -c "grep -rIlE '^-----BEGIN [A-Z ]*PRIVATE KEY-----\$' /app 2>/dev/null | grep -q ."
 }
-not_unhealthy() { [ "$(docker inspect -f '{{.State.Health.Status}}' "$APP")" != "unhealthy" ]; }
+not_unhealthy() { [[ "$(docker inspect -f '{{.State.Health.Status}}' "$APP")" != "unhealthy" ]]; }
 audit_update_is_refused() {
   local out rc=0
   out="$(docker exec "$PG" psql -U postgres -c "update shared_audit_log set actor = 'x'" 2>&1)" || rc=$?
-  [ "$rc" -ne 0 ] && contains "$out" "append-only"
+  [[ "$rc" -ne 0 ]] && contains "$out" "append-only"
 }
 refuses_to_start() { # $1 DATABASE_URL
   local out rc=0
   out="$(docker run --rm -e DATABASE_URL="$1" "$IMAGE" 2>&1)" || rc=$?
-  [ "$rc" -ne 0 ] && contains "$out" "PostgreSQL"
+  [[ "$rc" -ne 0 ]] && contains "$out" "PostgreSQL"
 }
 
-if [ "$BUILD" = "1" ]; then
+if [[ "$BUILD" = "1" ]]; then
   echo "== Construindo a imagem ($IMAGE)"
   docker build -q -t "$IMAGE" "$REPO" >/dev/null
 fi
@@ -124,7 +124,7 @@ check "health check do Docker não está 'unhealthy'" not_unhealthy
 
 echo "== API e frontend"
 code="$(http "$BASE/")"
-if [ "$code" = "200" ] && grep -q '<div id="root">' "$WORK/body"; then ok "frontend servido em /"; else fail "frontend servido em /"; fi
+if [[ "$code" = "200" ]] && grep -q '<div id="root">' "$WORK/body"; then ok "frontend servido em /"; else fail "frontend servido em /"; fi
 check "CSP do frontend presente" test -n "$(header content-security-policy)"
 check "GET /api/v1/health" equals "$(http "$BASE/api/v1/health")" "200"
 check "CSP da API: default-src 'none'" equals "$(header content-security-policy)" "default-src 'none'; frame-ancestors 'none'"
@@ -196,5 +196,5 @@ check "recusa DATABASE_URL vazio" refuses_to_start ""
 check "recusa DATABASE_URL SQLite" refuses_to_start "sqlite:///./x.db"
 
 echo
-if [ "$FAILS" -eq 0 ]; then echo "Teste de fumaça da imagem: TUDO OK"; else echo "Teste de fumaça da imagem: $FAILS falha(s)"; fi
+if [[ "$FAILS" -eq 0 ]]; then echo "Teste de fumaça da imagem: TUDO OK"; else echo "Teste de fumaça da imagem: $FAILS falha(s)"; fi
 exit "$FAILS"

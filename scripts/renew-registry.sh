@@ -32,12 +32,12 @@ WORK=""
 die() { printf 'ERRO: %s\n' "$1" >&2; exit 1; }
 info() { printf '%s\n' "$1"; }
 
-while [ "$#" -gt 0 ]; do
+while [[ "$#" -gt 0 ]]; do
   case "$1" in
     --init) MODE="init" ;;
     --status) MODE="status" ;;
-    --hours) [ "$#" -ge 2 ] || die "--hours exige um valor"; HOURS="$2"; shift ;;
-    --key-dir) [ "$#" -ge 2 ] || die "--key-dir exige um valor"; KEY_DIR="$2"; shift ;;
+    --hours) [[ "$#" -ge 2 ]] || die "--hours exige um valor"; HOURS="$2"; shift ;;
+    --key-dir) [[ "$#" -ge 2 ]] || die "--key-dir exige um valor"; KEY_DIR="$2"; shift ;;
     --deploy-dir) [[ "$#" -ge 2 ]] || die "--deploy-dir exige um valor"; DEPLOY_DIR="$2"; shift ;;
     --passphrase-stdin) STDIN_PASS=1 ;;
     -h | --help) sed -n '2,24p' "${BASH_SOURCE[0]}"; exit 0 ;;
@@ -46,9 +46,9 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 case "$HOURS" in '' | *[!0-9]*) die "--hours deve ser um inteiro" ;; esac
-if [ "$HOURS" -lt 1 ] || [ "$HOURS" -gt 24 ]; then die "--hours deve estar entre 1 e 24 (P-TR-01)"; fi
+if [[ "$HOURS" -lt 1 ]] || [[ "$HOURS" -gt 24 ]]; then die "--hours deve estar entre 1 e 24 (P-TR-01)"; fi
 
-[ -x "$SIGNER_PY" ] || die "ambiente do signer ausente. Execute: (cd signer && uv sync --frozen)"
+[[ -x "$SIGNER_PY" ]] || die "ambiente do signer ausente. Execute: (cd signer && uv sync --frozen)"
 TEMPLATE="$DEPLOY_DIR/registry-template.json"
 ANCHORS="$DEPLOY_DIR/anchors.json"
 CURRENT="$DEPLOY_DIR/registry.json"
@@ -58,8 +58,8 @@ export PYTHONPATH="$REPO/signer/src:$REPO/packages/trust-core/src"
 
 py() { "$SIGNER_PY" "$@"; }
 
-if [ "$MODE" = "status" ]; then
-  [ -f "$CURRENT" ] || die "ainda não há $CURRENT. Execute com --init"
+if [[ "$MODE" = "status" ]]; then
+  [[ -f "$CURRENT" ]] || die "ainda não há $CURRENT. Execute com --init"
   py - "$CURRENT" <<'PY'
 import json, sys
 from datetime import UTC, datetime
@@ -79,23 +79,23 @@ KEY_REAL="$(realpath -m "$KEY_DIR")"
 case "$KEY_REAL/" in "$REPO"/*) die "--key-dir não pode ficar dentro do repositório ($KEY_REAL)" ;; esac
 mkdir -p "$KEY_DIR"
 chmod 700 "$KEY_DIR"
-[ -f "$TEMPLATE" ] || die "modelo ausente: $TEMPLATE"
+[[ -f "$TEMPLATE" ]] || die "modelo ausente: $TEMPLATE"
 
 PASS=""
-if [ "$STDIN_PASS" = "1" ]; then IFS= read -r PASS || die "senha ausente na entrada padrão"; fi
+if [[ "$STDIN_PASS" = "1" ]]; then IFS= read -r PASS || die "senha ausente na entrada padrão"; fi
 sign_io() { # executa o signer repassando a senha pela entrada padrão, ou deixa o terminal perguntar
-  if [ "$STDIN_PASS" = "1" ]; then printf '%s\n' "$PASS" | "$SIGNER" "$@" --passphrase-stdin --yes
+  if [[ "$STDIN_PASS" = "1" ]]; then printf '%s\n' "$PASS" | "$SIGNER" "$@" --passphrase-stdin --yes
   else "$SIGNER" "$@"; fi
 }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/verity-registry.XXXXXX")"
 trap 'rm -rf -- "$WORK"' EXIT
 
-if [ "$MODE" = "init" ]; then
-  [ ! -e "$PRIVATE" ] || die "já existe uma chave em $PRIVATE; ela nunca é sobrescrita. Use sem --init"
-  [ ! -e "$CURRENT" ] || die "já existe $CURRENT; para renovar, rode sem --init"
+if [[ "$MODE" = "init" ]]; then
+  [[ ! -e "$PRIVATE" ]] || die "já existe uma chave em $PRIVATE; ela nunca é sobrescrita. Use sem --init"
+  [[ ! -e "$CURRENT" ]] || die "já existe $CURRENT; para renovar, rode sem --init"
   info "== Gerando a chave Ed25519 do registro (cifrada, fora do repositório)"
-  if [ "$STDIN_PASS" = "1" ]; then
+  if [[ "$STDIN_PASS" = "1" ]]; then
     printf '%s\n' "$PASS" | "$SIGNER" keygen --private-key "$PRIVATE" --public-key "$PUBLIC" \
       --passphrase-stdin
   else
@@ -112,8 +112,8 @@ open(sys.argv[3], "a").write("\n")
 PY
   info "âncoras (só a chave PÚBLICA) gravadas em $ANCHORS"
 else
-  [ -f "$PRIVATE" ] && [ -f "$PUBLIC" ] || die "chave não encontrada em $KEY_DIR. Primeira vez? Use --init"
-  [ -f "$ANCHORS" ] || die "âncoras ausentes: $ANCHORS"
+  [[ -f "$PRIVATE" ]] && [[ -f "$PUBLIC" ]] || die "chave não encontrada em $KEY_DIR. Primeira vez? Use --init"
+  [[ -f "$ANCHORS" ]] || die "âncoras ausentes: $ANCHORS"
   py - "$PUBLIC" "$ANCHORS" <<'PY' || exit 1
 import json, sys
 key_id = json.load(open(sys.argv[1]))["key_id"]
@@ -126,7 +126,7 @@ fi
 
 info "== Montando o registro (a validade começa agora e dura $HOURS h)"
 PREVIOUS_ARGS=()
-if [ -f "$CURRENT" ]; then PREVIOUS_ARGS=(--previous "$CURRENT"); fi
+if [[ -f "$CURRENT" ]]; then PREVIOUS_ARGS=(--previous "$CURRENT"); fi
 HOURS="$HOURS" py - "$TEMPLATE" "$CURRENT" "$PUBLIC" "$WORK/payload.json" <<'PY'
 import json, os, sys
 from datetime import UTC, datetime, timedelta

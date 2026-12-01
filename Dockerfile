@@ -6,17 +6,19 @@
 FROM node:24-slim AS frontend
 WORKDIR /build/apps/frontend
 COPY apps/frontend/package.json apps/frontend/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+# Sem scripts de instalação de dependências (o único do lock é o fsevents, só do macOS).
+RUN npm ci --no-audit --no-fund --ignore-scripts
 COPY apps/frontend/ ./
 RUN npm run build
 
 # ---- 2. Dependências Python exatamente como no uv.lock (sem as de desenvolvimento) ----------
 FROM python:3.12-slim AS python-deps
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv
-RUN pip install --no-cache-dir uv==0.13.9
+# Só wheels prontos: nenhum pacote é compilado a partir do código-fonte durante o build.
+RUN pip install --no-cache-dir --only-binary :all: uv==0.13.9
 WORKDIR /app/apps/backend
 COPY apps/backend/pyproject.toml apps/backend/uv.lock apps/backend/.python-version ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --frozen --no-dev --no-install-project --no-build
 
 # ---- 3. Execução ------------------------------------------------------------------------------
 FROM python:3.12-slim AS runtime

@@ -4,11 +4,13 @@ Os segredos de teste são montados em tempo de execução, em repositórios Git 
 que este arquivo não contenha nenhum valor que a própria varredura recusaria.
 """
 
+import importlib.util
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -157,6 +159,122 @@ def test_untracked_files_that_would_be_committed_are_scanned_too(repo: Repo) -> 
     repo.commit()
     repo.write("novo.py", f'token = "{GITHUB_TOKEN}"\n')  # ainda não commitado
     assert repo.scan().returncode == 1
+
+
+# --------------------------------------------------------------- leitura segura (path traversal)
+
+def _module() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("scan_secrets", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module")
+def scanner() -> ModuleType:
+    return _module()
+
+
+@pytest.fixture
+def outside(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Arquivo fora de qualquer repositório do teste, com um segredo que nunca pode ser lido."""
+    directory = tmp_path_factory.mktemp("fora-do-repositorio")
+    secret = directory / "segredo.txt"
+    secret.write_text(f'token = "{GITHUB_TOKEN}"\n', encoding="utf-8")
+    return secret
+
+
+@pytest.fixture
+def repo_root(tmp_path: Path, scanner: ModuleType) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    resolved: Path = scanner.repository_root(str(root))
+    return resolved
+
+
+def test_safe_read_reads_a_normal_file(scanner: ModuleType, repo_root: Path) -> None:
+    (repo_root / "dir").mkdir()
+    (repo_root / "dir" / "a.txt").write_bytes(b"conteudo")
+    assert scanner.safe_read(repo_root, "dir/a.txt") == b"conteudo"
+
+
+def test_safe_read_never_follows_an_internal_symlink(scanner: ModuleType, repo_root: Path) -> None:
+    (repo_root / "alvo.txt").write_bytes(b"interno")
+    (repo_root / "link.txt").symlink_to(repo_root / "alvo.txt")
+    assert scanner.safe_read(repo_root, "link.txt") is None
+    assert scanner.safe_read(repo_root, "alvo.txt") == b"interno"  # o alvo é lido por si
+
+
+def test_safe_read_never_follows_an_external_symlink(
+    scanner: ModuleType, repo_root: Path, outside: Path,
+) -> None:
+    (repo_root / "link.txt").symlink_to(outside)
+    (repo_root / "pasta").symlink_to(outside.parent, target_is_directory=True)
+    assert scanner.safe_read(repo_root, "link.txt") is None
+    assert scanner.safe_read(repo_root, "pasta/segredo.txt") is None  # link no meio do caminho
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["../segredo.txt", "a/../../segredo.txt", "../../../../etc/passwd",
+     "/etc/passwd", "", "dir/..", "x\x00y", "nao-existe.txt"],
+)
+def test_safe_read_rejects_malicious_or_missing_paths(
+    scanner: ModuleType, repo_root: Path, path: str,
+) -> None:
+    (repo_root.parent / "segredo.txt").write_text(f"{GITHUB_TOKEN}\n", encoding="utf-8")
+    assert scanner.safe_read(repo_root, path) is None
+
+
+def test_safe_read_rejects_what_is_not_a_regular_file(scanner: ModuleType, repo_root: Path) -> None:
+    (repo_root / "pasta").mkdir()
+    assert scanner.safe_read(repo_root, "pasta") is None
+
+
+def test_a_tracked_symlink_to_an_external_secret_is_not_read(
+    repo: Repo, outside: Path,
+) -> None:
+    repo.write("README.md", "ok\n")
+    (repo.path / "link-externo.txt").symlink_to(outside)
+    repo.commit()  # o git versiona o link, não o conteúdo do alvo
+    result = repo.scan()
+    assert result.returncode == 0, result.stderr  # o segredo do alvo externo não é lido
+    assert GITHUB_TOKEN not in result.stdout + result.stderr
+
+
+def test_an_internal_symlink_is_not_read_twice_but_its_target_is_scanned(repo: Repo) -> None:
+    repo.write("src/config.py", f'token = "{GITHUB_TOKEN}"\n')
+    (repo.path / "atalho.py").symlink_to(repo.path / "src" / "config.py")
+    repo.commit()
+    result = repo.scan()
+    assert result.returncode == 1
+    assert "src/config.py" in result.stderr
+    assert "atalho.py" not in result.stderr  # o link não é seguido
+
+
+def test_a_symlink_named_like_a_forbidden_file_is_still_flagged_by_name(
+    repo: Repo, outside: Path,
+) -> None:
+    (repo.path / ".env").symlink_to(outside)
+    repo.commit()
+    result = repo.scan()
+    assert result.returncode == 1 and "arquivo-que-nao-deve-ser-versionado" in result.stderr
+    assert GITHUB_TOKEN not in result.stderr
+
+
+@pytest.mark.parametrize("root", ["--help", "/caminho/que/nao/existe"])
+def test_an_invalid_root_is_rejected_before_running_git(tmp_path: Path, root: str) -> None:
+    result = subprocess.run([sys.executable, str(SCRIPT), f"--root={root}"],
+                            capture_output=True, text=True, check=False, cwd=tmp_path)
+    assert result.returncode != 0
+    assert "--root precisa ser um diretório existente" in result.stderr
+
+
+def test_the_history_scan_still_works_on_this_repository() -> None:
+    result = subprocess.run([sys.executable, str(SCRIPT), "--history"], capture_output=True,
+                            text=True, check=False, cwd=REPO)
+    assert result.returncode == 0, result.stderr
 
 
 def test_this_repository_is_clean_now() -> None:

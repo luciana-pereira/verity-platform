@@ -38,5 +38,5 @@ docker exec "$NAME" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1 || { ech
 
 export VERITY_TEST_POSTGRES_URL="postgresql+psycopg://postgres:$PASSWORD@127.0.0.1:$PORT/postgres"
 cd "$REPO/apps/backend"
-if [ "$#" -eq 0 ]; then set -- tests; fi
+if [[ "$#" -eq 0 ]]; then set -- tests; fi
 uv run --frozen pytest "$@"
