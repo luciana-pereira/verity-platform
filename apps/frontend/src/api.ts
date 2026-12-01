@@ -73,6 +73,22 @@ export class ServiceUnavailableError extends Error {
   }
 }
 
+/** Limite de consultas excedido (HTTP 429): é uma pausa pedida pelo serviço, não uma falha. */
+export class RateLimitedError extends Error {
+  constructor(readonly retryAfterSeconds: number | null) {
+    super("rate limited");
+    this.name = "RateLimitedError";
+  }
+}
+
+// Só aceita segundos inteiros plausíveis; qualquer outro valor vira "alguns segundos".
+function parseRetryAfter(response: Response): number | null {
+  const raw = response.headers.get("Retry-After");
+  if (raw === null || !/^\d{1,4}$/.test(raw)) return null;
+  const seconds = Number(raw);
+  return seconds >= 1 && seconds <= 3600 ? seconds : null;
+}
+
 const TIMEOUT_MS = 10_000;
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
@@ -112,6 +128,9 @@ function isMessage(value: unknown): value is MessageResponse {
 
 async function postJson<T>(path: string, body: unknown, isValid: (value: unknown) => value is T): Promise<T> {
   const response = await request(path, { method: "POST", body: JSON.stringify(body) });
+  if (response.status === 429) {
+    throw new RateLimitedError(parseRetryAfter(response));
+  }
   if (!response.ok) {
     throw new ServiceUnavailableError(response.status);
   }

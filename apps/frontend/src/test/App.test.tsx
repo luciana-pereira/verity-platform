@@ -97,6 +97,25 @@ test("serviço indisponível: mensagem de não confirmação, sem resultado inve
   expect(screen.queryByText("Reconhecido no registro")).toBeNull();
 });
 
+test("limite de consultas (429): mensagem própria, sem resultado e sem dizer que o serviço caiu", async () => {
+  routeFetch({
+    "/api/v1/registry/current": () => registryOk,
+    "/api/v1/verifications/message": () =>
+      new Response('{"detail":"Too many requests."}', { status: 429, headers: { "Retry-After": "12" } }),
+  });
+  render(<App />);
+  fireEvent.change(screen.getByLabelText("Cole a mensagem que recebeu"), { target: { value: "oi" } });
+  fireEvent.click(screen.getByRole("button", { name: /Verificar agora/ }));
+  expect(await screen.findByText("Muitas consultas em pouco tempo")).toBeTruthy();
+  expect(screen.getByText(/Aguarde 12 segundos/)).toBeTruthy();
+  expect(screen.getByText(/Nenhuma verificação foi feita agora/)).toBeTruthy();
+  expect(screen.queryByText(/O serviço de verificação não respondeu/)).toBeNull();
+  expect(screen.queryByText("Reconhecido no registro")).toBeNull();
+  expect(screen.queryByText("Não reconhecido")).toBeNull();
+  expect(document.querySelector(".lina-guide img")!.getAttribute("src")).toContain("lina-pensando.png");
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Resultado"));
+});
+
 test("registro com resposta 200 inválida: não quebra a página nem mostra registro vigente", async () => {
   routeFetch({
     "/api/v1/registry/current": () => jsonResponse({ signature: "s", key_id: "k" }),

@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   type InputType,
   type MessageResponse,
+  RateLimitedError,
   type RegistryStatus,
   type VerificationResponse,
   fetchRegistryStatus,
@@ -12,7 +13,7 @@ import { Brand, ShieldMark } from "./components/Logo";
 import { Lina } from "./components/Lina";
 import { MessageResult, ResultCard } from "./components/ResultCard";
 import { ThemeSwitcher } from "./components/ThemeSwitcher";
-import { DISCLAIMER, INPUT_TYPES, UNAVAILABLE_TEXT } from "./content";
+import { DISCLAIMER, INPUT_TYPES, UNAVAILABLE_TEXT, rateLimitedText } from "./content";
 import { type LinaContext, linaGuide } from "./linaContext";
 import { type ThemeId, applyTheme, initialTheme } from "./theme";
 
@@ -24,6 +25,7 @@ type Outcome =
   | { kind: "idle" }
   | { kind: "loading" }
   | { kind: "unavailable" }
+  | { kind: "rateLimited"; retryAfter: number | null }
   | { kind: "channel"; result: VerificationResponse }
   | { kind: "message"; message: MessageResponse | null; code: VerificationResponse | null };
 
@@ -35,6 +37,8 @@ function outcomeContext(outcome: Outcome): LinaContext {
       return { kind: "loading" };
     case "unavailable":
       return { kind: "unavailable" };
+    case "rateLimited":
+      return { kind: "rateLimited" };
     case "channel":
       return { kind: "result", state: outcome.result.state, reasons: outcome.result.reason_codes };
     case "message": {
@@ -102,9 +106,14 @@ export function App() {
         ]);
         setOutcome({ kind: "message", message, code: codeResult });
       }
-    } catch {
+    } catch (error) {
       // Qualquer falha (rede, status, contrato ou erro inesperado) nunca vira estado positivo.
-      setOutcome({ kind: "unavailable" });
+      // O limite de consultas (429) é uma pausa pedida pelo serviço e tem mensagem própria.
+      setOutcome(
+        error instanceof RateLimitedError
+          ? { kind: "rateLimited", retryAfter: error.retryAfterSeconds }
+          : { kind: "unavailable" },
+      );
     }
   }
 
@@ -224,6 +233,14 @@ export function App() {
                 <h3>Não foi possível confirmar</h3>
               </header>
               <p className="state-text">{UNAVAILABLE_TEXT}</p>
+            </article>
+          )}
+          {outcome.kind === "rateLimited" && (
+            <article className="result-card result-unable_to_confirm" aria-label="Limite de consultas">
+              <header className="result-header">
+                <h3>Muitas consultas em pouco tempo</h3>
+              </header>
+              <p className="state-text">{rateLimitedText(outcome.retryAfter)}</p>
             </article>
           )}
           {outcome.kind === "channel" && <ResultCard result={outcome.result} title={`${selectedType.label}: ${value.trim()}`} />}

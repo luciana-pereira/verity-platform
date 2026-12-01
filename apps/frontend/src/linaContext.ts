@@ -8,7 +8,8 @@ export type LinaContext =
   | { kind: "loading" }
   | { kind: "result"; state: VerificationState; reasons: string[] }
   | { kind: "message"; state: VerificationState | null; reasons: string[] }
-  | { kind: "unavailable" };
+  | { kind: "unavailable" }
+  | { kind: "rateLimited" };
 
 export interface LinaGuide {
   pose: LinaPose;
@@ -23,6 +24,8 @@ export function linaGuide(context: LinaContext): LinaGuide {
       return { pose: "pensando", speech: "Estou consultando o registro assinado." };
     case "unavailable":
       return { pose: "comparando", speech: "O serviço não respondeu agora. É melhor não prosseguir até confirmar por outro canal." };
+    case "rateLimited":
+      return { pose: "pensando", speech: "Foram muitas consultas seguidas. Espere um pouco e tente de novo; enquanto isso, não confie nem desconfie da mensagem só por isso." };
     case "message":
       if (context.reasons.some((reason) => WARNING_REASONS.has(reason))) {
         return { pose: "alerta", speech: "Atenção: um dos endereços da mensagem se parece com um canal do registro, mas não é igual." };
