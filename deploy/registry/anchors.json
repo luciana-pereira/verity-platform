@@ -1,0 +1,11 @@
+{
+  "registry_id": "verity-demo",
+  "trust_epoch": 1,
+  "keys": [
+    {
+      "key_id": "ed25519:52d459371ea331fa078d39e8247f500b",
+      "public_key": "0f5ggsundk-gGzY9oqw7Ve2RkWHhL2pILQS8NYOsBnc",
+      "status": "ACTIVE"
+    }
+  ]
+}
