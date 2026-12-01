@@ -7,7 +7,7 @@ Revises:
 import sqlalchemy as sa
 from alembic import op
 
-from verity.shared.infrastructure.db import APPEND_ONLY_TRIGGERS
+from verity.shared.infrastructure.db import append_only_statements, drop_append_only_statements
 from verity.shared.kernel.events import INTEGRATION_EVENT_TYPES
 
 revision = "0001_shared_kernel"
@@ -64,14 +64,13 @@ def upgrade() -> None:
         sa.Column("day", sa.String(10), primary_key=True),
         sa.Column("count", sa.Integer, nullable=False, server_default="0"),
     )
-    for statement in APPEND_ONLY_TRIGGERS:
+    for statement in append_only_statements(op.get_bind().dialect.name):
         op.execute(statement)
 
 
 def downgrade() -> None:
-    for table in ("shared_audit_log", "shared_audit_checkpoints"):
-        for operation in ("update", "delete"):
-            op.execute(f"DROP TRIGGER IF EXISTS {table}_no_{operation}")
+    for statement in drop_append_only_statements(op.get_bind().dialect.name):
+        op.execute(statement)
     for table in ("shared_metric_counters", "shared_processed_events", "shared_outbox",
                   "shared_audit_checkpoints", "shared_audit_log"):
         op.drop_table(table)

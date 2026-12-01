@@ -59,9 +59,11 @@ Versões, hashes e origem (PyPI) em `apps/backend/uv.lock` (Q-DEP-1, Q-DEP-3, Q-
 | mypy | 2.4.1 | MIT | desenvolvimento |
 | mypy-extensions | 1.2.0 | MIT | desenvolvimento |
 | opentelemetry-api | 1.45.2 | Apache-2.0 | execução |
-| packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | desenvolvimento |
+| packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | desenvolvimento |
 | pathspec | 1.1.1 | MPL-2.0 | desenvolvimento |
 | pluggy | 1.7.0 | MIT | desenvolvimento |
+| psycopg | 3.3.9 | LGPL-3.0-only | execução |
+| psycopg-binary | 3.3.9 | LGPL-3.0-only (com bibliotecas nativas embutidas, ver abaixo) | execução |
 | pycparser | 3.12 | BSD-3-Clause | execução |
 | pydantic | 2.14.4 | MIT | execução |
 | pydantic-core | 2.50.5 | MIT | execução |
@@ -74,7 +76,10 @@ Versões, hashes e origem (PyPI) em `apps/backend/uv.lock` (Q-DEP-1, Q-DEP-3, Q-
 | starlette | 1.10.0 | BSD-3-Clause | execução |
 | typing-extensions | 4.16.0 | PSF-2.0 | execução |
 | typing-inspection | 0.4.5 | MIT | execução |
+| tzdata | 2026.6 | Apache-2.0 | execução (somente no Windows) |
 | uvicorn | 0.54.0 | BSD-3-Clause | execução |
+
+**PostgreSQL (ADR-0018).** O `psycopg` 3 e o `psycopg-binary` (LGPL-3.0-only) são usados como bibliotecas, sem modificação. O wheel binário embute `libpq` (PostgreSQL License) e as bibliotecas que ela carrega (OpenSSL, Kerberos, LDAP e outras), cada uma com a licença do próprio projeto; os textos estão nos metadados do pacote instalado (`dist-info/licenses`). Quem redistribuir a imagem do backend deve manter esses avisos. O código-fonte do psycopg está em https://github.com/psycopg/psycopg. `tzdata` só é instalado no Windows (dependência condicional do psycopg); a licença informada é a do projeto, sem verificação por instalação local. O `packaging` do backend voltou da 26.4 para a 26.3 porque a 26.4 foi publicada depois da data de corte `exclude-newer` do projeto (Q-DEP-1); é dependência só de desenvolvimento.
 
 ## Dependências Python do Offline Signer
 Versões, hashes e origem (PyPI) em `signer/uv.lock`, mesmas versões fixadas do backend (Q-DEP-1, Q-DEP-3). Instaladas pelo `uv` a partir do lock, fora do repositório.

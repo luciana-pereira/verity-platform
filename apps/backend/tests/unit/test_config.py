@@ -29,7 +29,7 @@ def test_reads_typed_values_from_environment(monkeypatch: pytest.MonkeyPatch) ->
 @pytest.mark.parametrize(
     ("name", "value"),
     [
-        ("DATABASE_URL", "postgresql://user:pw@db/verity"),
+        ("DATABASE_URL", "mysql://user:pw@db/verity"),
         ("APP_ENV", "production"),
         ("LOG_LEVEL", "TRACE"),
     ],

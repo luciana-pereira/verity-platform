@@ -13,6 +13,8 @@ dependencies = [
     # Fatia 2A: Q-DEP-3 (Ed25519, usado só por trust-core) e Q-DEP-4 (URL WHATWG/UTS #46).
     "cryptography==50.0.2",
     "ada-url==4.1.1",
+    # ADR-0018: PostgreSQL no ambiente publicado (SQLite segue no desenvolvimento local).
+    "psycopg[binary]==3.3.9",
 ]
 
 [dependency-groups]
@@ -34,6 +36,9 @@ exclude-newer = "2026-11-21T00:00:00Z"
 pythonpath = ["src", "../../packages/trust-core/src"]
 testpaths = ["tests", "../../packages/trust-core/tests"]
 addopts = "-q --strict-markers"
+markers = [
+    "postgres: exige um servidor PostgreSQL (VERITY_TEST_POSTGRES_URL); sem ele, o teste é ignorado",
+]
 
 [tool.ruff]
 target-version = "py312"

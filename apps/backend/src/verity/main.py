@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
 from verity.shared.config import Settings
-from verity.shared.infrastructure.db import create_sqlite_engine, session_factory
+from verity.shared.infrastructure.db import create_db_engine, session_factory
 from verity.shared.infrastructure.logging import configure_logging, request_id_var
 from verity.shared.kernel.clock import ClockPort, SystemClock
 from verity.shared.kernel.ids import new_id
@@ -81,7 +81,7 @@ def health() -> dict[str, str]:
 
 
 def _build_trust(settings: Settings, clock: ClockPort) -> TrustApi:
-    sessions = session_factory(create_sqlite_engine(settings.database_url))
+    sessions = session_factory(create_db_engine(settings.database_url))
     anchors = FileTrustAnchorSource(settings.trust_anchors_path)
     state = TrustRegistryState(
         anchors=anchors,

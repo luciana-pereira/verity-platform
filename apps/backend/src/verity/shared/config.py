@@ -15,7 +15,9 @@ LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=None, extra="ignore", frozen=True)
+    # hide_input_in_errors: um DATABASE_URL inválido não pode vazar usuário e senha nas mensagens.
+    model_config = SettingsConfigDict(env_file=None, extra="ignore", frozen=True,
+                                      hide_input_in_errors=True)
 
     app_env: AppEnv = "local-dev"
     database_url: str = "sqlite:///./data/verity.db"
@@ -34,8 +36,22 @@ class Settings(BaseSettings):
 
     @field_validator("database_url")
     @classmethod
-    def _sqlite_only(cls, value: str) -> str:
-        # ADR-0004: SQLite no MVP; PostgreSQL exige ADR próprio.
-        if not value.startswith("sqlite:///"):
-            raise ValueError("DATABASE_URL must use sqlite:/// in the MVP (ADR-0004)")
+    def _supported_database(cls, value: str) -> str:
+        return normalize_database_url(value)
+
+
+_POSTGRES_PREFIXES = ("postgresql+psycopg://", "postgresql://", "postgres://")
+
+
+def normalize_database_url(value: str) -> str:
+    """SQLite (desenvolvimento) ou PostgreSQL (publicado), conforme ADR-0004 e ADR-0018.
+
+    `postgres://` e `postgresql://` (formatos fornecidos pelo Render e por outros serviços)
+    passam a usar o driver psycopg 3. A mensagem de erro nunca repete a URL recebida.
+    """
+    if value.startswith("sqlite:///"):
         return value
+    for prefix in _POSTGRES_PREFIXES:
+        if value.startswith(prefix) and len(value) > len(prefix):
+            return "postgresql+psycopg://" + value[len(prefix):]
+    raise ValueError("DATABASE_URL must use sqlite:/// or postgresql:// (ADR-0018)")
