@@ -168,6 +168,8 @@ cp "$WORK/registry.json" "$CURRENT.new"
 mv -f "$CURRENT.new" "$CURRENT" # troca atômica: nunca fica um arquivo pela metade
 SEQ="$(py -c 'import json,sys; print(json.load(open(sys.argv[1]))["payload"]["sequence"])' "$CURRENT")"
 UNTIL="$(py -c 'import json,sys; print(json.load(open(sys.argv[1]))["payload"]["expires_at"])' "$CURRENT")"
+ADD_FILES="deploy/registry/registry.json" # no --init, as âncoras também precisam ser commitadas
+if [[ "$MODE" == "init" ]]; then ADD_FILES="$ADD_FILES deploy/registry/anchors.json"; fi
 
 cat <<EOF
 
@@ -175,7 +177,7 @@ Registro gravado em $CURRENT
   sequência $SEQ, válido até $UNTIL ($HOURS h)
 
 Próximos passos (a chave privada não sai da sua estação):
-  git add deploy/registry/registry.json$( [ "$MODE" = "init" ] && echo " deploy/registry/anchors.json" )
+  git add $ADD_FILES
   git commit -m "chore(registry): renew signed registry (sequence $SEQ)"
   git push        # o push dispara o deploy no Render
   curl -s https://<seu-servico>.onrender.com/api/v1/registry/current   # confira a sequência
