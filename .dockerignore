@@ -10,6 +10,9 @@
 !packages/trust-core/src
 !apps/frontend
 !deploy
+# Security Assurance (D-10): só os documentos de achado, texto público sem segredo (varredura
+# conferida); o restante do laboratório (compose, testes, Dockerfile) não entra na imagem.
+!lab/findings
 
 # Dentro do que entrou: nada de dependências nem artefatos locais.
 **/node_modules

@@ -30,7 +30,8 @@ ENV PYTHONUNBUFFERED=1 \
     LOG_LEVEL=INFO \
     FRONTEND_DIST_PATH=/app/apps/frontend/dist \
     TRUST_ANCHORS_PATH=/app/deploy/registry/anchors.json \
-    REGISTRY_DOCUMENT_PATH=/app/deploy/registry/registry.json
+    REGISTRY_DOCUMENT_PATH=/app/deploy/registry/registry.json \
+    SECURITY_FINDINGS_PATH=/app/lab/findings
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin verity
 WORKDIR /app/apps/backend
 COPY --from=python-deps /opt/venv /opt/venv
@@ -40,6 +41,9 @@ COPY apps/backend/src ./src
 COPY packages/trust-core/src /app/packages/trust-core/src
 COPY --from=frontend /build/apps/frontend/dist /app/apps/frontend/dist
 COPY deploy /app/deploy
+# Security Assurance (D-10): só os documentos de achado (texto público, sem segredo); o
+# laboratório propriamente dito (compose, testes contra o Juice Shop) não entra na imagem.
+COPY lab/findings /app/lab/findings
 RUN chmod 0555 /app/deploy/entrypoint.sh
 USER verity
 EXPOSE 8000

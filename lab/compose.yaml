@@ -1,0 +1,42 @@
+# Laboratório isolado do Desafio 10 (D-10). Alvo: OWASP Juice Shop, imagem oficial fixada por
+# digest. Isolamento real (comprovado, não só declarado):
+#   - lab_net é "internal": o Docker não cria rota de saída (sem NAT); confirmado nos logs do
+#     Juice Shop ("Domain https://www.alchemy.com/ is not reachable").
+#   - Uma rede "internal" não aceita porta publicada no host (o Docker não monta o DNAT sem rota
+#     de saída, testado nesta máquina). Por isso NÃO há "ports:" aqui: nada deste laboratório é
+#     acessível pelo host nem por 127.0.0.1. Só outro container de lab_net alcança a porta 3000,
+#     pelo nome do serviço ("juice-shop"), e esse container também não tem saída à internet.
+#   - Sem volume persistente, sem credencial e sem qualquer serviço da VERITY neste arquivo.
+# O executor de testes (serviço "lab-tests", lab/Dockerfile) roda dentro desta mesma rede.
+services:
+  juice-shop:
+    image: bkimminich/juice-shop@sha256:2765a26de7647609099a338d5b7f61085d95903c8703bb70f03fcc4b12f0818d
+    container_name: verity-lab-juice-shop
+    networks:
+      - lab_net
+    environment:
+      NODE_ENV: ci  # dados de demonstração do próprio Juice Shop; nada vindo da VERITY
+    tmpfs:
+      - /juice-shop/logs:uid=65532,gid=65532
+    # Sem healthcheck no compose: a imagem oficial é distroless (sem shell, sem coreutils), e
+    # HEALTHCHECK/exec não funciona aqui. lab-tests espera a porta responder (ver conftest.py).
+    # Nenhuma persistência: ao remover o container (down -v), todo estado do Juice Shop some.
+
+  lab-tests:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: verity-lab-tests
+    networks:
+      - lab_net
+    environment:
+      VERITY_LAB_TARGET_URL: http://juice-shop:3000  # só o nome do serviço na rede isolada
+    depends_on:
+      - juice-shop
+    profiles: ["tests"]  # não sobe com "up -d"; só com "run --rm lab-tests" ou "up tests"
+    command: ["pytest", "-v", "tests/"]
+
+networks:
+  lab_net:
+    driver: bridge
+    internal: true  # sem rota de saída para a internet; nenhum membro desta rede alcança a internet

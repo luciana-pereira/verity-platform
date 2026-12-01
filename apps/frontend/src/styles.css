@@ -259,3 +259,11 @@ textarea { resize: vertical; min-height: 7rem; }
 .tx-summary-caution { background: var(--warn-bg); color: var(--text); }
 .tx-summary-info, .tx-summary-none_triggered { background: var(--unable-bg); color: var(--unable-text); }
 .tx-undetermined { padding: 0.5rem 0.75rem; border-radius: 8px; background: var(--unable-bg); color: var(--unable-text); font-weight: 600; }
+
+/* Evidências de segurança (D-10): cada achado vem de lab/findings/*.md, lido pela API. */
+#seguranca-lab { margin-top: 2rem; }
+.sa-findings { display: grid; gap: 1rem; margin-top: 1rem; }
+.sa-origin { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+.sa-section { margin-top: 0.75rem; border-top: 1px solid var(--border); padding-top: 0.5rem; }
+.sa-section summary { cursor: pointer; font-weight: 700; color: var(--heading); }
+.sa-section-body { margin: 0.5rem 0 0; white-space: pre-wrap; font-family: inherit; font-size: 0.92rem; overflow-wrap: anywhere; }

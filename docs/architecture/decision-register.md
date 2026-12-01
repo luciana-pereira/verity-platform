@@ -87,6 +87,7 @@ Fonte única do estado de cada questão levantada no planejamento. Decisões est
 | Q-IR-4 | Parâmetros P-IR-01 a P-IR-06 | Decidida | Aprovados como valores iniciais de projeto, sujeitos a validação em exercícios | 2026-11-28 | `specs/incident-response/design.md` §2 |
 | Q-IR-5 | Canal público de relato de usuários | Decidida | Fora do MVP | 2026-11-28 | `specs/incident-response/design.md` §3 |
 | Q-IR-6 | Número mínimo de pessoas no exercício | Decidida | Mínimo de três pessoas; acúmulo de funções só sem conflito de segregação | 2026-11-28 | `specs/incident-response/design.md` §4.1; FR-IR-14 |
+| D-LAB-1 | Alvo do laboratório de segurança (D-10) | Decidida | O edital confirmado do Desafio 10 autoriza "aplicação fictícia própria ou cópia isolada de aplicação open source"; isso é a confirmação formal exigida pelo ADR-0006 para substituir o alvo pendente. Alvo escolhido: OWASP Juice Shop, imagem oficial fixada por digest (nunca por tag, nunca código clonado), em rede Docker isolada sem saída para a internet, publicado só em `127.0.0.1`, sem credenciais nem dados de produção. Proibido testar a Glina, a plataforma do hackathon ou terceiros. Dados sintéticos declarados em cada achado. OWASP ASVS 5.0.0 como catálogo de referência, sem alegar conformidade integral | 2026-12-01 | ADR-0006 (revisado), `specs/security-lab/design.md` A.3 a A.5, `lab/` |
 
 ## Regra de manutenção
 - Uma questão só muda para "Decidida" com decisão explícita do responsável pelo produto.

@@ -111,6 +111,19 @@ Versões, hashes e origem (PyPI) em `signer/uv.lock`, mesmas versões fixadas do
 - Termos: os do próprio kit, em `apps/frontend/src/assets/lina/LEIA-ME.txt` (cópia do original; SHA-256 `dfafde006079c6684f17ea5dd7ee9e5ab569c26f9ab56a44bd95c666b5d80602`). Eles autorizam o uso da Lina em projetos do Hacklab e pedem que proporções e cores sejam mantidas.
 - Licença: **não é a MIT do repositório**. Os arquivos da Lina não são relicenciados e não podem ser reutilizados fora do Hacklab com base na `LICENSE` deste repositório.
 
+## Laboratório de segurança (D-10): OWASP Juice Shop
+- Alvo isolado do laboratório (`lab/`, ADR-0006 revisado, decisão D-LAB-1): imagem oficial
+  `bkimminich/juice-shop@sha256:2765a26de7647609099a338d5b7f61085d95903c8703bb70f03fcc4b12f0818d`
+  (`v19.0.0`), de https://hub.docker.com/r/bkimminich/juice-shop. Nenhum código-fonte do Juice
+  Shop entra neste repositório; só a referência à imagem, fixada por digest, em
+  `lab/compose.yaml`.
+- Projeto: [OWASP Juice Shop](https://owasp.org/www-project-juice-shop/), mantido pela OWASP
+  Foundation. Copyright © Bjoern Kimminich e colaboradores do OWASP Juice Shop, 2014–presente.
+  Licença do código-fonte do projeto: MIT (não aplicável aqui, por não haver código copiado).
+- Uso: aplicação deliberadamente vulnerável, usada só para reproduzir achados de segurança
+  documentados publicamente, dentro de uma rede Docker isolada sem saída para a internet
+  (`lab/README.md`). Nenhum dado real; nenhuma modificação à imagem.
+
 ## Dependências npm do frontend
 Versões, hashes de integridade e origem (registro npm) em `apps/frontend/package-lock.json`, instalado por `npm ci` (Node 24). As dependências não são copiadas para o repositório. Licenças lidas do campo `license` de cada pacote no lockfile (138 pacotes). "execução" = incluído no build servido ao navegador (`react`, `react-dom` e `scheduler`, todos MIT); "desenvolvimento" = testes, tipos, compilação e empacotamento, fora do build. Pacotes marcados "opcional por plataforma" são binários nativos instalados só no sistema correspondente. A única licença com copyleft fraco (MPL-2.0, por arquivo) está em pacotes de desenvolvimento, sem código no build. O build (`dist/`) não é versionado.
 

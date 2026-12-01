@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # `cf-connecting-ip`). Só use atrás de uma borda que sobrescreve o cabeçalho; sem ela, o
     # cliente o forjaria. Vazio: não usa cabeçalho de borda.
     client_ip_header: Literal["cf-connecting-ip", "true-client-ip"] | None = None
+    # Security Assurance (D-10): diretório com os documentos `LAB-*.md` do laboratório isolado,
+    # exibidos só leitura em /api/v1/security-assurance/findings. Ausente ou vazio: lista vazia,
+    # nunca um erro (a rota pública nunca falha por falta desse conteúdo opcional).
+    security_findings_path: Path | None = None
     # 128 KiB cobre o texto de 10 000 caracteres no pior caso (12 bytes por code point escapado).
     max_request_body_bytes: int = Field(default=131_072, ge=1_024, le=1_048_576)
 

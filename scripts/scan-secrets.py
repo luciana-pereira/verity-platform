@@ -30,6 +30,9 @@ OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")  # SHA-1 ou SHA-256 do git
 SYNTHETIC_PREFIXES = (
     "apps/backend/tests/", "signer/tests/", "packages/trust-core/tests/",
     "packages/trust-core/test-vectors/", "apps/frontend/src/test/", ".github/workflows/",
+    # Laboratório de segurança (D-10, ADR-0006 revisado): payloads de ataque conhecidos contra
+    # um alvo isolado (OWASP Juice Shop), nunca credenciais reais (lab/README.md).
+    "lab/tests/", "lab/findings/",
 )
 
 PLACEHOLDER_PASSWORDS = frozenset({

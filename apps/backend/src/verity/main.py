@@ -7,6 +7,7 @@ Execução local, em `apps/backend`:
 import re
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -14,6 +15,10 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
+from verity.security_assurance.application.findings import ListFindings
+from verity.security_assurance.infrastructure.markdown_findings import MarkdownFindingSource
+from verity.security_assurance.presentation.api import SecurityAssuranceApi
+from verity.security_assurance.presentation.api import router as security_assurance_router
 from verity.shared.config import Settings
 from verity.shared.infrastructure.db import create_db_engine, session_factory
 from verity.shared.infrastructure.http_security import (
@@ -146,6 +151,9 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     app.state.trust = _build_trust(settings, clock)
     app.state.transactions = TransactionApi(analyze=AnalyzeTransaction(keccak256),
                                             keccak=keccak256, clock=clock.now)
+    findings_dir = settings.security_findings_path or Path("/nonexistent-security-findings")
+    app.state.security_assurance = SecurityAssuranceApi(
+        findings=ListFindings(MarkdownFindingSource(findings_dir)))
     hsts = settings.app_env == "demo-public"  # HTTPS só no ambiente publicado
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(Exception, unhandled_error_handler_for(hsts))
@@ -185,6 +193,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     app.include_router(health_router)
     app.include_router(trust_router)
     app.include_router(transactions_router)
+    app.include_router(security_assurance_router)
     if settings.frontend_dist_path is not None:
         # Montado depois das rotas da API, que continuam com precedência.
         app.mount("/", FrontendFiles(directory=settings.frontend_dist_path, html=True),

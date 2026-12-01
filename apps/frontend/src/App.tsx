@@ -13,6 +13,7 @@ import { Brand, ShieldMark } from "./components/Logo";
 import { Lina } from "./components/Lina";
 import { MessageResult, ResultCard } from "./components/ResultCard";
 import { ThemeSwitcher } from "./components/ThemeSwitcher";
+import { SecurityAssurance } from "./features/security-assurance/SecurityAssurance";
 import { TransactionAnalysis } from "./features/transaction-intelligence/TransactionAnalysis";
 import { DISCLAIMER, INPUT_TYPES, UNAVAILABLE_TEXT, rateLimitedText } from "./content";
 import { type LinaContext, linaGuide } from "./linaContext";
@@ -130,6 +131,7 @@ export function App() {
           <a href="#transacao">Analisar transação</a>
           <a href="#como-funciona">Como funciona</a>
           <a href="#seguranca">Segurança</a>
+          <a href="#seguranca-lab">Evidências de segurança</a>
         </nav>
         <ThemeSwitcher theme={theme} onChange={setTheme} />
       </header>
@@ -274,6 +276,8 @@ export function App() {
             <li>Dados da demonstração são sintéticos.</li>
           </ul>
         </section>
+
+        <SecurityAssurance />
       </main>
 
       <footer className="site-footer">
