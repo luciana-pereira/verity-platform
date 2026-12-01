@@ -38,7 +38,7 @@ while [ "$#" -gt 0 ]; do
     --status) MODE="status" ;;
     --hours) [ "$#" -ge 2 ] || die "--hours exige um valor"; HOURS="$2"; shift ;;
     --key-dir) [ "$#" -ge 2 ] || die "--key-dir exige um valor"; KEY_DIR="$2"; shift ;;
-    --deploy-dir) [ "$#" -ge 2 ] || die "--deploy-dir exige um valor"; DEPLOY_DIR="$2"; shift ;;
+    --deploy-dir) [[ "$#" -ge 2 ]] || die "--deploy-dir exige um valor"; DEPLOY_DIR="$2"; shift ;;
     --passphrase-stdin) STDIN_PASS=1 ;;
     -h | --help) sed -n '2,24p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "argumento desconhecido: $1 (use --help)" ;;
