@@ -35,9 +35,13 @@ class Settings(BaseSettings):
     trust_clock_skew_seconds: int = Field(default=60, ge=0, le=60)
     # P-TR-11: 30 verificações por minuto por IP. O contador é local ao processo (instância única).
     rate_limit_verification_per_minute: int = Field(default=30, ge=1, le=10_000)
-    # Quantos proxies confiáveis estão à frente da aplicação (Render: 1). Com 0, o cabeçalho
+    # Quantos proxies confiáveis estão à frente da aplicação. Com 0, o cabeçalho
     # X-Forwarded-For é ignorado, porque o cliente poderia forjá-lo para fugir do limite.
     trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+    # D-HTTP-2: cabeçalho com o endereço do cliente escrito pela borda (Render: Cloudflare,
+    # `cf-connecting-ip`). Só use atrás de uma borda que sobrescreve o cabeçalho; sem ela, o
+    # cliente o forjaria. Vazio: não usa cabeçalho de borda.
+    client_ip_header: Literal["cf-connecting-ip", "true-client-ip"] | None = None
     # 128 KiB cobre o texto de 10 000 caracteres no pior caso (12 bytes por code point escapado).
     max_request_body_bytes: int = Field(default=131_072, ge=1_024, le=1_048_576)
 

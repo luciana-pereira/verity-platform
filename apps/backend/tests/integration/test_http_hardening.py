@@ -114,11 +114,45 @@ def test_with_a_trusted_proxy_clients_are_separated_and_the_left_side_is_not_tru
     assert _verify(client, **{one: "7.7.7.7, 198.51.100.2"}) == 200  # outro cliente real
 
 
+def test_behind_the_render_edge_new_connections_and_forged_headers_do_not_evade_the_limit(
+    make_client: ClientFactory,
+) -> None:
+    # D-HTTP-2: regressão da falha observada em produção. Cada conexão nova chegava por um
+    # proxy interno diferente, e o último endereço de X-Forwarded-For mudava a cada requisição.
+    # Sem saltos confiáveis: a identidade só pode vir do cabeçalho da borda.
+    client = make_client(rate_limit_verification_per_minute=2, client_ip_header="cf-connecting-ip")
+    statuses = []
+    for n in range(4):
+        statuses.append(_verify(client, **{
+            "CF-Connecting-IP": "203.0.113.7",
+            "X-Forwarded-For": f"198.51.100.{n}, 203.0.113.7, 172.71.195.{n}, 10.226.0.{n}",
+        }))
+    assert statuses == [200, 200, 429, 429]
+    # Mesmo proxy interno e mesmo X-Forwarded-For forjado, outro cliente real: limite próprio.
+    other = {"CF-Connecting-IP": "203.0.113.8",
+             "X-Forwarded-For": "198.51.100.0, 203.0.113.7, 172.71.195.0, 10.226.0.0"}
+    assert _verify(client, **other) == 200
+
+
+def test_a_missing_edge_header_is_logged_once_without_addresses(
+    make_client: ClientFactory, capsys: pytest.CaptureFixture[str],
+) -> None:
+    client = make_client(trusted_proxy_hops=3, client_ip_header="cf-connecting-ip")
+    capsys.readouterr()
+    for _ in range(3):
+        _verify(client, **{"X-Forwarded-For": "203.0.113.9, 172.71.195.1, 10.226.0.1"})
+    logged = capsys.readouterr().err
+    assert logged.count("client IP header missing or invalid: header=cf-connecting-ip") == 1
+    assert "203.0.113.9" not in logged
+
+
 def test_the_limit_can_only_be_configured_within_bounds(make_client: ClientFactory) -> None:
     with pytest.raises(ValueError, match="rate_limit_verification_per_minute"):
         Settings(rate_limit_verification_per_minute=0)
     with pytest.raises(ValueError, match="trusted_proxy_hops"):
         Settings(trusted_proxy_hops=-1)
+    with pytest.raises(ValueError, match="client_ip_header"):
+        Settings(client_ip_header="x-forwarded-for")
 
 
 def test_the_rate_limit_event_is_logged_without_the_client_address(

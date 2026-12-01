@@ -96,3 +96,63 @@ def test_ipv6_is_grouped_by_prefix_and_ipv4_mapped_becomes_ipv4() -> None:
     assert first == second == "2001:db8:1:2::/64"
     assert other != first
     assert client_identity(_scope("10.0.0.1", "::ffff:203.0.113.7"), 1) == "203.0.113.7"
+
+
+# ------------------------------------------------ borda confiável: Cloudflare à frente do Render
+
+# Formato observado no Render (D-HTTP-2): "cliente, Cloudflare, proxy interno".
+_RENDER_XFF = "203.0.113.7, 172.71.195.88, 10.226.252.196"
+
+
+def _edge_scope(*headers: tuple[str, str], peer: str = "10.226.252.196") -> Scope:
+    return {"client": (peer, 5000),
+            "headers": [(name.encode(), value.encode()) for name, value in headers]}
+
+
+def test_the_edge_header_identifies_the_client() -> None:
+    scope = _edge_scope(("cf-connecting-ip", "203.0.113.7"), ("x-forwarded-for", _RENDER_XFF))
+    assert client_identity(scope, 3, "cf-connecting-ip") == "203.0.113.7"
+    assert client_identity(scope, 1, "cf-connecting-ip") == "203.0.113.7"  # salto ignorado
+
+
+def test_without_the_edge_header_the_last_hop_is_the_internal_proxy() -> None:
+    # Causa da falha em produção: com 1 salto, a identidade era o proxy interno da conexão.
+    scope = _edge_scope(("x-forwarded-for", _RENDER_XFF))
+    assert client_identity(scope, 1) == "10.226.252.196"
+    assert client_identity(scope, 3) == "203.0.113.7"
+
+
+def test_a_forged_left_side_does_not_change_the_edge_identity() -> None:
+    forged = "198.51.100.9, " + _RENDER_XFF  # o Cloudflare só acrescenta ao que o cliente mandou
+    scope = _edge_scope(("cf-connecting-ip", "203.0.113.7"), ("x-forwarded-for", forged))
+    assert client_identity(scope, 3, "cf-connecting-ip") == "203.0.113.7"
+    assert client_identity(_edge_scope(("x-forwarded-for", forged)), 3) == "203.0.113.7"
+
+
+@pytest.mark.parametrize("headers", [
+    (),                                                              # ausente
+    (("cf-connecting-ip", "not-an-ip"),),                            # inválido
+    (("cf-connecting-ip", "203.0.113.7, 198.51.100.9"),),            # lista
+    (("cf-connecting-ip", "203.0.113.7"), ("cf-connecting-ip", "198.51.100.9")),  # repetido
+])
+def test_a_missing_or_malformed_edge_header_falls_back(
+    headers: tuple[tuple[str, str], ...],
+) -> None:
+    scope = _edge_scope(*headers, ("x-forwarded-for", _RENDER_XFF))
+    assert client_identity(scope, 3, "cf-connecting-ip") == "203.0.113.7"
+    assert client_identity(_edge_scope(*headers), 0, "cf-connecting-ip") == "10.226.252.196"
+
+
+def test_the_edge_header_groups_ipv6_and_unmaps_ipv4() -> None:
+    first = _edge_scope(("cf-connecting-ip", "2001:db8:1:2:aaaa::1"))
+    second = _edge_scope(("cf-connecting-ip", "2001:db8:1:2:bbbb::9"))
+    assert client_identity(first, 0, "cf-connecting-ip") == "2001:db8:1:2::/64"
+    assert client_identity(second, 0, "cf-connecting-ip") == "2001:db8:1:2::/64"
+    mapped = _edge_scope(("true-client-ip", "::ffff:203.0.113.7"))
+    assert client_identity(mapped, 0, "true-client-ip") == "203.0.113.7"
+
+
+def test_only_the_closed_set_of_edge_headers_is_accepted() -> None:
+    scope = _edge_scope(("x-real-ip", "203.0.113.7"))
+    with pytest.raises(ValueError, match="unsupported client IP header"):
+        client_identity(scope, 0, "x-real-ip")

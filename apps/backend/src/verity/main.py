@@ -150,6 +150,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
             clock, settings.rate_limit_verification_per_minute)},
         rules=VERIFICATION_RATE_RULES,
         trusted_proxy_hops=settings.trusted_proxy_hops,
+        client_ip_header=settings.client_ip_header,
     )
 
     @app.middleware("http")

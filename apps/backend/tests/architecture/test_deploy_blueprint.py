@@ -78,8 +78,11 @@ def test_the_web_service_and_its_settings_are_preserved() -> None:
     env = _env_blocks()
     assert env["APP_ENV"] == ["value: demo-public"]
     assert env["LOG_LEVEL"] == ["value: INFO"]
-    assert env["TRUSTED_PROXY_HOPS"] == ['value: "1"']
-    assert set(env) == {"DATABASE_URL", "APP_ENV", "LOG_LEVEL", "TRUSTED_PROXY_HOPS"}
+    # D-HTTP-2: atrás do Cloudflare, o cliente vem de CF-Connecting-IP; 3 saltos como reserva.
+    assert env["CLIENT_IP_HEADER"] == ["value: cf-connecting-ip"]
+    assert env["TRUSTED_PROXY_HOPS"] == ['value: "3"']
+    assert set(env) == {"DATABASE_URL", "APP_ENV", "LOG_LEVEL", "CLIENT_IP_HEADER",
+                        "TRUSTED_PROXY_HOPS"}
 
 
 def test_the_entrypoint_requires_postgresql_and_migrates_before_starting() -> None:

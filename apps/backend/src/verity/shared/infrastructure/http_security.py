@@ -110,14 +110,54 @@ class BodySizeLimitMiddleware:
         await response(scope, receive, send)
 
 
-def client_identity(scope: Scope, trusted_proxy_hops: int) -> str:
+# Cabeçalhos de endereço do cliente escritos por uma borda confiável (D-HTTP-2). Lista fechada:
+# um nome arbitrário vindo da configuração poderia apontar para um cabeçalho que o cliente controla.
+CLIENT_IP_HEADERS = frozenset({"cf-connecting-ip", "true-client-ip"})
+
+
+def _group(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str:
+    """IPv6 agrupado por /64; IPv4 mapeado em IPv6 vira IPv4."""
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{address}/64", strict=False))
+    return str(address)
+
+
+def _edge_header_address(scope: Scope, header: str) -> str | None:
+    """Endereço do cabeçalho da borda; exatamente uma ocorrência com um único IP, ou None."""
+    name = header.encode("latin-1")
+    values = [value.decode("latin-1").strip() for key, value in scope.get("headers", [])
+              if key == name]
+    if len(values) != 1:
+        return None
+    try:
+        return _group(ipaddress.ip_address(values[0]))
+    except ValueError:
+        return None
+
+
+def client_identity(scope: Scope, trusted_proxy_hops: int,
+                    client_ip_header: str | None = None) -> str:
     """Identifica o cliente para o rate limit.
+
+    Com `client_ip_header` (só os nomes de `CLIENT_IP_HEADERS`), vale o endereço que a borda
+    escreveu nesse cabeçalho. No Render, a borda é o Cloudflare, que sobrescreve
+    `CF-Connecting-IP` em toda requisição; o `X-Forwarded-For` chega como
+    "cliente, borda, proxy interno", e o último endereço muda a cada conexão (D-HTTP-2).
+    Cabeçalho ausente, repetido ou inválido cai na regra seguinte.
 
     Sem proxy confiável (`trusted_proxy_hops = 0`), vale o endereço da conexão e o
     `X-Forwarded-For` é ignorado: o cliente poderia forjá-lo. Com N proxies confiáveis à frente,
     vale o N-ésimo endereço contado da direita, que é o que o proxy mais próximo anexou; o que o
     cliente escreve à esquerda não conta. IPv6 é agrupado por /64 e IPv4 mapeado vira IPv4.
     """
+    if client_ip_header is not None:
+        if client_ip_header not in CLIENT_IP_HEADERS:
+            raise ValueError("unsupported client IP header")
+        edge = _edge_header_address(scope, client_ip_header)
+        if edge is not None:
+            return edge
     client = scope.get("client")
     peer = str(client[0]) if client else "unknown"
     if trusted_proxy_hops <= 0:
@@ -131,11 +171,7 @@ def client_identity(scope: Scope, trusted_proxy_hops: int) -> str:
         address = ipaddress.ip_address(parts[-trusted_proxy_hops])
     except ValueError:
         return peer
-    if isinstance(address, ipaddress.IPv6Address):
-        if address.ipv4_mapped is not None:
-            return str(address.ipv4_mapped)
-        return str(ipaddress.ip_network(f"{address}/64", strict=False))
-    return str(address)
+    return _group(address)
 
 
 @dataclass(frozen=True)
@@ -149,17 +185,30 @@ class RateLimitMiddleware:
     """429 com `Retry-After` quando um cliente excede o limite do balde da rota."""
 
     def __init__(self, app: ASGIApp, limiters: Mapping[str, SlidingWindowRateLimiter],
-                 rules: Iterable[RateLimitRule], trusted_proxy_hops: int = 0) -> None:
+                 rules: Iterable[RateLimitRule], trusted_proxy_hops: int = 0,
+                 client_ip_header: str | None = None) -> None:
+        if client_ip_header is not None and client_ip_header not in CLIENT_IP_HEADERS:
+            raise ValueError("unsupported client IP header")
         self.app = app
         self._limiters = limiters
         self._routes = {(rule.method, rule.path): rule.bucket for rule in rules}
         self._hops = trusted_proxy_hops
+        self._header = client_ip_header
+        self._missing_header_logged = False
+
+    def _identity(self, scope: Scope) -> str:
+        if (self._header is not None and not self._missing_header_logged
+                and _edge_header_address(scope, self._header) is None):
+            # Uma vez por processo e sem endereço: só indica que a borda não mandou o cabeçalho.
+            self._missing_header_logged = True
+            logger.warning("client IP header missing or invalid: header=%s", self._header)
+        return client_identity(scope, self._hops, self._header)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             bucket = self._routes.get((scope["method"], scope["path"]))
             if bucket is not None:
-                decision = self._limiters[bucket].check(client_identity(scope, self._hops))
+                decision = self._limiters[bucket].check(self._identity(scope))
                 if not decision.allowed:
                     # Sem o endereço do cliente no log (dado pessoal): só o balde.
                     logger.warning("rate limit exceeded: bucket=%s", bucket)

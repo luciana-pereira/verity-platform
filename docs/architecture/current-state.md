@@ -60,7 +60,7 @@ Frontend: fixadas em `apps/frontend/package.json` e `apps/frontend/package-lock.
 ## Limites conhecidos
 - Checkpoints de auditoria ainda sem assinatura; truncamento após o último checkpoint não é detectável (ADR-0012).
 - O rate limit (30 verificações por minuto por cliente, P-TR-11) cobre só as duas rotas públicas de verificação, e o contador é local ao processo: com mais de uma instância o limite efetivo seria multiplicado. Não há limite por identidade nem por login (não há autenticação).
-- O cliente do rate limit só é identificado corretamente atrás de um proxy se `TRUSTED_PROXY_HOPS` estiver certo; no Render o valor 1 ainda precisa ser confirmado na URL real (`docs/delivery/deploy-render.md`).
+- Rate limit no Render: com `TRUSTED_PROXY_HOPS=1`, conexões novas escapavam do limite (auditoria de 2026-12-01). A correção (D-HTTP-2, `CF-Connecting-IP`) tem testes, mas ainda não foi publicada nem conferida na URL real (`docs/delivery/deploy-render.md`).
 - Sinais Unicode são heurísticos: não detectam typosquatting nem homóglifos fora do `confusables.txt`; ausência de sinal não indica segurança.
 - Posições `start`/`end` de `MESSAGE_TEXT` são índices de code point.
 - Cache do documento em memória (instância única).

@@ -22,7 +22,10 @@ services:
         value: demo-public
       - key: LOG_LEVEL
         value: INFO
-      # Há um proxy do Render à frente da aplicação: o cliente é o último endereço de
-      # X-Forwarded-For (rate limit). Confirme na primeira publicação (docs/delivery/deploy-render.md).
+      # Rate limit (D-HTTP-2): à frente do Render está o Cloudflare, que sobrescreve
+      # CF-Connecting-IP com o endereço do cliente. O X-Forwarded-For chega como
+      # "cliente, Cloudflare, proxy interno"; os 3 saltos só valem se o cabeçalho faltar.
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
       - key: TRUSTED_PROXY_HOPS
-        value: "1"
+        value: "3"

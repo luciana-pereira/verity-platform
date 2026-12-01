@@ -44,7 +44,8 @@ O que foi verificado localmente, sem o Neon: com um PostgreSQL 17 real exigindo 
 | `DATABASE_URL` | **Secret.** URL Direct do Neon, com `sslmode=require` | Painel do Render. O `render.yaml` só a declara (`sync: false`), sem valor |
 | `APP_ENV` | `demo-public` (desliga `/docs`, liga HSTS) | `render.yaml` |
 | `LOG_LEVEL` | `INFO` | `render.yaml` |
-| `TRUSTED_PROXY_HOPS` | `1`: um proxy do Render à frente; o cliente é o último endereço de `X-Forwarded-For`. Confirme na seção "Conferir a URL real" | `render.yaml` |
+| `CLIENT_IP_HEADER` | `cf-connecting-ip`: endereço do cliente escrito pelo Cloudflare, à frente do Render (D-HTTP-2) | `render.yaml` |
+| `TRUSTED_PROXY_HOPS` | `3`: reserva para quando `CF-Connecting-IP` faltar ("cliente, Cloudflare, proxy interno"). Confirme na seção "Conferir a URL real" | `render.yaml` |
 | `PORT` | Fornecida pelo Render; o entrypoint a usa | Render |
 | `RATE_LIMIT_VERIFICATION_PER_MINUTE`, `MAX_REQUEST_BODY_BYTES` | Opcionais; padrão 30 por minuto e 131 072 bytes | Painel, se precisar diminuir |
 | `TRUST_ANCHORS_PATH`, `REGISTRY_DOCUMENT_PATH`, `FRONTEND_DIST_PATH` | Apontam para dentro da imagem | `Dockerfile` |
@@ -116,13 +117,11 @@ curl -s -o /dev/null -w '%{http_code}\n' URL/docs                       # 404
 
 Abra a URL numa janela anônima, no computador e no celular, e teste os três temas.
 
-**Confirme o `TRUSTED_PROXY_HOPS=1`.** Com o valor errado, ou todo mundo divide um único limite, ou o limite pode ser contornado:
+**Confirme a identificação do cliente (D-HTTP-2).** O Render fica atrás do Cloudflare: o `X-Forwarded-For` chega como "cliente, Cloudflare, proxy interno", e o último endereço muda a cada conexão. Por isso o cliente vem de `CF-Connecting-IP` (`CLIENT_IP_HEADER=cf-connecting-ip`), que o Cloudflare sobrescreve; `TRUSTED_PROXY_HOPS=3` só vale se esse cabeçalho faltar, e a falta é registrada uma vez no log. Na auditoria de 2026-12-01, com `TRUSTED_PROXY_HOPS=1`, conexões novas escapavam do limite. Use corpo inválido (`-d '{}'`, resposta `422`): ele conta no limite e não grava nada.
 
-1. Envie 31 verificações seguidas de uma máquina: a 31ª deve responder `429`.
-2. Repita a 31ª com `-H 'X-Forwarded-For: 203.0.113.9'`: deve continuar `429` (um cabeçalho forjado não libera).
-3. De outra rede (por exemplo, o celular fora do Wi-Fi), uma verificação deve responder `200` enquanto a primeira máquina está bloqueada.
-
-Se todos recebem `429` ao mesmo tempo, o valor está baixo demais (o proxy foi tratado como cliente); se o passo 2 libera, está alto demais.
+1. Envie 31 requisições em conexões separadas (um `curl` por requisição): a 31ª deve responder `429`.
+2. Repita com `-H 'X-Forwarded-For: 203.0.113.9'` e com `-H 'CF-Connecting-IP: 203.0.113.9'`: deve continuar `429`.
+3. De outra rede (por exemplo, o celular fora do Wi-Fi), uma requisição deve responder normalmente enquanto a primeira máquina está bloqueada.
 
 ## 6. Renovar o registro
 
