@@ -1,4 +1,9 @@
-"""Banco indisponível: falha de dependência vira estado explícito, nunca sucesso presumido."""
+"""Banco indisponível: falha de dependência vira estado explícito, nunca sucesso presumido.
+
+Cobre o cache frio (processo recém-iniciado). Com o registro já validado em cache, a resposta
+continua vindo dele até o fim do cache; isso é exercitado com PostgreSQL real em
+`scripts/smoke-image.sh`.
+"""
 
 from pathlib import Path
 
@@ -28,7 +33,9 @@ def _client(tmp_path: Path) -> TestClient:
     return TestClient(create_app(settings, FixedClock(NOW)), raise_server_exceptions=False)
 
 
-def test_verification_with_the_database_down_is_never_recognized(tmp_path: Path) -> None:
+def test_verification_with_the_database_down_and_a_cold_cache_is_never_recognized(
+    tmp_path: Path,
+) -> None:
     response = _client(tmp_path).post("/api/v1/verifications", json={
         "input_type": "URL_ORIGIN", "value": "https://glina.example"})
     assert response.status_code == 200

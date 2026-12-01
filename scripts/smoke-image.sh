@@ -173,7 +173,19 @@ docker stop "$PG" >/dev/null
 sleep 2
 code="$(verify DOMAIN glina.example)"
 state="$(jq_py "$WORK/body" "d.get('state', 'sem-estado')" 2>/dev/null || echo 'sem-corpo-json')"
-echo "   observado sem o banco: HTTP $code, estado $state"
+echo "   observado sem o banco, cache frio: HTTP $code, estado $state"
+check "cache frio e sem banco: UNABLE_TO_CONFIRM" equals "$state" "UNABLE_TO_CONFIRM"
+docker start "$PG" >/dev/null
+for _ in $(seq 1 60); do docker exec "$PG" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1 && break; sleep 0.5; done
+start_app
+wait_health || fail "reinício para o teste com o cache aquecido"
+verify DOMAIN glina.example >/dev/null # aquece o cache do registro com o banco no ar
+check "cache aquecido, banco no ar: RECOGNIZED" equals "$(jq_py "$WORK/body" "d['state']")" "RECOGNIZED"
+docker stop "$PG" >/dev/null
+sleep 2
+code="$(verify DOMAIN glina.example)"
+state="$(jq_py "$WORK/body" "d.get('state', 'sem-estado')" 2>/dev/null || echo 'sem-corpo-json')"
+echo "   observado sem o banco, cache aquecido: HTTP $code, estado $state"
 check "sem o banco: resposta controlada, nunca erro 500" test "$code" != "500"
 check "sem o banco: nunca confirma por falha (sem 5xx não tratado)" bash -c "case '$code' in 200|503) exit 0;; *) exit 1;; esac"
 check "sem o banco o processo segue de pé (health 200)" equals "$(http "$BASE/api/v1/health")" "200"
