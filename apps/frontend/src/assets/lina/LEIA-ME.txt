@@ -5,7 +5,7 @@ A Lina e a mascote da Glina: uma menina descolada e criativa, sempre com sua cai
 Na massinha mora a Glina, uma personagem imaginaria.
 
 Como usar
-- Use a Lina no seu projeto do Hacklab: telas, boas-vindas, mensagens de ajuda, video pitch e apresentacao.
+- Utilização da Lina no projeto: telas, boas-vindas, mensagens de ajuda, video pitch e apresentacao.
 - As imagens tem fundo transparente (PNG) e funcionam sobre qualquer cor.
 - Mantenha as proporcoes e as cores da personagem.
 - Paleta: azul-petroleo (macacao), laranja queimado (oculos e tenis), marrom (cabelo) e bege (pele).
