@@ -4,7 +4,7 @@ VERITY propõe tornar a confiança verificável e compreensível antes de o inve
 
 Projeto desenvolvido para um desafio de hackathon do HackLab (`docs/delivery/release-checklist.md`).
 
-> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro), a verificação pública do contexto Trust & Identity (identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo) e a interface web dessa verificação, servida pelo próprio backend. Não existem ainda publicação do registro pelo backend, administração nem os contextos Transaction Intelligence, Security Assurance e Incident Response. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
+> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro), a verificação pública do contexto Trust & Identity (identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo) e a interface web dessa verificação, servida pelo próprio backend, com PostgreSQL, rate limit e os arquivos de publicação no Render (a publicação em si ainda não foi feita). Não existem ainda publicação do registro pelo backend, administração nem os contextos Transaction Intelligence, Security Assurance e Incident Response. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
 
 ## Sumário
 
@@ -118,7 +118,7 @@ Na coluna "Onde", caminhos curtos são relativos a `apps/backend/src/verity/shar
 | Logs JSON de uma linha com `request_id` e mascaramento de campos e trechos sensíveis | Implementado | `infrastructure/logging.py` |
 | Identificadores UUID v4 e relógio injetável (`ClockPort`) | Implementado | `kernel/ids.py`, `kernel/clock.py` |
 | Auditoria encadeada por hash: `entry_hash = SHA-256("VERITY-AUDIT-v1\n" + JCS(registro))`, verificação da cadeia e checkpoints | Parcial: checkpoints **não são assinados** | `kernel/audit.py`, `infrastructure/audit_log.py` |
-| Tabelas de auditoria somente de inserção (triggers SQLite bloqueiam `UPDATE` e `DELETE`) | Implementado | `infrastructure/db.py`, migração `0001` |
+| Tabelas de auditoria somente de inserção (triggers em SQLite e em PostgreSQL bloqueiam `UPDATE` e `DELETE`; no PostgreSQL, também `TRUNCATE`) | Implementado | `infrastructure/db.py`, migração `0001` |
 | Transactional outbox com entrega pelo menos uma vez, nova tentativa em falha e consumidor idempotente | Parcial: Trust produz `RollbackDetected`; ainda não há consumidores | `infrastructure/outbox.py`, `kernel/events.py` |
 | Envelope de eventos restrito aos tipos de integração do Context Map, recusando chaves sensíveis e números de ponto flutuante | Implementado | `kernel/events.py` |
 | Contadores agregados com rótulos declarados por métrica e valores no formato de código em maiúsculas (sem URL, IP ou texto livre) | Implementado para `verification_completed`; `transaction_analyzed` é só previsto | `kernel/metrics.py`, `infrastructure/metrics_store.py` |
@@ -127,6 +127,13 @@ Na coluna "Onde", caminhos curtos são relativos a `apps/backend/src/verity/shar
 | Envelope do documento assinado (`key_id`, `document_hash`, base64url) e verificação Ed25519 via `cryptography`, sem operação com chave privada | Implementado | `packages/trust-core/src/trust_core/envelope.py`, `ed25519.py` |
 | Vetores JCS da implementação de referência e do Apêndice B da RFC 8785, comparados byte a byte nos testes; SHA-256 dos arquivos de terceiros em `SOURCES.md`, conferível pelo comando da seção de testes | Implementado | `packages/trust-core/test-vectors/jcs/` |
 | Regras de dependência DR-01 a DR-06 verificadas por testes de arquitetura (`ast`), incluindo ausência de importação de bibliotecas de rede no backend (verificação estática) e pureza do `trust-core` | Implementado | `apps/backend/tests/architecture/` |
+| Banco: SQLite no desenvolvimento e PostgreSQL no ambiente publicado, mesmas migrations; migrations sob lock consultivo no PostgreSQL (ADR-0018) | Implementado e testado em PostgreSQL 17 real | `infrastructure/db.py`, `migrations/env.py`, `tests/integration/test_postgres.py` |
+| Banco indisponível: sem registro validado em cache, o registro passa a indisponível (503) e a verificação responde `UNABLE_TO_CONFIRM`; com o registro em cache, segue valendo até 5 minutos | Implementado | `trust/infrastructure/sql_trust_state.py`, `tests/integration/test_database_failure.py` |
+| Rate limit de 30 verificações por minuto por cliente nas duas rotas públicas, com `429` e `Retry-After`; cliente identificado por proxy confiável sem aceitar `X-Forwarded-For` forjado | Implementado; o contador é local ao processo (instância única) | `infrastructure/rate_limit.py`, `infrastructure/http_security.py` |
+| Limite de corpo (128 KiB, `413`), erro `500` genérico sem detalhes internos e cabeçalhos de segurança também nas respostas JSON (HSTS só em `demo-public`) | Implementado | `infrastructure/http_security.py`, `tests/integration/test_http_hardening.py` |
+| Procedimento para criar e renovar o registro assinado da demonstração, com a chave fora do repositório e do servidor | Implementado e testado; o primeiro registro precisa ser criado pela custodiante | `scripts/renew-registry.sh`, `deploy/registry/` |
+| Imagem Docker, Blueprint do Render e teste de fumaça com PostgreSQL real | Implementado e testado localmente; **a publicação no Render ainda não foi feita** | `Dockerfile`, `render.yaml`, `scripts/smoke-image.sh` |
+| CI no GitHub Actions e varredura de segredos (árvore e histórico) | Parcial: workflow validado com `actionlint`, ainda **não executado** no GitHub; a varredura roda localmente | `.github/workflows/ci.yml`, `scripts/scan-secrets.py` |
 
 O banco guarda auditoria, outbox, contadores e a marca d'água anti-rollback; o registro e as âncoras vêm de arquivos.
 
@@ -134,21 +141,21 @@ O banco guarda auditoria, outbox, contadores e a marca d'água anti-rollback; o 
 
 Nada desta lista está implementado nesta branch. O detalhamento está nos documentos indicados.
 
-- **Trust & Identity (restante):** `WALLET`, publicação do registro pelo backend, aprovação dupla, rotação e revogação de chave, rate limit da verificação pública (`docs/domain/trust-identity.md`, `specs/trust-verification/`, ADR-0014).
+- **Trust & Identity (restante):** `WALLET`, publicação do registro pelo backend, aprovação dupla, rotação e revogação de chave (`docs/domain/trust-identity.md`, `specs/trust-verification/`, ADR-0014).
 - **Offline Signer (restante):** perfis de declaração de chave e de checkpoint de auditoria, rotação e pedido de assinatura preparado pelo backend (ADR-0013, `docs/security/key-management.md`).
 - **Transaction Intelligence:** decodificação de chamadas EVM por catálogo fechado e simulação só em Anvil local, chain ID 31337 (`docs/domain/transaction-intelligence.md`, ADR-0005, ADR-0016).
 - **Security Assurance:** registro de achados, correções e testes de regressão do laboratório. Estado: **`pending official lab`**; nenhum alvo vulnerável é criado e nenhum teste ofensivo é executado até a confirmação do laboratório oficial (ADR-0006, `specs/security-lab/`).
 - **Incident Response:** incidente, linha do tempo e playbook de exercício de 30 minutos (`docs/domain/incident-response.md`, `specs/incident-response/`).
 - **Administração:** sessões opacas no servidor, RBAC, aprovação dupla e separação de funções (ADR-0011, ADR-0014).
 - **Frontend (restante):** catálogos de texto em inglês e espanhol e as telas de transação, incidente e evidências de segurança (`docs/delivery/engineering-rules.md` §3, `docs/architecture/blueprint.md` §11).
-- **Operação:** rate limiting, CI, Docker Compose para desenvolvimento e publicação da demonstração (`docs/architecture/deployment.md`, `docs/security/security-controls.md`).
+- **Operação:** a publicação efetiva no Render, a execução do CI no GitHub, monitoramento e alertas, e Docker Compose para desenvolvimento (`docs/architecture/deployment.md`, `docs/security/security-controls.md`).
 
 ## Arquitetura e princípios técnicos
 
 - **Modular Monolith** com quatro Bounded Contexts e Shared Kernel; sem microsserviços no MVP (ADR-0001).
 - **DDD, Clean Architecture e Ports & Adapters:** `presentation → application → domain`; `infrastructure` implementa portas; o domínio não importa framework, banco nem biblioteca concreta (ADR-0002, DR-01 a DR-05 em `docs/architecture/c4.md`).
 - **Isolamento do signer:** `signer/` e `apps/backend` não importam um ao outro (verificado por teste de arquitetura); ambos podem usar `packages/trust-core/`, que não importa rede, banco nem framework web (DR-06).
-- **SQLite no MVP**, com SQLAlchemy 2 e Alembic; PostgreSQL só como evolução (ADR-0004). Instância única.
+- **SQLite no desenvolvimento e PostgreSQL no ambiente publicado**, com SQLAlchemy 2 e Alembic (ADR-0004, ADR-0018). Instância única.
 - **Canonicalização JCS** dos payloads assinados e encadeados (ADR-0010).
 - **Auditoria encadeada por hash** (ADR-0012) e **transactional outbox** para eventos críticos (ADR-0015).
 - **Determinismo:** decisões de autenticidade e risco sem IA generativa (ADR-0008); a Lina só apresenta mensagens pré-aprovadas (ADR-0007).
@@ -169,6 +176,7 @@ Versões fixadas em `apps/backend/pyproject.toml` e travadas com hashes em `apps
 | ORM | SQLAlchemy | 2.1.9 |
 | Migrações | Alembic | 1.20.1 |
 | Configuração | pydantic-settings | 2.16.3 |
+| Driver PostgreSQL (ADR-0018) | psycopg[binary] | 3.3.9 |
 | Ed25519 (só verificação, Q-DEP-3) | cryptography | 50.0.2 |
 | URL WHATWG e IDNA UTS #46 (Q-DEP-4) | ada-url | 4.1.1 |
 | Testes | pytest, HTTPX | 9.2.0, 0.28.1 |
@@ -253,7 +261,7 @@ source ~/.nvm/nvm.sh && nvm install 24 && nvm use 24
 | Variável | Valores | Padrão |
 |---|---|---|
 | `APP_ENV` | `local-dev`, `test`, `demo-public` | `local-dev` |
-| `DATABASE_URL` | URL `sqlite:///...` (outro esquema é recusado, ADR-0004) | `sqlite:///./data/verity.db` |
+| `DATABASE_URL` | URL `sqlite:///...` (desenvolvimento) ou `postgresql://...` / `postgres://...` (publicado; normalizada para o driver psycopg 3). Outro esquema é recusado sem repetir a URL (ADR-0004, ADR-0018) | `sqlite:///./data/verity.db` |
 | `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | `INFO` |
 | `TRUST_ANCHORS_PATH` | Arquivo JSON de âncoras de confiança | ausente |
 | `REGISTRY_DOCUMENT_PATH` | Arquivo JSON do documento de registro assinado | ausente |
@@ -261,6 +269,9 @@ source ~/.nvm/nvm.sh && nvm install 24 && nvm use 24
 | `REGISTRY_MAX_VALIDITY_HOURS` | 1 a 24 (P-TR-01) | 24 |
 | `TRUST_CACHE_TTL_SECONDS` | 1 a 300 (P-TR-02) | 300 |
 | `TRUST_CLOCK_SKEW_SECONDS` | 0 a 60 (P-TR-03) | 60 |
+| `RATE_LIMIT_VERIFICATION_PER_MINUTE` | 1 a 10 000: verificações por minuto por cliente nas duas rotas públicas (P-TR-11). Contador local ao processo | 30 |
+| `TRUSTED_PROXY_HOPS` | 0 a 5: proxies confiáveis à frente da aplicação. Com 0, `X-Forwarded-For` é ignorado (pode ser forjado). No Render: 1 | 0 |
+| `MAX_REQUEST_BODY_BYTES` | 1 024 a 1 048 576: corpo máximo da requisição; acima disso, `413` | 131 072 |
 
 Sem os dois arquivos de Trust, ou com documento inválido, expirado ou com assinatura que não confere, a verificação responde `UNABLE_TO_CONFIRM`. Os formatos estão em `docs/architecture/current-state.md` (Contratos). Nesta branch o documento precisa ser assinado fora do backend; o repositório não traz um registro pronto para execução. `scripts/dev.sh` gera e assina um registro sintético temporário para a demonstração.
 
@@ -306,6 +317,19 @@ npm run build        # gera dist/
 ```
 
 Para servir o build pelo backend (mesma origem), exporte `FRONTEND_DIST_PATH` e inicie o backend como na seção seguinte, por exemplo `FRONTEND_DIST_PATH=../frontend/dist` em `apps/backend`; o registro assinado precisa estar configurado (`TRUST_ANCHORS_PATH` e `REGISTRY_DOCUMENT_PATH`), senão a interface mostra o registro como indisponível e as verificações respondem "Não foi possível confirmar". Para desenvolver o frontend, mantenha o backend em `127.0.0.1:8000` e execute `npm run dev`: o Vite serve em `http://127.0.0.1:5173` e faz proxy de `/api` para o backend. `?theme=light`, `?theme=dark` ou `?theme=contrast` abre a interface no tema indicado.
+
+## Publicação no Render
+
+Um único serviço Docker serve o frontend e a API na mesma origem, com PostgreSQL (ADR-0018). O passo a passo, os limites do plano gratuito do Render e a renovação diária do registro estão em `docs/delivery/deploy-render.md`. Resumo:
+
+```bash
+bash scripts/renew-registry.sh --init   # uma vez, na estação da custodiante: cria a chave e o registro
+git add deploy/registry/registry.json deploy/registry/anchors.json && git commit -m "chore(registry): create the demo registry"
+# No Render: New > Blueprint > este repositório (render.yaml)
+bash scripts/renew-registry.sh          # antes da apresentação e a cada 24 h
+```
+
+O registro assinado vale no máximo 24 h; vencido, tudo responde `UNABLE_TO_CONFIRM`. A chave privada nunca vai ao repositório nem ao servidor. Para testar a imagem inteira, com um PostgreSQL real em container e uma chave efêmera: `bash scripts/smoke-image.sh`. **A publicação no Render ainda não foi realizada**, então não há URL pública.
 
 ## Execução do backend
 
@@ -363,6 +387,14 @@ uvx --from pip-audit==2.10.1 pip-audit --strict --require-hashes --disable-pip \
   -r /tmp/verity-requirements.txt               # vulnerabilidades conhecidas
 ```
 
+A suíte também roda em **PostgreSQL real**: os testes de persistência e de API usam a fixture `database_url`, que executa cada teste em SQLite e, quando `VERITY_TEST_POSTGRES_URL` está definida, em PostgreSQL (sem ela, essas variantes são ignoradas, nunca simuladas). Da raiz do repositório:
+
+```bash
+bash scripts/test-postgres.sh            # sobe um PostgreSQL descartável em container e roda a suíte
+python3 scripts/scan-secrets.py          # varredura de segredos na árvore atual
+python3 scripts/scan-secrets.py --history  # e em todo o histórico alcançável
+```
+
 Offline Signer, em `signer`:
 
 ```bash
@@ -405,19 +437,24 @@ Medidas presentes nesta branch:
 - eventos de integração recusam chaves sensíveis no payload;
 - contadores sem dados individuais;
 - `/api/v1/health` sem versão, ambiente ou detalhes internos;
-- dependências fixadas com hashes e verificáveis com pip-audit e `npm audit` (execução manual; não há CI);
+- dependências fixadas com hashes e verificáveis com pip-audit e `npm audit`, e varredura de segredos na árvore e no histórico (`scripts/scan-secrets.py`); o workflow `.github/workflows/ci.yml` roda tudo isso, mas ainda não foi executado no GitHub;
+- rate limit de 30 verificações por minuto por cliente nas rotas públicas (`429` com `Retry-After`), limite de corpo de 128 KiB (`413`), erro `500` genérico sem detalhes internos e cabeçalhos de segurança também nas respostas JSON (HSTS só em `demo-public`);
+- banco indisponível: sem registro validado em cache, a aplicação falha fechada (registro indisponível e `UNABLE_TO_CONFIRM`); um registro já validado segue valendo até o fim do cache de 5 minutos; nenhuma mensagem repete host nem credenciais do banco;
+- imagem de publicação sem o Offline Signer, sem chaves e sem testes, executada por um usuário sem privilégio, que recusa iniciar sem PostgreSQL;
 - frontend servido na mesma origem da API, com `Content-Security-Policy` (sem scripts nem estilos inline, sem incorporação em outros sites), `nosniff`, `Referrer-Policy: no-referrer` e sem CORS (D-FE-2);
 - interface que nunca mostra resultado positivo quando o serviço falha ou responde fora do contrato, e que não guarda o texto da mensagem no navegador;
 - `scripts/dev.sh` escuta só em `127.0.0.1` e usa chave e dados sintéticos temporários.
 
 Limitações conhecidas:
 
-- não há autenticação, autorização, rate limiting (inclusive na verificação pública), CORS configurado nem CI;
+- não há autenticação nem autorização; o rate limit cobre só as rotas públicas de verificação e o contador é local ao processo (instância única); CORS não está configurado (mesma origem); o CI existe, mas ainda não foi executado no GitHub;
 - sinais Unicode são heurísticos: não detectam typosquatting nem homóglifos fora do `confusables.txt`; ausência de sinal não indica segurança;
 - o cache do documento de registro fica em memória (instância única);
 - checkpoints da auditoria não são assinados; a cadeia detecta alteração e truncamento até o último checkpoint conhecido, mas registros posteriores podem ser removidos sem detecção (ADR-0012);
-- os triggers de somente inserção bloqueiam `UPDATE` e `DELETE` comuns, mas não impedem quem pode remover os triggers ou acessar diretamente o arquivo do banco;
-- SQLite e instância única; não há escala horizontal (ADR-0004);
+- os triggers de somente inserção bloqueiam `UPDATE` e `DELETE` comuns, mas não impedem quem pode remover os triggers ou acessar diretamente o banco;
+- uma única instância, sem escala horizontal: o cache do registro e o rate limit vivem no processo (ADR-0004, ADR-0018);
+- no plano gratuito do Render o serviço hiberna após 15 min sem tráfego, e o PostgreSQL não tem backups e expira 30 dias após a criação (conferido em 2026-11-30; veja `docs/delivery/deploy-render.md`);
+- o registro assinado vale no máximo 24 h e precisa ser renovado pela custodiante (`scripts/renew-registry.sh`);
 - o laboratório de segurança está **`pending official lab`** (ADR-0006);
 - todos os dados previstos para a demonstração são sintéticos; não há integração com sistemas reais da Glina ou de terceiros.
 
@@ -435,6 +472,7 @@ Limitações conhecidas:
 - Tabela do Apêndice B da RFC 8785 transcrita com citação.
 - Vetores Ed25519 do Wycheproof (Apache License 2.0), vetores WHATWG URL e IDNA do web-platform-tests (3-Clause BSD; dados derivados do Unicode) e dados Unicode 15.0.0 usados em execução (Unicode License v3); origem e SHA-256 nos `SOURCES.md` indicados em `THIRD_PARTY_NOTICES.md`.
 - Dependências Python do backend e do Offline Signer: licenças permissivas, exceto MPL-2.0 (copyleft fraco, por arquivo) em `certifi` e `pathspec`, usadas só em desenvolvimento; inventário em `THIRD_PARTY_NOTICES.md`.
+- Driver PostgreSQL: `psycopg` e `psycopg-binary` 3.3.9 são LGPL-3.0-only, usados como biblioteca e sem modificação; o wheel binário embute `libpq`, OpenSSL e outras bibliotecas com licenças próprias (`THIRD_PARTY_NOTICES.md`).
 - Mascote Lina: os 10 PNGs originais do kit oficial do Hacklab Glina estão em `apps/frontend/src/assets/lina/`, sem modificação (SHA-256 em `SOURCES.md`). Eles seguem os termos do kit (`LEIA-ME.txt`), **não** a licença MIT do repositório.
 - Dependências npm do frontend (138 pacotes no `package-lock.json`): React, React DOM e Scheduler (MIT) no build; as demais só em desenvolvimento, com licenças permissivas, exceto MPL-2.0 (copyleft fraco, por arquivo) em pacotes de desenvolvimento; inventário em `THIRD_PARTY_NOTICES.md`.
 
@@ -444,11 +482,12 @@ Limitações conhecidas:
 |---|---|
 | Produto | `docs/product/product-brief.md` |
 | Arquitetura | `docs/architecture/blueprint.md`, `c4.md`, `context-map.md`, `data-model.md`, `sequences.md`, `deployment.md`, `quality-attributes.md` |
-| Decisões | `docs/architecture/decisions/` (ADR-0001 a ADR-0017), `docs/architecture/decision-register.md` |
+| Decisões | `docs/architecture/decisions/` (ADR-0001 a ADR-0018), `docs/architecture/decision-register.md` |
 | Domínio | `docs/domain/` |
 | Segurança | `docs/security/security-controls.md`, `threat-model.md`, `key-management.md` |
 | Testes | `docs/testing/test-strategy.md` |
 | Estado atual | `docs/architecture/current-state.md` |
 | Regras de engenharia | `docs/delivery/engineering-rules.md` |
 | Entrega | `docs/delivery/release-checklist.md` |
+| Publicação no Render e renovação do registro | `docs/delivery/deploy-render.md` |
 | Specs | `specs/trust-verification/`, `specs/transaction-intelligence/`, `specs/security-lab/`, `specs/incident-response/` |

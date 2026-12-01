@@ -1,0 +1,22 @@
+# Lista de permissão: tudo fica de fora, exceto o que a imagem usa (ver Dockerfile).
+*
+
+!apps/backend/pyproject.toml
+!apps/backend/uv.lock
+!apps/backend/.python-version
+!apps/backend/alembic.ini
+!apps/backend/migrations
+!apps/backend/src
+!packages/trust-core/src
+!apps/frontend
+!deploy
+
+# Dentro do que entrou: nada de dependências nem artefatos locais.
+**/node_modules
+**/dist
+**/__pycache__
+**/*.pyc
+**/.venv
+**/*.db
+**/*.pem
+**/*.key

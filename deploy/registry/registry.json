@@ -1,0 +1,79 @@
+{
+  "payload": {
+    "schema_version": "1",
+    "registry_id": "verity-demo",
+    "trust_epoch": 1,
+    "sequence": 1,
+    "issued_at": "2026-12-01T11:04:53Z",
+    "not_before": "2026-12-01T11:04:53Z",
+    "expires_at": "2026-12-02T11:04:53Z",
+    "key_id": "ed25519:52d459371ea331fa078d39e8247f500b",
+    "previous_document_hash": "",
+    "code_prefixes": [
+      "GLN"
+    ],
+    "entries": [
+      {
+        "entry_id": "e-site",
+        "channel_type": "URL_ORIGIN",
+        "normalized_value": "https://glina.example",
+        "status": "ACTIVE",
+        "display_label": "Portal de atendimento (sintético)",
+        "not_before": "2026-12-01T11:04:53Z",
+        "expires_at": "2026-12-02T11:04:53Z"
+      },
+      {
+        "entry_id": "e-dom",
+        "channel_type": "DOMAIN",
+        "normalized_value": "glina.example",
+        "status": "ACTIVE",
+        "display_label": "Domínio institucional (sintético)",
+        "not_before": "2026-12-01T11:04:53Z",
+        "expires_at": "2026-12-02T11:04:53Z"
+      },
+      {
+        "entry_id": "e-mail",
+        "channel_type": "EMAIL",
+        "normalized_value": "atendimento@glina.example",
+        "status": "ACTIVE",
+        "display_label": "E-mail de atendimento (sintético)",
+        "not_before": "2026-12-01T11:04:53Z",
+        "expires_at": "2026-12-02T11:04:53Z"
+      },
+      {
+        "entry_id": "e-old",
+        "channel_type": "EMAIL",
+        "normalized_value": "antigo@glina.example",
+        "status": "REVOKED",
+        "display_label": "E-mail antigo (sintético)",
+        "not_before": "2026-12-01T11:04:53Z",
+        "expires_at": "2026-12-02T11:04:53Z"
+      },
+      {
+        "entry_id": "e-tel",
+        "channel_type": "PHONE_TEST",
+        "normalized_value": "+5511999990000",
+        "status": "ACTIVE",
+        "display_label": "Central telefônica de teste (sintética)",
+        "not_before": "2026-12-01T11:04:53Z",
+        "expires_at": "2026-12-02T11:04:53Z"
+      },
+      {
+        "entry_id": "c-ok",
+        "channel_type": "INSTITUTION_REFERENCE_CODE",
+        "normalized_value": "GLN202611",
+        "status": "ACTIVE",
+        "display_label": "Campanha de novembro (sintética)",
+        "bound_channels": [
+          "e-site",
+          "e-mail",
+          "e-old"
+        ],
+        "not_before": "2026-12-01T11:04:53Z",
+        "expires_at": "2026-12-02T11:04:53Z"
+      }
+    ]
+  },
+  "signature": "0_6VjqdZmtHn45JD-MMdsjsFy1D-7PpbVRJbtXc_SA9EH-uzbWsbl8QrMADkFCFfqCSmISQle68gmTliPIuiDg",
+  "key_id": "ed25519:52d459371ea331fa078d39e8247f500b"
+}

@@ -70,7 +70,7 @@ flowchart LR
   API -->|somente rede privada| AN
 ```
 
-- **DP-06:** uma única instância do backend, porque SQLite e o rate limiting local não suportam múltiplas instâncias (ADR-0004, blueprint §10).
+- **DP-06:** uma única instância do backend, porque SQLite e o rate limiting local não suportam múltiplas instâncias (ADR-0004, blueprint §10). Atualização (ADR-0018): no ambiente publicado o banco é PostgreSQL; a instância única permanece porque o cache do registro e o rate limit vivem no processo. O guia da publicação no Render está em `docs/delivery/deploy-render.md`.
 - **DP-07:** TLS obrigatório; cookies `Secure`; CORS restrito à origem do Web App (blueprint §9).
 - **DP-08:** a demo pública não depende de Anvil público (decisão Q-ARCH-3). Simulações reais ficam no ambiente local; na demo pública, sem simulador disponível, a análise é estática e a simulação retorna `SIMULATION_UNAVAILABLE`, com indicação clara na interface.
 - **DP-09:** o provedor deve ter plano gratuito, sem serviço pago (restrição do projeto). A escolha fica pendente (Q-ARCH-7).

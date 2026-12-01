@@ -15,8 +15,16 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
 from verity.shared.config import Settings
-from verity.shared.infrastructure.db import create_sqlite_engine, session_factory
+from verity.shared.infrastructure.db import create_db_engine, session_factory
+from verity.shared.infrastructure.http_security import (
+    BodySizeLimitMiddleware,
+    RateLimitMiddleware,
+    RateLimitRule,
+    SecurityHeadersMiddleware,
+    unhandled_error_handler_for,
+)
 from verity.shared.infrastructure.logging import configure_logging, request_id_var
+from verity.shared.infrastructure.rate_limit import SlidingWindowRateLimiter
 from verity.shared.kernel.clock import ClockPort, SystemClock
 from verity.shared.kernel.ids import new_id
 from verity.trust.application.message import VerifyMessage
@@ -50,6 +58,11 @@ FRONTEND_SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
 }
+# P-TR-11: as duas rotas públicas de verificação dividem o mesmo limite por cliente.
+VERIFICATION_RATE_RULES = (
+    RateLimitRule("POST", "/api/v1/verifications", "verification"),
+    RateLimitRule("POST", "/api/v1/verifications/message", "verification"),
+)
 health_router = APIRouter(prefix="/api/v1", tags=["health"])
 
 
@@ -81,7 +94,7 @@ def health() -> dict[str, str]:
 
 
 def _build_trust(settings: Settings, clock: ClockPort) -> TrustApi:
-    sessions = session_factory(create_sqlite_engine(settings.database_url))
+    sessions = session_factory(create_db_engine(settings.database_url))
     anchors = FileTrustAnchorSource(settings.trust_anchors_path)
     state = TrustRegistryState(
         anchors=anchors,
@@ -125,7 +138,19 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     )
     app.state.settings = settings
     app.state.trust = _build_trust(settings, clock)
+    hsts = settings.app_env == "demo-public"  # HTTPS só no ambiente publicado
     app.add_exception_handler(RequestValidationError, validation_error_handler)
+    app.add_exception_handler(Exception, unhandled_error_handler_for(hsts))
+
+    # Middlewares: o último registrado é o mais externo (ver shared/infrastructure/http_security).
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes)
+    app.add_middleware(
+        RateLimitMiddleware,
+        limiters={"verification": SlidingWindowRateLimiter(
+            clock, settings.rate_limit_verification_per_minute)},
+        rules=VERIFICATION_RATE_RULES,
+        trusted_proxy_hops=settings.trusted_proxy_hops,
+    )
 
     @app.middleware("http")
     async def correlate(
@@ -133,6 +158,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     ) -> Response:
         incoming = request.headers.get(REQUEST_ID_HEADER, "")
         request_id = incoming if _VALID_REQUEST_ID.fullmatch(incoming) else new_id()
+        request.state.request_id = request_id  # o handler de erros genéricos o reutiliza
         token = request_id_var.set(request_id)
         try:
             response = await call_next(request)
@@ -140,6 +166,8 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
             request_id_var.reset(token)
         response.headers[REQUEST_ID_HEADER] = request_id
         return response
+
+    app.add_middleware(SecurityHeadersMiddleware, hsts=hsts)
 
     app.include_router(health_router)
     app.include_router(trust_router)

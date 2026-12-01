@@ -1,4 +1,10 @@
-import { ServiceUnavailableError, fetchRegistryStatus, verifyIdentifier, verifyMessage } from "../api";
+import {
+  RateLimitedError,
+  ServiceUnavailableError,
+  fetchRegistryStatus,
+  verifyIdentifier,
+  verifyMessage,
+} from "../api";
 import { jsonResponse, message, recognized } from "./fixtures";
 
 function mockFetch(...responses: (Response | Error)[]) {
@@ -41,6 +47,24 @@ test("resposta 422 ou 5xx vira ServiceUnavailableError com o status", async () =
   mockFetch(jsonResponse({ detail: [] }, 422), jsonResponse({}, 500));
   await expect(verifyIdentifier("DOMAIN", "x")).rejects.toMatchObject({ status: 422 });
   await expect(verifyMessage("x")).rejects.toMatchObject({ status: 500 });
+});
+
+test("resposta 429 vira RateLimitedError com a espera informada, sem ser falha do serviço", async () => {
+  const limited = (retryAfter?: string) =>
+    new Response('{"detail":"Too many requests."}', {
+      status: 429,
+      headers: retryAfter === undefined ? {} : { "Retry-After": retryAfter },
+    });
+  mockFetch(limited("17"), limited(), limited("abc"), limited("999999"), limited("0"));
+  const first = await verifyIdentifier("DOMAIN", "x").catch((error: unknown) => error);
+  expect(first).toBeInstanceOf(RateLimitedError);
+  expect(first).not.toBeInstanceOf(ServiceUnavailableError);
+  expect(first).toMatchObject({ retryAfterSeconds: 17 });
+  // Sem cabeçalho, ilegível, absurdo ou zero: a interface diz apenas "alguns segundos".
+  for (const call of [() => verifyMessage("x"), () => verifyIdentifier("DOMAIN", "x"),
+    () => verifyMessage("x"), () => verifyMessage("x")]) {
+    await expect(call()).rejects.toMatchObject({ name: "RateLimitedError", retryAfterSeconds: null });
+  }
 });
 
 test("resposta 200 fora do contrato vira ServiceUnavailableError", async () => {

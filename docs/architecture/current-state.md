@@ -5,7 +5,8 @@ Fonte versionada de "como funciona hoje" (QA-MT-04). Atualizar ao concluir entre
 ## Resumo
 - Produto: VERITY by OneMind, HackLab Glina, Desafio 10.
 - Fase: implementação. Entregues: Fatia 1 (Shared Kernel), Fatia 2A (caminho de verificação Trust, D-F2-1), Fatia 2B (código de referência, `MESSAGE_TEXT` e sinais Unicode, D-2B-1), Fatia 3 (Offline Signer, CLI local) e a interface web de verificação (`apps/frontend/`, D-FE-1 a D-FE-3), servida pelo backend.
-- Não existem ainda: `WALLET`, publicação, aprovação dupla, sessões, rate limit, rotação de chave, telas de transação, incidente e evidências, textos em inglês e espanhol, contratos (`contracts/`) nem infraestrutura (`infra/`).
+- Também existem: suporte a PostgreSQL (ADR-0018), rate limit e endurecimento da camada HTTP, procedimento de renovação do registro assinado e os arquivos de publicação no Render (imagem Docker e Blueprint). A publicação no Render **ainda não foi realizada**.
+- Não existem ainda: `WALLET`, publicação do registro pelo backend, aprovação dupla, sessões, autenticação, rotação de chave, telas de transação, incidente e evidências, textos em inglês e espanhol, contratos (`contracts/`) nem infraestrutura (`infra/`).
 - Todos os requisitos e controles estão `planned`, exceto SC-22 (isolamento do laboratório), que está `pending official lab`. Laboratório: `pending official lab`.
 
 ## Arquitetura implementada
@@ -13,9 +14,9 @@ Fonte versionada de "como funciona hoje" (QA-MT-04). Atualizar ao concluir entre
 
 | Módulo | Função |
 |---|---|
-| `shared/config.py` | `Settings` tipado (`APP_ENV`, `DATABASE_URL` só `sqlite:///`, `LOG_LEVEL`, `TRUST_ANCHORS_PATH`, `REGISTRY_DOCUMENT_PATH`, `FRONTEND_DIST_PATH` opcional (D-FE-2), P-TR-01 a P-TR-03 só configuráveis para baixo); não lê chave privada |
+| `shared/config.py` | `Settings` tipado (`APP_ENV`, `DATABASE_URL` `sqlite:///` ou `postgresql://` normalizada para `postgresql+psycopg://` (ADR-0018), `LOG_LEVEL`, `RATE_LIMIT_VERIFICATION_PER_MINUTE`, `TRUSTED_PROXY_HOPS`, `MAX_REQUEST_BODY_BYTES`, `TRUST_ANCHORS_PATH`, `REGISTRY_DOCUMENT_PATH`, `FRONTEND_DIST_PATH` opcional (D-FE-2), P-TR-01 a P-TR-03 só configuráveis para baixo); não lê chave privada |
 | `shared/kernel/` | `ClockPort`, IDs UUID v4 (Q-DM-3), cadeia de auditoria (ADR-0012) sobre o JCS de `trust-core`, envelope de eventos de integração (CN-32), rótulos de métricas agregadas (CN-31) |
-| `shared/infrastructure/` | Logs JSON de uma linha com redação; ORM e engine SQLite; `SqlAuditLog`; outbox com despachante e consumidor idempotente; contadores |
+| `shared/infrastructure/` | Logs JSON de uma linha com redação; ORM e engine para SQLite e PostgreSQL (`create_db_engine`, triggers somente inserção por dialeto); `SqlAuditLog`; outbox com despachante e consumidor idempotente; contadores; `rate_limit.py` (janela deslizante em memória, instância única); `http_security.py` (cabeçalhos de segurança, limite de corpo, rate limit por cliente, erro 500 genérico) |
 | `trust/domain/` | Modelo; schema v1 estrito (passo 12 com regras de código, D-2B-9); validação do documento nos 12 passos do design §6; normalização ADR-0010 (`URL_ORIGIN`, `DOMAIN`, `EMAIL`, `PHONE_TEST`, `INSTITUTION_REFERENCE_CODE`; host IP recusado; `WALLET` gera `INPUT_TYPE_NOT_SUPPORTED`); política de estado §7 com detalhes do código e canais vinculados; `IdentifierExtractor` por tokens (sem rede, DNS nem LLM; não desfaz ofuscação); sinais `LOOKALIKE_SUSPECTED` e `MIXED_SCRIPT` (nunca mudam o estado; não emitidos para `RECOGNIZED`) |
 | `trust/application/` | `TrustRegistryState` (cache `min(TTL, expires_at)`, marca d'água, `CACHE_EXPIRED`); `VerifyIdentifier` (falha não prevista gera `UNABLE_TO_CONFIRM`; índice de hosts por documento); `VerifyMessage` (até 10 000 caracteres e 20 identificadores, duplicatas fundidas após normalização, `SCHEME_ASSUMED`, `CODE_CHANNEL_MISMATCH`, sem estado para a mensagem); `PublicRegistry` |
 | `trust/infrastructure/` | Fontes de arquivo somente leitura; marca d'água SQL com UPDATE condicional; auditoria e `RollbackDetected` na mesma transação; contador por estado e motivo principal; adaptadores Ed25519 (`trust_core.ed25519`), WHATWG URL (`ada-url`) e UTS #39 (`unicode_security.py`, dados Unicode 15.0.0 conferidos por SHA-256) |
@@ -52,13 +53,14 @@ Executar só o backend, em `apps/backend`: `PYTHONPATH=src:../../packages/trust-
 - Schema (Alembic): `0001_shared_kernel` (`shared_audit_log` e `shared_audit_checkpoints` com triggers que bloqueiam UPDATE e DELETE, `shared_outbox` com CHECK `ck_outbox_integration_only`, `shared_processed_events`, `shared_metric_counters`); `0002_trust_watermarks` (`trust_watermarks`).
 
 ## Dependências externas
-Fixadas em `apps/backend/pyproject.toml` e `apps/backend/uv.lock` (com hashes, `exclude-newer` 2026-11-21). Q-DEP-1: FastAPI 0.165.0, Uvicorn 0.54.0, SQLAlchemy 2.1.9, Alembic 1.20.1, pydantic-settings 2.16.3; dev: pytest 9.2.0, httpx 0.28.1, Ruff 0.17.6, mypy 2.4.1. Q-DEP-3: cryptography 50.0.2 (com cffi 2.1.1 e pycparser 3.12). Q-DEP-4: ada-url 4.1.1. Dados Unicode 15.0.0 versionados (D-2B-3), sem dependência Python. `pip-audit` 2.10.1 roda via `uvx` sobre `uv export`. Nenhum serviço externo nem chamada de rede.
+Fixadas em `apps/backend/pyproject.toml` e `apps/backend/uv.lock` (com hashes, `exclude-newer` 2026-11-21). Q-DEP-1: FastAPI 0.165.0, Uvicorn 0.54.0, SQLAlchemy 2.1.9, Alembic 1.20.1, pydantic-settings 2.16.3; ADR-0018: psycopg[binary] 3.3.9 (LGPL-3.0-only); dev: pytest 9.2.0, httpx 0.28.1, Ruff 0.17.6, mypy 2.4.1. Q-DEP-3: cryptography 50.0.2 (com cffi 2.1.1 e pycparser 3.12). Q-DEP-4: ada-url 4.1.1. Dados Unicode 15.0.0 versionados (D-2B-3), sem dependência Python. `pip-audit` 2.10.1 roda via `uvx` sobre `uv export`. Nenhum serviço externo nem chamada de rede.
 
 Frontend: fixadas em `apps/frontend/package.json` e `apps/frontend/package-lock.json` (138 pacotes, com integridade). Execução (no build): React 19.3.1, React DOM 19.3.1 e Scheduler 0.28.0. Desenvolvimento: TypeScript 7.0.2, Vite 8.3.8, `@vitejs/plugin-react` 6.3.0, Vitest 5.1.1, Testing Library (`@testing-library/react` 16.3.3), jsdom 31.0.1 e os tipos do React. Sem fontes nem imagens externas; os assets da Lina estão descritos em `THIRD_PARTY_NOTICES.md`. `npm audit` roda manualmente.
 
 ## Limites conhecidos
 - Checkpoints de auditoria ainda sem assinatura; truncamento após o último checkpoint não é detectável (ADR-0012).
-- Sem rate limit na verificação pública (Q-TR-5, fatia de Security).
+- O rate limit (30 verificações por minuto por cliente, P-TR-11) cobre só as duas rotas públicas de verificação, e o contador é local ao processo: com mais de uma instância o limite efetivo seria multiplicado. Não há limite por identidade nem por login (não há autenticação).
+- O cliente do rate limit só é identificado corretamente atrás de um proxy se `TRUSTED_PROXY_HOPS` estiver certo; no Render o valor 1 ainda precisa ser confirmado na URL real (`docs/delivery/deploy-render.md`).
 - Sinais Unicode são heurísticos: não detectam typosquatting nem homóglifos fora do `confusables.txt`; ausência de sinal não indica segurança.
 - Posições `start`/`end` de `MESSAGE_TEXT` são índices de code point.
 - Cache do documento em memória (instância única).
@@ -66,7 +68,10 @@ Frontend: fixadas em `apps/frontend/package.json` e `apps/frontend/package-lock.
 - O frontend é testado com jsdom e por uma verificação HTTP do build servido pelo FastAPI; não há teste automatizado em navegador real, medição de contraste nem auditoria de acessibilidade. A verificação visual dos três temas foi manual.
 - A meta de verificar um canal em menos de 10 segundos não foi medida.
 - O frontend só tem português; não há catálogos de inglês e espanhol.
-- Não há CI: as verificações do backend, do signer e do frontend rodam manualmente.
+- O CI (`.github/workflows/ci.yml`) foi validado com `actionlint`, mas ainda não foi executado no GitHub; as mesmas verificações rodam localmente.
+- Banco: os testes de persistência e de API rodam em SQLite e em PostgreSQL 17 real (`scripts/test-postgres.sh`); o PostgreSQL gratuito do Render expira 30 dias após a criação e não tem backups, e quem tem privilégio de dono do banco pode remover os triggers somente inserção.
+- Banco indisponível: um registro ainda não validado (início do processo ou cache expirado) fica indisponível (503) e as verificações respondem `UNABLE_TO_CONFIRM`. Um registro já validado e em cache continua respondendo (por exemplo, `RECOGNIZED`) até o fim do cache, no máximo 5 minutos (P-TR-02), sem gravar a contagem agregada. Observado com PostgreSQL real em `scripts/smoke-image.sh`.
+- O registro assinado da demonstração vale no máximo 24 h e é renovado pela custodiante com `scripts/renew-registry.sh`; o repositório não traz um registro assinado nem chave, só o modelo `deploy/registry/registry-template.json`.
 
 ## Decisões vigentes
-Fonte única: `docs/architecture/decision-register.md`. ADRs aceitos: ADR-0001 a ADR-0017 em `docs/architecture/decisions/`. Repositório: configurações locais de ferramentas de desenvolvimento não são versionadas (D-REPO-1).
+Fonte única: `docs/architecture/decision-register.md`. ADRs aceitos: ADR-0001 a ADR-0018 em `docs/architecture/decisions/`. Repositório: configurações locais de ferramentas de desenvolvimento não são versionadas (D-REPO-1).

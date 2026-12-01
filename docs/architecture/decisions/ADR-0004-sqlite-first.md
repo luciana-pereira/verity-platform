@@ -1,6 +1,6 @@
 # ADR-0004: SQLite no MVP; PostgreSQL como evolução
 
-- Status: Accepted
+- Status: Accepted. Complementado pelo ADR-0018 (PostgreSQL no ambiente publicado; SQLite segue no desenvolvimento local).
 - Data: 2026-11-28
 
 ## Contexto

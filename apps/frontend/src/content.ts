@@ -79,5 +79,9 @@ export function reasonText(code: string): string {
 export const DISCLAIMER =
   "A verificação confirma se um canal consta do registro assinado. Ela não garante que uma mensagem, um investimento ou uma operação seja segura.";
 
+export function rateLimitedText(retryAfterSeconds: number | null): string {
+  const wait = retryAfterSeconds === null ? "alguns segundos" : `${retryAfterSeconds} segundos`;
+  return `Você fez muitas consultas em pouco tempo. Aguarde ${wait} e tente novamente. Nenhuma verificação foi feita agora, e isso não é um resultado sobre a sua mensagem.`;
+}
 export const UNAVAILABLE_TEXT =
   "O serviço de verificação não respondeu. Não prossiga até confirmar por um canal oficial obtido de forma independente.";

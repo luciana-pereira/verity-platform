@@ -10,6 +10,13 @@ class SourceUnavailableError(Exception):
     """Fonte de âncoras ou documento inacessível ou ilegível."""
 
 
+class StateStoreUnavailableError(Exception):
+    """Armazenamento da marca d'água inacessível (ex.: banco fora do ar).
+
+    Sem ele não é possível garantir o anti-rollback; o registro passa a "indisponível".
+    """
+
+
 class TrustAnchorSource(Protocol):
     def load(self) -> TrustAnchors: ...
 
