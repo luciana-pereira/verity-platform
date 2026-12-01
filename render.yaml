@@ -1,14 +1,7 @@
 # Blueprint do Render para a demonstração pública (ADR-0018). Passo a passo: docs/delivery/deploy-render.md
 #
-# Planos gratuitos (conferidos em https://render.com/docs/free; podem mudar):
-#   - web: sistema de arquivos efêmero, hiberna após 15 min sem tráfego (retoma em cerca de 1 min);
-#   - Postgres: 1 GB, sem backups, expira 30 dias após a criação.
-# Nenhum segredo fica neste arquivo: a URL do banco vem do próprio Render.
-databases:
-  - name: verity-db
-    plan: free
-    databaseName: verity
-    user: verity
+# Um único serviço web Docker. O banco é um PostgreSQL do Neon, criado fora do Render; este
+# Blueprint NÃO cria banco no Render.
 
 services:
   - type: web
@@ -20,10 +13,11 @@ services:
     healthCheckPath: /api/v1/health
     autoDeployTrigger: commit
     envVars:
+      # Secret obrigatório: URL Direct do Neon (sem "-pooler" no host), com sslmode=require.
+      # O Render pede o valor só na criação inicial do Blueprint; depois, defina no painel.
+      # Sem ele, deploy/entrypoint.sh recusa iniciar.
       - key: DATABASE_URL
-        fromDatabase:
-          name: verity-db
-          property: connectionString
+        sync: false
       - key: APP_ENV
         value: demo-public
       - key: LOG_LEVEL

@@ -2,9 +2,9 @@
 
 VERITY propõe tornar a confiança verificável e compreensível antes de o investidor clicar, compartilhar dados ou assinar uma transação (`docs/product/product-brief.md`).
 
-Projeto desenvolvido para um desafio de hackathon do HackLab (`docs/delivery/release-checklist.md`).
+Este projeto foi desenvolvido para um desafio de hackathon do HackLab (`docs/delivery/release-checklist.md`), com assistência de ferramentas de IA (veja [Uso de IA no desenvolvimento](#uso-de-ia-no-desenvolvimento)).
 
-> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro), a verificação pública do contexto Trust & Identity (identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo) e a interface web dessa verificação, servida pelo próprio backend, com PostgreSQL, rate limit e os arquivos de publicação no Render (a publicação em si ainda não foi feita). Não existem ainda publicação do registro pelo backend, administração nem os contextos Transaction Intelligence, Security Assurance e Incident Response. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
+> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro), a verificação pública do contexto Trust & Identity (identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo) e a interface web dessa verificação, servida pelo próprio backend, com PostgreSQL, rate limit e os arquivos de publicação para Render + Neon (a publicação em si ainda não foi feita). Não existem ainda publicação do registro pelo backend, administração nem os contextos Transaction Intelligence, Security Assurance e Incident Response. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
 
 ## Sumário
 
@@ -17,6 +17,7 @@ Projeto desenvolvido para um desafio de hackathon do HackLab (`docs/delivery/rel
 - [Estrutura de diretórios](#estrutura-de-diretórios)
 - [Instalação local](#instalação-local)
 - [Configuração de ambiente](#configuração-de-ambiente)
+- [Publicação: Render + Neon](#publicação-render--neon)
 - [Execução do backend](#execução-do-backend)
 - [Testes e verificações](#testes-e-verificações)
 - [Segurança, privacidade e limitações](#segurança-privacidade-e-limitações)
@@ -148,14 +149,26 @@ Nada desta lista está implementado nesta branch. O detalhamento está nos docum
 - **Incident Response:** incidente, linha do tempo e playbook de exercício de 30 minutos (`docs/domain/incident-response.md`, `specs/incident-response/`).
 - **Administração:** sessões opacas no servidor, RBAC, aprovação dupla e separação de funções (ADR-0011, ADR-0014).
 - **Frontend (restante):** catálogos de texto em inglês e espanhol e as telas de transação, incidente e evidências de segurança (`docs/delivery/engineering-rules.md` §3, `docs/architecture/blueprint.md` §11).
-- **Operação:** a publicação efetiva no Render, a execução do CI no GitHub, monitoramento e alertas, e Docker Compose para desenvolvimento (`docs/architecture/deployment.md`, `docs/security/security-controls.md`).
+- **Operação:** a publicação efetiva no Render com o banco no Neon, a confirmação do CI no GitHub, monitoramento e alertas, e Docker Compose para desenvolvimento (`docs/architecture/deployment.md`, `docs/security/security-controls.md`).
 
 ## Arquitetura e princípios técnicos
+
+O VERITY segue os ADRs aceitos em `docs/architecture/decisions/`. Parte dos princípios abaixo é verificada por testes de arquitetura (`apps/backend/tests/architecture/`), e as decisões que aprovei estão registradas em `docs/architecture/decision-register.md`.
 
 - **Modular Monolith** com quatro Bounded Contexts e Shared Kernel; sem microsserviços no MVP (ADR-0001).
 - **DDD, Clean Architecture e Ports & Adapters:** `presentation → application → domain`; `infrastructure` implementa portas; o domínio não importa framework, banco nem biblioteca concreta (ADR-0002, DR-01 a DR-05 em `docs/architecture/c4.md`).
 - **Isolamento do signer:** `signer/` e `apps/backend` não importam um ao outro (verificado por teste de arquitetura); ambos podem usar `packages/trust-core/`, que não importa rede, banco nem framework web (DR-06).
 - **SQLite no desenvolvimento e PostgreSQL no ambiente publicado**, com SQLAlchemy 2 e Alembic (ADR-0004, ADR-0018). Instância única.
+- **Topologia da publicação (D-DEPLOY-2):** um único serviço Docker no Render serve o frontend e a API na mesma origem; o banco é um PostgreSQL gerenciado no Neon, acessado pela URL Direct com TLS. O Render não provisiona banco. As migrations rodam no início de cada deploy, protegidas por `pg_advisory_lock` de sessão.
+
+```text
+navegador ──HTTPS──> Render: serviço web "verity" (Docker, uma instância)
+                       ├─ FastAPI: /api/v1/... e o build do frontend (mesma origem)
+                       ├─ deploy/registry/: registro assinado e âncoras (só chave pública)
+                       └─ entrypoint: alembic upgrade head ─┐
+                                                            └─TLS──> Neon: PostgreSQL (URL Direct)
+estação da custodiante: Offline Signer + chave privada (nunca no Render nem no Git)
+```
 - **Canonicalização JCS** dos payloads assinados e encadeados (ADR-0010).
 - **Auditoria encadeada por hash** (ADR-0012) e **transactional outbox** para eventos críticos (ADR-0015).
 - **Determinismo:** decisões de autenticidade e risco sem IA generativa (ADR-0008); a Lina só apresenta mensagens pré-aprovadas (ADR-0007).
@@ -240,8 +253,6 @@ Pré-requisitos:
 - Python 3.12 (`apps/backend/.python-version`);
 - [nvm](https://github.com/nvm-sh/nvm) com Node.js 24 e npm (para o frontend); verificado com Node 24.22.3 e npm 11.19.1.
 
-O repositório é privado; o clone exige acesso. Faça o checkout da branch que contém esta entrega; a `master` só recebe o conteúdo quando as PRs são integradas.
-
 ```bash
 git clone https://github.com/luciana-pereira/verity-platform.git
 cd verity-platform
@@ -318,18 +329,19 @@ npm run build        # gera dist/
 
 Para servir o build pelo backend (mesma origem), exporte `FRONTEND_DIST_PATH` e inicie o backend como na seção seguinte, por exemplo `FRONTEND_DIST_PATH=../frontend/dist` em `apps/backend`; o registro assinado precisa estar configurado (`TRUST_ANCHORS_PATH` e `REGISTRY_DOCUMENT_PATH`), senão a interface mostra o registro como indisponível e as verificações respondem "Não foi possível confirmar". Para desenvolver o frontend, mantenha o backend em `127.0.0.1:8000` e execute `npm run dev`: o Vite serve em `http://127.0.0.1:5173` e faz proxy de `/api` para o backend. `?theme=light`, `?theme=dark` ou `?theme=contrast` abre a interface no tema indicado.
 
-## Publicação no Render
+## Publicação: Render + Neon
 
-Um único serviço Docker serve o frontend e a API na mesma origem, com PostgreSQL (ADR-0018). O passo a passo, os limites do plano gratuito do Render e a renovação diária do registro estão em `docs/delivery/deploy-render.md`. Resumo:
+Decidi publicar a demonstração com um único serviço Docker no Render, que serve o frontend e a API na mesma origem, e com o banco PostgreSQL no Neon (D-DEPLOY-2). O `render.yaml` cria só o serviço web; ele não provisiona banco no Render. O passo a passo, os limites dos planos gratuitos e a renovação diária do registro estão em `docs/delivery/deploy-render.md`. Resumo:
 
-```bash
-bash scripts/renew-registry.sh --init   # uma vez, na estação da custodiante: cria a chave e o registro
-git add deploy/registry/registry.json deploy/registry/anchors.json && git commit -m "chore(registry): create the demo registry"
-# No Render: New > Blueprint > este repositório (render.yaml)
-bash scripts/renew-registry.sh          # antes da apresentação e a cada 24 h
-```
+1. Na minha estação, crio a chave e o primeiro registro assinado: `bash scripts/renew-registry.sh --init`, e commito `deploy/registry/registry.json` e `anchors.json` (só a chave pública).
+2. No Neon, crio o projeto e copio a connection string **Direct** (sem `-pooler`), que já traz `sslmode=require`.
+3. No Render, aplico o Blueprint (`render.yaml`) e cadastro `DATABASE_URL` como secret, com a URL do Neon. Ela nunca entra no repositório.
+4. A cada deploy, `deploy/entrypoint.sh` executa `alembic upgrade head` e só depois inicia a API. Se a migration falhar, o deploy não é promovido.
+5. Antes da apresentação, e a cada 24 h, renovo o registro: `bash scripts/renew-registry.sh`, commit e push.
 
-O registro assinado vale no máximo 24 h; vencido, tudo responde `UNABLE_TO_CONFIRM`. A chave privada nunca vai ao repositório nem ao servidor. Para testar a imagem inteira, com um PostgreSQL real em container e uma chave efêmera: `bash scripts/smoke-image.sh`. **A publicação no Render ainda não foi realizada**, então não há URL pública.
+Uso a URL Direct, e não a pooled, porque as migrations dependem de `pg_advisory_lock` de sessão e a aplicação define `statement_timeout` no parâmetro `options`; o pooler do Neon (PgBouncer em modo transação) não suporta nenhum dos dois.
+
+O registro assinado vale no máximo 24 h; vencido, tudo responde `UNABLE_TO_CONFIRM`. A chave privada nunca vai ao repositório nem ao servidor. Para testar a imagem inteira, com um PostgreSQL real em container e uma chave efêmera: `bash scripts/smoke-image.sh`. **A publicação ainda não foi realizada**: não executei nada contra o Neon nem contra o Render, então não há URL pública.
 
 ## Execução do backend
 
@@ -453,17 +465,20 @@ Limitações conhecidas:
 - checkpoints da auditoria não são assinados; a cadeia detecta alteração e truncamento até o último checkpoint conhecido, mas registros posteriores podem ser removidos sem detecção (ADR-0012);
 - os triggers de somente inserção bloqueiam `UPDATE` e `DELETE` comuns, mas não impedem quem pode remover os triggers ou acessar diretamente o banco;
 - uma única instância, sem escala horizontal: o cache do registro e o rate limit vivem no processo (ADR-0004, ADR-0018);
-- no plano gratuito do Render o serviço hiberna após 15 min sem tráfego, e o PostgreSQL não tem backups e expira 30 dias após a criação (conferido em 2026-11-30; veja `docs/delivery/deploy-render.md`);
+- nos planos gratuitos, o serviço do Render hiberna após 15 min sem tráfego e o compute do Neon suspende após 5 min sem uso, o que soma latência na primeira requisição; o Neon gratuito não tem backups agendados; nenhum dos dois garante disponibilidade (conferido em 2026-12-01; veja `docs/delivery/deploy-render.md`);
 - o registro assinado vale no máximo 24 h e precisa ser renovado pela custodiante (`scripts/renew-registry.sh`);
 - o laboratório de segurança está **`pending official lab`** (ADR-0006);
 - todos os dados previstos para a demonstração são sintéticos; não há integração com sistemas reais da Glina ou de terceiros.
 
 ## Uso de IA no desenvolvimento
 
-- O código, os testes e parte da documentação desta branch foram produzidos com assistência de ferramentas de IA.
-- As decisões técnicas foram aprovadas pela responsável pelo repositório e estão registradas em `docs/architecture/decision-register.md`.
-- Parte dos documentos em `docs/` e `specs/` tem origem em um pacote Blueprint incorporado ao repositório; os demais foram criados ou alterados depois, com assistência de IA. **A autoria e a procedência desse pacote ainda não foram confirmadas**, e nenhuma autoria individual é atribuída a ele aqui.
-- O produto não usa IA para decidir autenticidade, risco ou fraude (ADR-0008).
+Quero deixar claro como a IA entrou neste projeto, e onde ela não entra.
+
+- **No desenvolvimento:** o código, os testes e parte da documentação foram produzidos com assistência de ferramentas de IA. Eu conduzi o trabalho por etapas, defini o escopo de cada uma e autorizei os commits e as integrações depois de ler os relatórios e os resultados dos testes.
+- **Nas decisões:** as decisões técnicas foram aprovadas por mim e estão registradas em `docs/architecture/decision-register.md` e nos ADRs. Quando uma decisão muda, ela ganha um registro novo, em vez de uma alteração silenciosa.
+- **Na origem dos documentos:** parte dos documentos em `docs/` e `specs/` vem de um pacote Blueprint incorporado ao repositório; os demais foram criados ou alterados depois, com assistência de IA.
+- **No produto:** o VERITY não usa IA para decidir autenticidade, risco ou fraude (ADR-0008). Os estados e motivos vêm de regras determinísticas, e a Lina só apresenta mensagens pré-aprovadas (ADR-0007).
+- **Nos limites:** assistência de IA não substitui revisão independente. O projeto não passou por auditoria de segurança externa, e não declaro conformidade com nenhum padrão.
 
 ## Licenças e terceiros
 
@@ -489,5 +504,5 @@ Limitações conhecidas:
 | Estado atual | `docs/architecture/current-state.md` |
 | Regras de engenharia | `docs/delivery/engineering-rules.md` |
 | Entrega | `docs/delivery/release-checklist.md` |
-| Publicação no Render e renovação do registro | `docs/delivery/deploy-render.md` |
+| Publicação (Render + Neon) e renovação do registro | `docs/delivery/deploy-render.md` |
 | Specs | `specs/trust-verification/`, `specs/transaction-intelligence/`, `specs/security-lab/`, `specs/incident-response/` |
