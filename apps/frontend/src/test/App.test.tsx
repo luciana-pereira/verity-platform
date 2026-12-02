@@ -21,7 +21,14 @@ function routeFetch(routes: Record<string, () => Response | Promise<Response>>) 
   return fn;
 }
 
+// A tela inicial é o painel de Início; os fluxos de verificação ficam na tela Verificação (âncora #verificacao).
+function renderVerification() {
+  window.location.hash = "#verificacao";
+  return render(<App />);
+}
+
 afterEach(() => {
+  window.location.hash = "";
   vi.unstubAllGlobals();
   window.localStorage.clear();
   delete document.documentElement.dataset.theme;
@@ -54,7 +61,7 @@ test("mensagem sem identificador mostra o aviso e o estado", () => {
 
 test("fluxo Instituição: consulta o canal e mostra o resultado com a Lina explicando", async () => {
   const fetchMock = routeFetch({ "/api/v1/registry/current": () => registryOk, "/api/v1/verifications": () => jsonResponse(recognized) });
-  render(<App />);
+  renderVerification();
   expect(await screen.findByText(/Registro assinado vigente · sequência 2/)).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: /Instituição/ }));
   fireEvent.change(screen.getByLabelText("Tipo de identificador"), { target: { value: "DOMAIN" } });
@@ -73,7 +80,7 @@ test("fluxo Mensagem com código opcional: chama os dois endpoints existentes", 
     "/api/v1/verifications/message": () => jsonResponse(message),
     "/api/v1/verifications": () => jsonResponse(codeRecognized),
   });
-  render(<App />);
+  renderVerification();
   fireEvent.change(screen.getByLabelText("Cole a mensagem que recebeu"), { target: { value: "acesse https://glina.example" } });
   fireEvent.change(screen.getByLabelText(/Código de referência institucional/), { target: { value: "GLN202611" } });
   fireEvent.click(screen.getByRole("button", { name: /Verificar agora/ }));
@@ -89,7 +96,7 @@ test("serviço indisponível: mensagem de não confirmação, sem resultado inve
     "/api/v1/registry/current": () => jsonResponse({ reason_codes: ["REGISTRY_UNAVAILABLE"] }, 503),
     "/api/v1/verifications/message": () => { throw new TypeError("offline"); },
   });
-  render(<App />);
+  renderVerification();
   expect(await screen.findByText("Registro assinado indisponível")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Cole a mensagem que recebeu"), { target: { value: "oi" } });
   fireEvent.click(screen.getByRole("button", { name: /Verificar agora/ }));
@@ -103,7 +110,7 @@ test("limite de consultas (429): mensagem própria, sem resultado e sem dizer qu
     "/api/v1/verifications/message": () =>
       new Response('{"detail":"Too many requests."}', { status: 429, headers: { "Retry-After": "12" } }),
   });
-  render(<App />);
+  renderVerification();
   fireEvent.change(screen.getByLabelText("Cole a mensagem que recebeu"), { target: { value: "oi" } });
   fireEvent.click(screen.getByRole("button", { name: /Verificar agora/ }));
   expect(await screen.findByText("Muitas consultas em pouco tempo")).toBeTruthy();
@@ -121,7 +128,7 @@ test("registro com resposta 200 inválida: não quebra a página nem mostra regi
     "/api/v1/registry/current": () => jsonResponse({ signature: "s", key_id: "k" }),
     "/api/v1/verifications": () => jsonResponse(recognized),
   });
-  render(<App />);
+  renderVerification();
   expect(await screen.findByText("Não foi possível confirmar o registro assinado")).toBeTruthy();
   expect(screen.queryByText(/Registro assinado vigente/)).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: /Instituição/ }));
@@ -141,9 +148,15 @@ test("três temas: troca e persiste o tema escolhido", () => {
   }
 });
 
-test("botão desabilitado sem conteúdo; Lina inicial acenando", () => {
+test("Início: Lina acenando e atalhos para as telas", () => {
   routeFetch({ "/api/v1/registry/current": () => registryOk });
   render(<App />);
-  expect((screen.getByRole("button", { name: /Verificar agora/ }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByAltText(/Lina, a guia da VERITY/).getAttribute("src")).toContain("lina-ola.png");
+  expect(screen.getByRole("navigation", { name: "Acesso rápido" })).toBeTruthy();
+});
+
+test("botão desabilitado sem conteúdo na tela Verificação", () => {
+  routeFetch({ "/api/v1/registry/current": () => registryOk });
+  renderVerification();
+  expect((screen.getByRole("button", { name: /Verificar agora/ }) as HTMLButtonElement).disabled).toBe(true);
 });

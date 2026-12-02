@@ -75,26 +75,29 @@ export function IncidentTable({ page, selectedId, onSelect }: IncidentTableProps
     return <p className="muted">Nenhum incidente encontrado para estes filtros.</p>;
   }
   return (
-    <div className="ir-table-wrap">
-      <table className="ir-table">
+    // Região rolável com foco: sem ele, o teclado não rola a tabela larga em tablets. Os papéis ARIA
+    // repetem a semântica nativa de propósito: em telas estreitas o CSS exibe cada linha como cartão
+    // (display: block) e alguns leitores de tela perderiam a estrutura de tabela.
+    <div className="ir-table-wrap" role="region" aria-label="Incidentes (rolagem horizontal)" tabIndex={0}>
+      <table className="ir-table" role="table">
         <caption className="sr-only">Lista de incidentes, do mais recente para o mais antigo</caption>
-        <thead>
-          <tr>
-            <th scope="col">ID</th>
-            <th scope="col">Título</th>
-            <th scope="col">Severidade</th>
-            <th scope="col">Prioridade</th>
-            <th scope="col">Status</th>
-            <th scope="col">Categoria</th>
-            <th scope="col">Origem</th>
-            <th scope="col">Criado em</th>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">ID</th>
+            <th scope="col" role="columnheader">Título</th>
+            <th scope="col" role="columnheader">Severidade</th>
+            <th scope="col" role="columnheader">Prioridade</th>
+            <th scope="col" role="columnheader">Status</th>
+            <th scope="col" role="columnheader">Categoria</th>
+            <th scope="col" role="columnheader">Origem</th>
+            <th scope="col" role="columnheader">Criado em</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {page.items.map((incident) => (
-            <tr key={incident.id} className={incident.id === selectedId ? "ir-row-selected" : undefined}>
-              <td><code title={incident.id}>{incident.id.slice(0, 8)}</code></td>
-              <td>
+            <tr key={incident.id} role="row" className={incident.id === selectedId ? "ir-row-selected" : undefined}>
+              <td role="cell"><code title={incident.id}>{incident.id.slice(0, 8)}</code></td>
+              <td role="cell">
                 <button
                   type="button"
                   className="ir-link-button"
@@ -104,12 +107,12 @@ export function IncidentTable({ page, selectedId, onSelect }: IncidentTableProps
                   {incident.title}
                 </button>
               </td>
-              <td><SeverityBadge value={incident.severity} /></td>
-              <td>{incident.priority}</td>
-              <td><StatusBadge value={incident.status} /></td>
-              <td>{optionLabel(CATEGORY_OPTIONS, incident.category)}</td>
-              <td>{optionLabel(SOURCE_OPTIONS, incident.source)}</td>
-              <td>{formatDate(incident.created_at)}</td>
+              <td role="cell"><SeverityBadge value={incident.severity} /></td>
+              <td role="cell">{incident.priority}</td>
+              <td role="cell"><StatusBadge value={incident.status} /></td>
+              <td role="cell">{optionLabel(CATEGORY_OPTIONS, incident.category)}</td>
+              <td role="cell">{optionLabel(SOURCE_OPTIONS, incident.source)}</td>
+              <td role="cell">{formatDate(incident.created_at)}</td>
             </tr>
           ))}
         </tbody>
