@@ -1,4 +1,7 @@
 import { THEMES, type ThemeId } from "../theme";
+import { Icon, type IconName } from "./Icon";
+
+const THEME_ICON: Record<ThemeId, IconName> = { light: "sun", dark: "moon", contrast: "contrast" };
 
 export function ThemeSwitcher({ theme, onChange }: { theme: ThemeId; onChange: (theme: ThemeId) => void }) {
   return (
@@ -9,9 +12,11 @@ export function ThemeSwitcher({ theme, onChange }: { theme: ThemeId; onChange: (
           type="button"
           className="theme-option"
           aria-pressed={theme === option.id}
+          title={option.label}
           onClick={() => onChange(option.id)}
         >
-          {option.label}
+          <Icon name={THEME_ICON[option.id]} size={16} />
+          <span className="theme-label">{option.label}</span>
         </button>
       ))}
     </div>
