@@ -13,7 +13,10 @@ export function Brand() {
   return (
     <a className="brand" href="#inicio" aria-label="VERITY, início">
       <ShieldMark />
-      <span className="brand-name">VERITY</span>
+      <span className="brand-text">
+        <span className="brand-name">VERITY</span>
+        <span className="brand-sub">by OneMind</span>
+      </span>
     </a>
   );
 }

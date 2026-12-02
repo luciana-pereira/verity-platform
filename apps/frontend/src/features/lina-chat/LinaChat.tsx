@@ -3,6 +3,7 @@
 // escolhido por palavra-chave no backend (sem LLM); nunca decide autenticidade ou risco.
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { RateLimitedError } from "../../api";
+import { Icon } from "../../components/Icon";
 import { Lina } from "../../components/Lina";
 import type { LinaPose } from "../../components/Lina";
 import { sendChatMessage } from "./api";
@@ -52,7 +53,12 @@ function newId(): string {
   return `turn-${nextId}`;
 }
 
-export function LinaChat() {
+interface LinaChatProps {
+  /** Quando informado (chat flutuante), mostra o botão de fechar no cabeçalho. */
+  onClose?: () => void;
+}
+
+export function LinaChat({ onClose }: LinaChatProps) {
   const [turns, setTurns] = useState<Turn[]>([WELCOME]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -92,9 +98,20 @@ export function LinaChat() {
   }
 
   return (
-    <section className="verify-card" id="chat-lina" aria-labelledby="chat-title">
-      <h2 id="chat-title">Converse com a Lina</h2>
-      <p>
+    <section className="lina-chat" id="chat-lina" aria-labelledby="chat-title">
+      <header className="chat-header">
+        <Lina pose="rosto" width={40} alt="" />
+        <div className="chat-header-text">
+          <h2 id="chat-title">Converse com a Lina</h2>
+          <p className="chat-subtitle">Assistente do VERITY</p>
+        </div>
+        {onClose && (
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Fechar conversa com a Lina">
+            <Icon name="close" />
+          </button>
+        )}
+      </header>
+      <p className="chat-intro">
         A Lina explica conceitos gerais de segurança digital, com fontes oficiais. Ela não decide
         se um canal é autêntico nem se uma transação é segura; para isso, use as abas de
         verificação e de análise de transação.
@@ -135,7 +152,8 @@ export function LinaChat() {
           onChange={(event) => setDraft(event.target.value)}
         />
         <button className="primary-button" type="submit" disabled={!draft.trim() || sending}>
-          {sending ? "Enviando…" : "Enviar"}
+          <Icon name="send" size={18} />
+          <span>{sending ? "Enviando…" : "Enviar"}</span>
         </button>
       </form>
     </section>

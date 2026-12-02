@@ -12,7 +12,7 @@ function isTheme(value: string | null): value is ThemeId {
   return THEMES.some((theme) => theme.id === value);
 }
 
-/** Ordem: ?theme= na URL (demonstração), escolha salva, preferência do sistema, claro. */
+/** Ordem: ?theme= na URL (demonstração), escolha salva, alto contraste do sistema, escuro (padrão). */
 export function initialTheme(): ThemeId {
   const fromUrl = new URLSearchParams(window.location.search).get("theme");
   if (isTheme(fromUrl)) return fromUrl;
@@ -23,8 +23,7 @@ export function initialTheme(): ThemeId {
     // armazenamento indisponível: segue para a preferência do sistema
   }
   if (window.matchMedia?.("(prefers-contrast: more)").matches) return "contrast";
-  if (window.matchMedia?.("(prefers-color-scheme: dark)").matches) return "dark";
-  return "light";
+  return "dark";
 }
 
 export function applyTheme(theme: ThemeId): void {
