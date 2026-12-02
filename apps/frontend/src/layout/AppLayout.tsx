@@ -163,6 +163,8 @@ export function AppLayout({ theme, onThemeChange, status, views, renderChat }: A
         collapsed={collapsed && !isDrawer}
         inert={isDrawer && !drawerOpen}
         open={drawerVisible}
+        theme={theme}
+        onThemeChange={onThemeChange}
         onToggleCollapsed={toggleCollapsed}
         onNavigate={() => setDrawerOpen(false)}
         onCloseDrawer={() => setDrawerOpen(false)}
