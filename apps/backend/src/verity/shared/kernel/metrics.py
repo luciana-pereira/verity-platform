@@ -11,6 +11,8 @@ from collections.abc import Mapping
 METRIC_LABELS: Mapping[str, frozenset[str]] = {
     "verification_completed": frozenset({"state", "reason_code"}),
     "transaction_analyzed": frozenset({"mode", "function", "level"}),
+    # Trust: resultado da aplicação de cada evento de incidente na projeção (ADR-0017).
+    "incident_projection": frozenset({"outcome"}),
 }
 
 _LABEL_VALUE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")

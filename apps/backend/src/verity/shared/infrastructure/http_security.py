@@ -7,6 +7,7 @@ correlação (`X-Request-ID`), rate limit, limite do corpo, rotas. Assim, até a
 
 import ipaddress
 import logging
+import re
 import traceback
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -176,9 +177,19 @@ def client_identity(scope: Scope, trusted_proxy_hops: int,
 
 @dataclass(frozen=True)
 class RateLimitRule:
+    """`path` pode ter segmentos `{nome}`, que casam com exatamente um segmento da URL."""
+
     method: str
     path: str
     bucket: str
+
+
+_PATH_PARAM = re.compile(r"\\\{[A-Za-z_][A-Za-z0-9_]*\\\}")
+
+
+def _path_pattern(path: str) -> re.Pattern[str]:
+    escaped = re.escape(path)
+    return re.compile(_PATH_PARAM.sub("[^/]+", escaped))
 
 
 class RateLimitMiddleware:
@@ -191,10 +202,23 @@ class RateLimitMiddleware:
             raise ValueError("unsupported client IP header")
         self.app = app
         self._limiters = limiters
-        self._routes = {(rule.method, rule.path): rule.bucket for rule in rules}
+        rules = tuple(rules)
+        self._routes = {(rule.method, rule.path): rule.bucket for rule in rules
+                        if "{" not in rule.path}
+        self._templates = [(rule.method, _path_pattern(rule.path), rule.bucket)
+                           for rule in rules if "{" in rule.path]
         self._hops = trusted_proxy_hops
         self._header = client_ip_header
         self._missing_header_logged = False
+
+    def _bucket(self, method: str, path: str) -> str | None:
+        bucket = self._routes.get((method, path))
+        if bucket is not None:
+            return bucket
+        for rule_method, pattern, rule_bucket in self._templates:
+            if rule_method == method and pattern.fullmatch(path):
+                return rule_bucket
+        return None
 
     def _identity(self, scope: Scope) -> str:
         if (self._header is not None and not self._missing_header_logged
@@ -206,7 +230,7 @@ class RateLimitMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
-            bucket = self._routes.get((scope["method"], scope["path"]))
+            bucket = self._bucket(scope["method"], scope["path"])
             if bucket is not None:
                 decision = self._limiters[bucket].check(self._identity(scope))
                 if not decision.allowed:

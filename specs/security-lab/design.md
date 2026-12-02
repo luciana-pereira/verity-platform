@@ -1,6 +1,8 @@
 # Design — Security Assurance e controles da plataforma
 
-- Status: **planned**. Laboratório oficial: **pending official lab**. Nenhum controle deste documento está implementado; especificar um controle ou planejar um teste não o torna implementado.
+> **Nota normativa (2026-12-02):** Edital nº 01/2026, **Versão 2** (30/11/2026), itens 4.5 e 20.2 e Anexo I - D-10. A equipe é responsável por montar e executar seu próprio laboratório isolado, utilizando aplicação fictícia própria ou aplicação de treinamento open source. Toda massa de teste será sintética. Nenhum sistema real da GLINA, da Plataforma, de outras equipes ou de terceiros poderá ser testado. Onde este documento mencionar "laboratório oficial", `pending official lab` ou "alvo da organização" (texto da Versão 1, que não é mais regra), leia-se o laboratório da equipe (OWASP Juice Shop por digest, em `lab/`); isso não é bloqueio. Ver ADR-0006 e D-D10-1 em `docs/architecture/decision-register.md`.
+
+- Status: **planned**. Laboratório: da equipe (OWASP Juice Shop isolado; ver a nota normativa acima). Nenhum controle deste documento está implementado; especificar um controle ou planejar um teste não o torna implementado.
 - Requisitos: `specs/security-lab/requirements.md` (FR-LAB-01 a FR-LAB-05); requisitos de outros contextos citados por ID.
 - Domínio: `docs/domain/security-assurance.md` (UC-SA, I-SA, AC-SA); papéis em `docs/architecture/context-map.md`.
 - Decisões: ADR-0006, ADR-0009, ADR-0010, ADR-0011 (nota de 2026-11-28), ADR-0012 (nota de 2026-11-28), ADR-0013, ADR-0014; `docs/architecture/decision-register.md`.
@@ -31,7 +33,7 @@ Fora do escopo: testes em sistemas externos, certificação, conformidade formal
 | Interna | Evidence store ↔ visão pública | Só evidências sanitizadas chegam à projeção pública (CQ-02, I-SA-09) |
 
 ### A.3 Laboratório oficial e disponibilidade
-- Estado atual: **`pending official lab`**. O repositório oficial não foi localizado nem confirmado.
+- Estado atual: laboratório da equipe ativo em `lab/` (Edital Versão 2, item 4.5). Não existe repositório oficial da organização, e isso não é bloqueio.
 - Enquanto pendente: documentação, modelo de achado, harness não ofensivo e separação de infraestrutura podem avançar (`docs/delivery/engineering-rules.md` §6). Nenhum alvo vulnerável é criado e nenhum teste ofensivo é executado.
 - Transição para `CONFIRMED` (UC-SA-01, I-SA-02) exige: fonte oficial (documento ou mensagem do organizador), concedente, data, escopo permitido e proibido, versão ou commit do alvo, registrados por `ADMIN`.
 - Primeiro achado `LAB` exige evidência de isolamento (UC-SA-02, I-SA-03).
@@ -337,7 +339,7 @@ Verificações públicas não geram registro individual de auditoria; geram cont
 | Integração | Repositórios, auditoria encadeada, verificação de checkpoints, adaptador Anvil, cookies e CSRF pela API | Instância local (`test`) | planned |
 | Autorização | Cada rota administrativa × cada papel × sem sessão; SoD-01 a SoD-04; chamada direta à API, sem passar pela interface | Instância local (`test`) | planned |
 | Regressão | Um teste permanente por achado `VERIFIED`, com execução antes e depois | Instância local ou laboratório, conforme origem | planned |
-| Laboratório oficial | Reprodução e correção de achados `LAB` | Somente o alvo oficial autorizado | pending official lab |
+| Laboratório da equipe (Juice Shop isolado) | Reprodução e correção de achados `LAB` | Somente o alvo isolado da equipe (`lab/`) | Ativo; ver `lab/README.md` |
 
 Proibido: executar scans, exploração ou testes contra a plataforma do organizador, outros participantes ou terceiros. Ferramentas automatizadas de análise só entram com tarefa aprovada que justifique a dependência.
 

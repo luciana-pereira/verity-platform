@@ -28,12 +28,14 @@ pytestmark = pytest.mark.postgres
 
 APPEND_ONLY_TRIGGERS = {
     f"{table}_no_{op}"
-    for table in ("shared_audit_log", "shared_audit_checkpoints")
+    for table in ("shared_audit_log", "shared_audit_checkpoints", "ir_incident_events")
     for op in ("update", "delete", "truncate")
-}
+} | {"ir_incidents_closed_is_terminal"}  # trigger de estado terminal (migration 0004)
+FUNCTIONS = {"shared_reject_modification", "ir_reject_closed_incident_update"}
 EXPECTED_TABLES = {
     "shared_audit_log", "shared_audit_checkpoints", "shared_outbox", "shared_processed_events",
-    "shared_metric_counters", "trust_watermarks", "alembic_version",
+    "shared_metric_counters", "trust_watermarks", "trust_active_incidents", "ir_incidents",
+    "ir_incident_events", "alembic_version",
 }
 
 
@@ -53,8 +55,8 @@ def _triggers(engine: Engine) -> set[str]:
 
 
 def _functions(engine: Engine) -> set[str]:
-    return _scalars(
-        engine, "SELECT proname FROM pg_proc WHERE proname = 'shared_reject_modification'")
+    names = ', '.join(f"'{name}'" for name in sorted(FUNCTIONS))
+    return _scalars(engine, f"SELECT proname FROM pg_proc WHERE proname IN ({names})")
 
 
 def test_migrations_build_the_expected_schema_on_an_empty_database(
@@ -65,11 +67,11 @@ def test_migrations_build_the_expected_schema_on_an_empty_database(
     try:
         assert set(inspect(engine).get_table_names()) == EXPECTED_TABLES
         assert _triggers(engine) == APPEND_ONLY_TRIGGERS
-        assert _functions(engine) == {"shared_reject_modification"}
+        assert _functions(engine) == FUNCTIONS
         checks = _scalars(engine, "SELECT conname FROM pg_constraint WHERE contype = 'c'")
         assert {"ck_audit_sequence_positive", "ck_outbox_integration_only"} <= checks
         versions = _scalars(engine, "SELECT version_num FROM alembic_version")
-        assert versions == {"0002_trust_watermarks"}
+        assert versions == {"0005_trust_active_incidents"}
     finally:
         engine.dispose()
 

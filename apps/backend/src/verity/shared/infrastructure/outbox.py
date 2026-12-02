@@ -2,7 +2,7 @@
 
 import json
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -48,21 +48,44 @@ class DispatchReport:
     failed: int
 
 
+class DispatcherConfigurationError(RuntimeError):
+    """O despachante foi configurado para tipos de evento sem handler registrado."""
+
+
 class OutboxDispatcher:
+    """Entrega eventos pendentes aos handlers, pelo menos uma vez (ADR-0015).
+
+    Um evento só é marcado como entregue depois que todos os handlers do seu tipo rodaram e a
+    transação foi confirmada. Tipo sem handler registrado é falha de entrega: o evento continua
+    pendente, a tentativa é contada e o erro é registrado no log. Nada é descartado em silêncio.
+
+    `scope` limita o despachante a certos tipos de evento. Cada tipo do escopo precisa ter
+    handler já na construção (`DispatcherConfigurationError` caso contrário), então um
+    despachante mal configurado nem chega a existir. Os demais tipos continuam pendentes e
+    intocados. Sem `scope`, todo evento pendente é considerado e os sem handler falham.
+    """
+
     def __init__(
         self, sessions: sessionmaker[Session], handlers: Mapping[str, Sequence[Handler]],
-        clock: ClockPort,
+        clock: ClockPort, scope: Collection[str] | None = None,
     ) -> None:
+        self._scope = None if scope is None else frozenset(scope)
+        if self._scope is not None:
+            missing = sorted(name for name in self._scope if not handlers.get(name))
+            if missing:
+                raise DispatcherConfigurationError(
+                    f"no handler registered for event types: {', '.join(missing)}")
         self._sessions = sessions
         self._handlers = handlers
         self._clock = clock
 
     def dispatch_pending(self, limit: int = 100) -> DispatchReport:
+        statement = select(OutboxRow.event_id).where(OutboxRow.dispatched_at.is_(None))
+        if self._scope is not None:
+            statement = statement.where(OutboxRow.event_type.in_(sorted(self._scope)))
+        statement = statement.order_by(OutboxRow.occurred_at, OutboxRow.event_id).limit(limit)
         with self._sessions() as session:
-            pending = list(session.scalars(
-                select(OutboxRow.event_id).where(OutboxRow.dispatched_at.is_(None))
-                .order_by(OutboxRow.occurred_at).limit(limit)
-            ))
+            pending = list(session.scalars(statement))
         delivered = failed = 0
         for event_id in pending:
             if self._deliver(event_id):
@@ -76,23 +99,35 @@ class OutboxDispatcher:
             row = session.get(OutboxRow, event_id)
             if row is None or row.dispatched_at is not None:
                 return True
-            envelope = integration_event(
-                event_id=row.event_id, event_type=row.event_type,
-                event_version=row.event_version, occurred_at=row.occurred_at,
-                payload=json.loads(row.payload_json), correlation_id=row.correlation_id,
-            )
+            event_type = row.event_type  # lido antes de qualquer rollback
+            handlers = self._handlers.get(event_type, ())
+            if not handlers:
+                logger.error("outbox delivery failed: no handler registered",
+                             extra={"event_id": event_id, "event_type": event_type})
+                session.rollback()
+                self._record_failure(event_id)
+                return False
             try:
-                for handler in self._handlers.get(row.event_type, ()):
+                envelope = integration_event(
+                    event_id=row.event_id, event_type=event_type,
+                    event_version=row.event_version, occurred_at=row.occurred_at,
+                    payload=json.loads(row.payload_json), correlation_id=row.correlation_id,
+                )
+                for handler in handlers:
                     handler(session, envelope)
                 row.dispatched_at = to_rfc3339(self._clock.now())
                 session.commit()
                 return True
             except Exception:
                 session.rollback()
-                logger.exception("outbox delivery failed", extra={"event_id": event_id})
-                with self._sessions() as retry_session:
-                    retry_row = retry_session.get(OutboxRow, event_id)
-                    if retry_row is not None:
-                        retry_row.attempts += 1
-                        retry_session.commit()
+                logger.exception("outbox delivery failed",
+                                 extra={"event_id": event_id, "event_type": event_type})
+                self._record_failure(event_id)
                 return False
+
+    def _record_failure(self, event_id: str) -> None:
+        with self._sessions() as retry_session:
+            retry_row = retry_session.get(OutboxRow, event_id)
+            if retry_row is not None:
+                retry_row.attempts += 1
+                retry_session.commit()

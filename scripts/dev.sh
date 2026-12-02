@@ -171,6 +171,7 @@ info "6. Backend FastAPI servindo o frontend (somente $HOST)"
   exec env APP_ENV=local-dev DATABASE_URL="$DATABASE_URL" LOG_LEVEL=WARNING \
     TRUST_ANCHORS_PATH="$WORK/anchors.json" REGISTRY_DOCUMENT_PATH="$REGISTRY_FILE" \
     FRONTEND_DIST_PATH="$FRONTEND/dist" SECURITY_FINDINGS_PATH="$REPO/lab/findings" \
+    INCIDENT_ADMIN_API_ENABLED=true OUTBOX_DISPATCHER_ENABLED=true OUTBOX_DISPATCH_INTERVAL_SECONDS=2 \
     .venv/bin/uvicorn verity.main:create_app --factory --host "$HOST" --port "$PORT" --log-level warning
 ) &
 SERVER_PID=$!

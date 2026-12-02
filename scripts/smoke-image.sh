@@ -115,8 +115,13 @@ if wait_health; then ok "health check responde 200 (migrations aplicadas na subi
 fi
 
 echo "== Banco e imagem"
-check "alembic_version = 0002_trust_watermarks" equals "$(psql_pg 'select version_num from alembic_version')" "0002_trust_watermarks"
-check "6 triggers somente inserção no PostgreSQL" equals "$(psql_pg 'select count(*) from pg_trigger where not tgisinternal')" "6"
+check "alembic_version = 0005_trust_active_incidents (head)" equals "$(psql_pg 'select version_num from alembic_version')" "0005_trust_active_incidents"
+# 0001: auditoria e checkpoints (UPDATE, DELETE, TRUNCATE = 6); 0003: ir_incident_events (3);
+# 0004: ir_incidents_closed_is_terminal (1). Total 10.
+check "6 triggers somente inserção da auditoria (shared_*) no PostgreSQL" equals "$(psql_pg "select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where not t.tgisinternal and c.relname in ('shared_audit_log', 'shared_audit_checkpoints')")" "6"
+check "3 triggers somente inserção da timeline ir_incident_events" equals "$(psql_pg "select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where not t.tgisinternal and c.relname = 'ir_incident_events'")" "3"
+check "trigger de incidente CLOSED terminal em ir_incidents" equals "$(psql_pg "select count(*) from pg_trigger where not tgisinternal and tgname = 'ir_incidents_closed_is_terminal'")" "1"
+check "10 triggers no total no PostgreSQL" equals "$(psql_pg 'select count(*) from pg_trigger where not tgisinternal')" "10"
 check "processo roda sem privilégio (uid 10001)" equals "$(docker exec "$APP" id -u)" "10001"
 check "sem signer, scripts nem testes na imagem" absent_from_image
 check "sem chave privada na imagem" no_private_key_in_image

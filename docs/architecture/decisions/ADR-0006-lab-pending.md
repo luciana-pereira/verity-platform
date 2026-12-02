@@ -48,3 +48,13 @@ clonado para este repositório. Com isso:
 - Nenhuma alegação de certificação ou conformidade com ASVS; só controles verificados viram
   `implemented`, com teste e evidência (`specs/security-lab/design.md` Parte I).
 - Se a organização ainda vier a fornecer um alvo oficial distinto, esta decisão é revista de novo.
+
+## Nota - 2026-12-02 (Edital nº 01/2026, Versão 2, revisada em 30/11/2026)
+Acrescenta fundamento normativo sem alterar a decisão acima. O item 4.5, o item 20.2 e o Anexo I (D-10) da **Versão 2** do Edital estabelecem que a Organizadora **não fornece** sistema para os testes de segurança do D-10 e que o laboratório é montado pela própria equipe. Texto adotado:
+
+> A equipe é responsável por montar e executar seu próprio laboratório isolado, utilizando aplicação fictícia própria ou aplicação de treinamento open source. Toda massa de teste será sintética. Nenhum sistema real da GLINA, da Plataforma, de outras equipes ou de terceiros poderá ser testado.
+
+- Não existe laboratório oficial a procurar, solicitar ou aguardar, e a ausência dele não é bloqueio. As menções a "laboratório oficial" e "alvo da organização" no contexto original e nos documentos que citam este ADR são históricas e leem-se como o laboratório da equipe (OWASP Juice Shop por digest, em `lab/`).
+- A formulação "somente `127.0.0.1`" deve ser lida segundo `lab/compose.yaml`: a rede é `internal` e **não há porta publicada**; nem o host alcança o alvo.
+- Testar qualquer sistema fora desse laboratório é causa de desclassificação (item 18.1, ix).
+- A Versão 1 do Edital (19/10/2026) e a revisão de 27/11 não são mais regra vigente.

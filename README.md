@@ -4,7 +4,7 @@ VERITY propõe tornar a confiança verificável e compreensível antes de o inve
 
 Este projeto foi desenvolvido para um desafio de hackathon do HackLab (`docs/delivery/release-checklist.md`), com assistência de ferramentas de IA (veja [Uso de IA no desenvolvimento](#uso-de-ia-no-desenvolvimento)).
 
-> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro), a verificação pública do contexto Trust & Identity (identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo), a interface web dessa verificação, servida pelo próprio backend, e a análise estática de transações EVM sintéticas (API e tela), com PostgreSQL, rate limit e os arquivos de publicação para Render + Neon (a publicação em si ainda não foi feita). Não existem ainda publicação do registro pelo backend, administração nem os contextos Transaction Intelligence, Security Assurance e Incident Response. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
+> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro), a verificação pública do contexto Trust & Identity (identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo), a interface web dessa verificação, servida pelo próprio backend, e a análise estática de transações EVM sintéticas (API e tela), com PostgreSQL, rate limit e os arquivos de publicação para Render + Neon (a publicação em si ainda não foi feita). Há também um módulo de Incident Response (registro, mudança de status com estado terminal e timeline) e a projeção local de incidentes ativos em Trust, alimentada pela outbox; a API administrativa dele **não tem autenticação** e fica desligada por padrão (ver `docs/architecture/incident-response.md`). Não existem ainda publicação do registro pelo backend nem administração. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
 
 ## Sumário
 
@@ -55,8 +55,8 @@ Jornadas previstas:
 
 1. Verificar canal ou link em menos de 10 segundos. **Parcial:** a API e a interface web de verificação existem; a meta de tempo não foi medida.
 2. Entender o que uma transação autoriza antes de assinar. **Parcial:** análise estática de transações EVM sintéticas (rede local, chain ID 31337) por API e tela; sem simulação, sem perfis de contrato e sem reconhecimento de contrapartes.
-3. Responder a incidente com responsabilidades e evidências. **Planejada.**
-4. Demonstrar correção de falha em laboratório autorizado. **Planejada** (`pending official lab`).
+3. Responder a incidente com responsabilidades e evidências. **Parcial:** registro, listagem, mudança de status (`CLOSED` é terminal) e timeline de incidentes (API administrativa sem autenticação, desligada por padrão, e tela; `docs/architecture/incident-response.md`); sem papéis, playbook, evidências nem revogação.
+4. Demonstrar correção de falha em laboratório montado pela própria equipe (Edital nº 01/2026, Versão 2, item 4.5). **Parcial:** dois achados no OWASP Juice Shop isolado e correção com teste de regressão; a prova "falha antes, passa depois" ainda precisa ser reproduzida a partir do repositório (`docs/delivery/d10-completion-matrix.md`).
 
 ## O que está implementado
 
@@ -105,9 +105,20 @@ Caminhos relativos a `apps/frontend/src/`. React, TypeScript `strict` e Vite (D-
 | Lina com os 10 arquivos originais do kit do Hacklab, sem edição, pose escolhida pelo contexto (D-FE-3) | Implementado | `components/Lina.tsx`, `linaContext.ts`, `assets/lina/` |
 | Build servido pelo FastAPI na mesma origem da API; proxy `/api` do Vite em desenvolvimento (D-FE-2) | Implementado | `apps/backend/src/verity/main.py`, `apps/frontend/vite.config.ts` |
 | Tela "Analisar transação": exemplos sintéticos, explicação da chamada, regras acionadas, não avaliadas e limites; falas da Lina por `reason_codes` | Implementado (análise estática) | `features/transaction-intelligence/` |
-| Textos em inglês e espanhol, telas de incidente e evidências | Não implementado | — |
+| Tela "Resposta a incidentes" (painel, lista com filtros, detalhes, timeline, criação e mudança de status) | Implementado (a API que ela consome não tem autenticação e vem desligada) | `features/incident-response/` |
+| Textos em inglês e espanhol | Não implementado | — |
 
-### Shared Kernel e trust-core
+### Incident Response
+Caminhos relativos a `apps/backend/src/verity/incident_response/`. Detalhes, endpoints e limites em `docs/architecture/incident-response.md`.
+| Item | Situação | Onde |
+|---|---|---|
+| `POST/GET /api/v1/admin/incidents`, `GET /api/v1/admin/incidents/{id}`, `GET /api/v1/admin/incidents/summary`, `POST /api/v1/admin/incidents/{id}/transitions` e `GET /api/v1/admin/incidents/{id}/timeline`, com paginação, filtros e busca. **Sem autenticação**: só é montada com `INCIDENT_ADMIN_API_ENABLED=true` e a aplicação recusa subir com isso em `demo-public` | Implementado (não validado) | `presentation/api.py` |
+| Ciclo de status `OPEN`, `INVESTIGATING`, `CONTAINMENT`, `RESOLVED`, `CLOSED` com reabertura e controle otimista de versão | Implementado | `domain/model.py`, `application/` |
+| Persistência SQLite e PostgreSQL, timeline somente inserção (triggers), auditoria encadeada e outbox (`IncidentDeclared`, `IncidentClosed`, com `aggregate_version`) na mesma transação | Implementado (não validado) | `infrastructure/` |
+| `CLOSED` terminal: sem reabertura, também no banco (trigger); nova ocorrência exige novo incidente | Implementado (ADR-0019 proposto) | `domain/model.py`, migration `0004` |
+| Projeção `trust_active_incidents` em Trust, consumidor idempotente e atômico (`process_once`), regra de versão, reconstrução; despachante da outbox opt-in (`OUTBOX_DISPATCHER_ENABLED`), que recusa evento sem handler | Implementado (não validado) | `apps/backend/src/verity/trust/`, `shared/infrastructure/outbox.py` |
+| Autenticação, papéis, aprovação e revogação via Trust | Não implementado: as rotas são públicas, com rate limit nas escritas | — |
+| Playbook, ações, evidências, comunicações e encerramento com critérios | Não implementado | — |### Shared Kernel e trust-core
 
 Na coluna "Onde", caminhos curtos são relativos a `apps/backend/src/verity/shared/`.
 
@@ -124,7 +135,7 @@ Na coluna "Onde", caminhos curtos são relativos a `apps/backend/src/verity/shar
 | Transactional outbox com entrega pelo menos uma vez, nova tentativa em falha e consumidor idempotente | Parcial: Trust produz `RollbackDetected`; ainda não há consumidores | `infrastructure/outbox.py`, `kernel/events.py` |
 | Envelope de eventos restrito aos tipos de integração do Context Map, recusando chaves sensíveis e números de ponto flutuante | Implementado | `kernel/events.py` |
 | Contadores agregados com rótulos declarados por métrica e valores no formato de código em maiúsculas (sem URL, IP ou texto livre) | Implementado para `verification_completed`; `transaction_analyzed` é só previsto | `kernel/metrics.py`, `infrastructure/metrics_store.py` |
-| Migrações Alembic `0001_shared_kernel` (tabelas `shared_*`) e `0002_trust_watermarks` | Implementado | `apps/backend/migrations/` |
+| Migrações Alembic `0001_shared_kernel` (tabelas `shared_*`), `0002_trust_watermarks`, `0003_incident_response` (tabelas `ir_*`), `0004_incident_closed_terminal` e `0005_trust_active_incidents` | Implementado (não aplicadas nesta entrega) | `apps/backend/migrations/` |
 | JCS (RFC 8785) próprio, só com a biblioteca padrão; inteiros fora de ±(2^53 − 1) recusados | Implementado | `packages/trust-core/src/trust_core/jcs.py` |
 | Envelope do documento assinado (`key_id`, `document_hash`, base64url) e verificação Ed25519 via `cryptography`, sem operação com chave privada | Implementado | `packages/trust-core/src/trust_core/envelope.py`, `ed25519.py` |
 | Vetores JCS da implementação de referência e do Apêndice B da RFC 8785, comparados byte a byte nos testes; SHA-256 dos arquivos de terceiros em `SOURCES.md`, conferível pelo comando da seção de testes | Implementado | `packages/trust-core/test-vectors/jcs/` |
@@ -147,8 +158,8 @@ Nada desta lista está implementado nesta branch. O detalhamento está nos docum
 - **Trust & Identity (restante):** `WALLET`, publicação do registro pelo backend, aprovação dupla, rotação e revogação de chave (`docs/domain/trust-identity.md`, `specs/trust-verification/`, ADR-0014).
 - **Offline Signer (restante):** perfis de declaração de chave e de checkpoint de auditoria, rotação e pedido de assinatura preparado pelo backend (ADR-0013, `docs/security/key-management.md`).
 - **Transaction Intelligence (restante):** simulação só em Anvil local, chain ID 31337, perfis de contrato e reconhecimento de contrapartes (a análise estática já existe) (`docs/domain/transaction-intelligence.md`, ADR-0005, ADR-0016).
-- **Security Assurance:** registro de achados, correções e testes de regressão do laboratório. Estado: **`pending official lab`**; nenhum alvo vulnerável é criado e nenhum teste ofensivo é executado até a confirmação do laboratório oficial (ADR-0006, `specs/security-lab/`).
-- **Incident Response:** incidente, linha do tempo e playbook de exercício de 30 minutos (`docs/domain/incident-response.md`, `specs/incident-response/`).
+- **Security Assurance (restante):** ciclo completo de achados com papéis e evidências (`specs/security-lab/`). O laboratório é montado pela própria equipe (Edital nº 01/2026, Versão 2, item 4.5): o alvo é o OWASP Juice Shop em imagem fixada por digest, isolado em `lab/`, com dados sintéticos; nenhum outro sistema é testado (ADR-0006, D-LAB-1).
+- **Incident Response (restante):** papéis, ações e playbook de exercício de 30 minutos, evidências com cadeia de custódia, revogação pedida a Trust, encerramento com critérios e resultado, autenticação, papéis e a consulta "incidente ativo?" da via emergencial (`docs/domain/incident-response.md`, `specs/incident-response/`). O registro, a mudança de status, a timeline e a projeção local em Trust já existem.
 - **Administração:** sessões opacas no servidor, RBAC, aprovação dupla e separação de funções (ADR-0011, ADR-0014).
 - **Frontend (restante):** catálogos de texto em inglês e espanhol e as telas de incidente e de evidências de segurança (`docs/delivery/engineering-rules.md` §3, `docs/architecture/blueprint.md` §11).
 - **Operação:** a publicação efetiva no Render com o banco no Neon, a confirmação do CI no GitHub, monitoramento e alertas, e Docker Compose para desenvolvimento (`docs/architecture/deployment.md`, `docs/security/security-controls.md`).
@@ -225,7 +236,7 @@ Estrutura atual desta branch. A árvore de destino está em `docs/architecture/d
 │   │   │   ├── kernel/             # primitivas puras: auditoria, eventos, ids, relógio, métricas
 │   │   │   └── infrastructure/     # SQLAlchemy, auditoria, outbox, contadores, logs
 │   │   └── trust/                  # Trust & Identity: domain, application, infrastructure, presentation
-│   ├── migrations/                 # Alembic (0001_shared_kernel, 0002_trust_watermarks)
+│   ├── migrations/                 # Alembic (0001 a 0005)
 │   ├── tests/                      # unit, integration, architecture, vectors (WPT)
 │   ├── pyproject.toml
 │   └── uv.lock
@@ -285,6 +296,9 @@ source ~/.nvm/nvm.sh && nvm install 24 && nvm use 24
 | `RATE_LIMIT_VERIFICATION_PER_MINUTE` | 1 a 10 000: verificações por minuto por cliente nas duas rotas públicas (P-TR-11). Contador local ao processo | 30 |
 | `TRUSTED_PROXY_HOPS` | 0 a 5: proxies confiáveis à frente da aplicação. Com 0, `X-Forwarded-For` é ignorado (pode ser forjado). No Render: 3, como reserva | 0 |
 | `CLIENT_IP_HEADER` | `cf-connecting-ip` ou `true-client-ip`: cabeçalho com o endereço do cliente escrito por uma borda que o sobrescreve. Só use atrás dessa borda. No Render: `cf-connecting-ip` (D-HTTP-2) | vazio |
+| `INCIDENT_ADMIN_API_ENABLED` | Monta `/api/v1/admin/incidents`. **A API não tem autenticação** (ADR-0011 planejado): só para ambiente local e dados sintéticos; a aplicação recusa subir com `APP_ENV=demo-public` e esta opção ligada | `false` |
+| `OUTBOX_DISPATCHER_ENABLED` | Liga o despachante da outbox em processo, que alimenta a projeção de incidentes de Trust (ADR-0015, ADR-0017). Instância única | `false` |
+| `OUTBOX_DISPATCH_INTERVAL_SECONDS` | 1 a 3600: intervalo do despachante | 5 |
 | `MAX_REQUEST_BODY_BYTES` | 1 024 a 1 048 576: corpo máximo da requisição; acima disso, `413` | 131 072 |
 
 Sem os dois arquivos de Trust, ou com documento inválido, expirado ou com assinatura que não confere, a verificação responde `UNABLE_TO_CONFIRM`. Os formatos estão em `docs/architecture/current-state.md` (Contratos). Nesta branch o documento precisa ser assinado fora do backend; o repositório não traz um registro pronto para execução. `scripts/dev.sh` gera e assina um registro sintético temporário para a demonstração.
@@ -437,7 +451,7 @@ cd packages/trust-core/test-vectors/jcs/rfc8785-cyberphone
 grep -E '^[0-9a-f]{64}  ' ../SOURCES.md | sha256sum -c
 ~~~
 
-Os testes de integração usam um SQLite temporário por teste; nenhum banco é criado no repositório. Na revisão desta entrega, `uv run pytest` reportou 692 testes aprovados no backend, 32 no signer e 22 no frontend, e Ruff, mypy, `npm run typecheck` e o build terminaram sem erros.
+Os testes de integração usam um SQLite temporário por teste; nenhum banco é criado no repositório. Contagem de uma execução anterior, sem log versionado e anterior às mudanças de Incident Response e Trust (a rodada de 2026-12-02 está em `docs/delivery/validation-run-2026-12-02.md`: 1188 aprovados e 119 ignorados em SQLite, 1024 aprovados em PostgreSQL real, Ruff e mypy ainda com apontamentos; plano em `docs/delivery/d10-plan-until-2026-12-03.md`): `uv run pytest` reportou 692 testes aprovados no backend, 32 no signer e 22 no frontend, e Ruff, mypy, `npm run typecheck` e o build terminaram sem erros.
 
 Estratégia de testes: `docs/testing/test-strategy.md`.
 
@@ -470,7 +484,9 @@ Limitações conhecidas:
 - uma única instância, sem escala horizontal: o cache do registro e o rate limit vivem no processo (ADR-0004, ADR-0018);
 - nos planos gratuitos, o serviço do Render hiberna após 15 min sem tráfego e o compute do Neon suspende após 5 min sem uso, o que soma latência na primeira requisição; o Neon gratuito não tem backups agendados; nenhum dos dois garante disponibilidade (conferido em 2026-12-01; veja `docs/delivery/deploy-render.md`);
 - o registro assinado vale no máximo 24 h e precisa ser renovado pela custodiante (`scripts/renew-registry.sh`);
-- o laboratório de segurança está **`pending official lab`** (ADR-0006);
+- o registro de demonstração em deploy/registry/registry.json venceu ou vence em 02/12/2026 às 08h04 (Brasília) e precisa ser renovado e publicado antes e durante a avaliação (Q-OPS-1);
+- o psycopg (LGPL-3.0) usado para o PostgreSQL é um componente de reciprocidade fraca; o Edital Versão 2 (itens 9.5 e 13.5) veda copyleft, e a decisão da equipe está pendente (Q-LIC-1);
+- o laboratório de segurança é montado e executado pela própria equipe (Edital nº 01/2026, Versão 2, itens 4.5 e 20.2): aplicação de treinamento open source (OWASP Juice Shop, imagem por digest) em ambiente isolado, com massa de teste sintética. Nenhum sistema da GLINA, da Plataforma, de outras equipes ou de terceiros é testado. Hoje há 2 achados (LAB-001 e LAB-002); a matriz de ameaças sugerida pelo guia (outro perfil, sessão, segredo) ainda não está coberta (`docs/delivery/d10-completion-matrix.md`);
 - todos os dados previstos para a demonstração são sintéticos; não há integração com sistemas reais da Glina ou de terceiros.
 
 ## Uso de IA no desenvolvimento

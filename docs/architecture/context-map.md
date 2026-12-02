@@ -45,7 +45,7 @@ flowchart LR
   end
   EXT[Navegador e verificadores externos]
   ANVIL[(Anvil local 31337)]
-  LAB[(Laboratório oficial - pending)]
+  LAB[(Laboratório da equipe - Juice Shop isolado)]
 
   TI -- "OHS + Published Language: registro assinado" --> EXT
   TI -- "U: Customer/Supplier: RecognitionQuery" --> TX
@@ -65,7 +65,7 @@ flowchart LR
 | Trust & Identity | Incident Response | Customer/Supplier, sem ACL | `RevocationCommands` (casos de uso UC-TR-04, UC-TR-06) e eventos `ChannelRevoked`, `SigningKeyRevoked` | Incident Response precisa revogar durante o playbook; Trust mantém as invariantes e a autorização própria. Os termos de revogação são iguais nos dois lados, então uma ACL não traduziria nada. |
 | Security Assurance | Incident Response | Published Language (eventos internos versionados) | `SecurityFindingRecorded`, `FindingRemediated` | Relação apenas informativa e assíncrona. Security Assurance não depende do downstream, então Customer/Supplier não se aplica. |
 | Anvil local | Transaction Intelligence | Anti-Corruption Layer | `EvmNodePort` | Sistema externo com modelo JSON-RPC. A ACL converte tipos EVM em Value Objects, aplica allowlist de endpoint e chain ID e impede que conceitos do nó vazem para o domínio. |
-| Laboratório oficial (pending) | Security Assurance | Anti-Corruption Layer | `LabResultImporterPort` | Sistema externo, não confiável e com formato ainda desconhecido. A ACL isola o domínio e é o único ponto de entrada de resultados do laboratório. |
+| Laboratório da equipe (Juice Shop isolado) | Security Assurance | Anti-Corruption Layer | `LabResultImporterPort` | Sistema de terceiros, não confiável, executado pela própria equipe (Edital Versão 2, item 4.5); hoje os achados entram como documentos Markdown, não por importador. A ACL isola o domínio e é o único ponto de entrada de resultados do laboratório. |
 | Incident Response | Trust & Identity | Published Language (eventos de integração versionados), acrescentada no Lote 7 | `IncidentDeclared`, `IncidentClosed`, consumidos pela projeção `trust_active_incidents` | Trust precisa validar o incidente ativo na revogação emergencial sem chamar Incident Response de forma síncrona (ADR-0017, Q-INT-1). A dependência é só no schema do evento; não há ciclo de chamadas. |
 
 ### Shared Kernel

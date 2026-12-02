@@ -109,6 +109,7 @@ erDiagram
     text closed_at
     text applied_at
     uuid last_event_id
+    int last_aggregate_version
   }
   trust_verification_index {
     text channel_type PK
@@ -462,7 +463,7 @@ erDiagram
 | CN-27 | `ir_incidents` | `closure_outcome` em (`RESOLVED`, `CLOSED_WITH_ACCEPTED_RISK`, `FALSE_ALARM`); `CLOSED_WITH_ACCEPTED_RISK` se e somente se houver aceitação de risco aprovada; `RESOLVED` proibido nesse caso | I-IR-17, I-IR-18 |
 | CN-28 | `ir_incidents` | `FALSE_ALARM` exige `false_alarm_confirmed_by` diferente do comandante e de quem declarou | I-IR-19 |
 | CN-29 | `ir_revocation_tracking` | `RISK_ACCEPTED` só a partir de `ACCEPTED_BY_TRUST`, `CONFIRMED` ou `FAILED` posterior ao aceite | I-IR-14, I-IR-18 |
-| CN-30 | `trust_active_incidents` | Escrita só pelo `IncidentLifecycleConsumer`; aplicação idempotente por `last_event_id` e `shared_processed_events`; nenhuma escrita por Incident Response | ADR-0017, I-TR-21 |
+| CN-30 | `trust_active_incidents` | Escrita só pelo consumidor de eventos de incidente (`trust.incident_projection`); aplicação idempotente por `shared_processed_events` e ordenada por `last_aggregate_version` (`last_event_id` rastreia e protege a escrita concorrente); `closed_at` preenchido é terminal; `declared_at` obrigatório e `severity` ausente só na lápide; nenhuma escrita por Incident Response | ADR-0017, ADR-0019 (proposto), I-TR-21 |
 | CN-31 | `shared_metric_counters` | Só contagens agregadas por métrica, rótulo e dia; rótulos não contêm identificador consultado, texto, endereço nem IP | Q-INT-2, QA-SUS-02 |
 | CN-32 | `shared_outbox` | `event_type` restrito aos eventos de integração do Context Map | ADR-0015 (nota do Lote 7) |
 | CN-33 | `shared_role_grants` | `AUDIT_CUSTODIAN` não coexiste com `KEY_CUSTODIAN` nem `ADMIN` para o mesmo principal | SoD-07 |
@@ -502,6 +503,7 @@ Classificação:
 
 ## Questões abertas
 - **Q-ARCH-5 (decidida):** um único banco SQLite, com separação lógica por contexto e transações atômicas.
+- **Atualização de 2026-12 (Incident Response e projeção em Trust, não aplicada em banco):** migrations `0003_incident_response` (`ir_incidents` e `ir_incident_events`, que implementam de forma reduzida `ir_incidents` e `ir_timeline_entries` deste documento: sem `actor`, com `position`), `0004_incident_closed_terminal` e `0005_trust_active_incidents` (`last_aggregate_version`, `declared_at` obrigatório). Divergências entre este modelo e o código estão em `specs/incident-response/implementation-status.md`.
 - **Atualização de 2026-11-28 (Lote 7):** `trust_active_incidents` (ADR-0017), `shared_metric_counters` (Q-INT-2) e restrições CN-30 a CN-33.
 - **Atualização de 2026-11-28 (fechamento do Lote 6):** `ir_risk_acceptances`, `closure_outcome` e `false_alarm_confirmed_by` em `ir_incidents`, restrições CN-26 a CN-29.
 - **Atualização de 2026-11-28 (Lote 6):** Incident Response ganhou `ir_signals`, `ir_custody_entries` e `ir_revocation_tracking`, campos de coleta em `ir_evidence_refs` e as restrições CN-22 a CN-25.
