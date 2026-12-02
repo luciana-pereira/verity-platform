@@ -76,3 +76,54 @@ def test_settings_are_immutable() -> None:
     settings = Settings()
     with pytest.raises(ValidationError):
         settings.app_env = "test"  # type: ignore[misc]
+
+def test_incident_admin_api_and_outbox_dispatcher_are_off_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("INCIDENT_ADMIN_API_ENABLED", "OUTBOX_DISPATCHER_ENABLED",
+                 "OUTBOX_DISPATCH_INTERVAL_SECONDS"):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = Settings()
+
+    assert settings.incident_admin_api_enabled is False
+    assert settings.outbox_dispatcher_enabled is False
+    assert settings.outbox_dispatch_interval_seconds == 5
+
+
+def test_incident_admin_api_cannot_be_enabled_in_the_public_demo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("APP_ENV", "demo-public")
+    monkeypatch.setenv("INCIDENT_ADMIN_API_ENABLED", "true")
+
+    with pytest.raises(ValidationError, match="no authentication"):
+        Settings()
+
+
+def test_incident_admin_api_can_be_enabled_for_local_development(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("APP_ENV", "local-dev")
+    monkeypatch.setenv("INCIDENT_ADMIN_API_ENABLED", "true")
+
+    assert Settings().incident_admin_api_enabled is True
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "3601", "abc"])
+def test_outbox_dispatch_interval_is_bounded(
+    monkeypatch: pytest.MonkeyPatch, value: str,
+) -> None:
+    monkeypatch.setenv("OUTBOX_DISPATCH_INTERVAL_SECONDS", value)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_env_example_documents_the_incident_and_outbox_options() -> None:
+    text = ENV_EXAMPLE.read_text(encoding="utf-8")
+
+    assert "INCIDENT_ADMIN_API_ENABLED" in text
+    assert "OUTBOX_DISPATCHER_ENABLED" in text
+    assert "OUTBOX_DISPATCH_INTERVAL_SECONDS" in text
+    assert "INCIDENT_ADMIN_API_ENABLED=true" not in text  # exemplo nunca liga a API sem auth

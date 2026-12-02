@@ -5,7 +5,8 @@ Execução local, em `apps/backend`:
 """
 
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 
@@ -13,8 +14,22 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session, sessionmaker
 from starlette.types import Scope
 
+from verity.incident_response.application.commands import CreateIncident, TransitionIncident
+from verity.incident_response.application.queries import (
+    GetIncident,
+    GetIncidentSummary,
+    ListIncidentEvents,
+    ListIncidents,
+)
+from verity.incident_response.infrastructure.repository import SqlIncidentRepository
+from verity.incident_response.presentation.api import (
+    IncidentResponseApi,
+    register_incident_error_handlers,
+)
+from verity.incident_response.presentation.api import router as incident_router
 from verity.lina_chat.application.chat import AnswerChatMessage
 from verity.lina_chat.presentation.api import LinaChatApi
 from verity.lina_chat.presentation.api import router as lina_chat_router
@@ -32,6 +47,8 @@ from verity.shared.infrastructure.http_security import (
     unhandled_error_handler_for,
 )
 from verity.shared.infrastructure.logging import configure_logging, request_id_var
+from verity.shared.infrastructure.outbox import OutboxDispatcher
+from verity.shared.infrastructure.outbox_runner import OutboxRunner
 from verity.shared.infrastructure.rate_limit import SlidingWindowRateLimiter
 from verity.shared.kernel.clock import ClockPort, SystemClock
 from verity.shared.kernel.ids import new_id
@@ -47,6 +64,10 @@ from verity.trust.infrastructure.adapters import SqlVerificationCounter, verify_
 from verity.trust.infrastructure.file_sources import (
     FileRegistryDocumentSource,
     FileTrustAnchorSource,
+)
+from verity.trust.infrastructure.incident_events import (
+    REQUIRED_EVENT_TYPES,
+    incident_lifecycle_handlers,
 )
 from verity.trust.infrastructure.sql_trust_state import SqlTrustStateStore
 from verity.trust.infrastructure.unicode_security import shared_unicode_security
@@ -77,6 +98,12 @@ VERIFICATION_RATE_RULES = (
 )
 # P-TX-10: análise de transação com balde próprio, no mesmo limite por cliente.
 TRANSACTION_RATE_RULES = (RateLimitRule("POST", "/api/v1/transactions/analyses", "transaction"),)
+# Incident Response (API administrativa): as duas rotas de escrita dividem um balde próprio. Sem
+# autenticação nesta versão, o limite por cliente é a única barreira contra uso abusivo.
+INCIDENT_RATE_RULES = (
+    RateLimitRule("POST", "/api/v1/admin/incidents", "incident"),
+    RateLimitRule("POST", "/api/v1/admin/incidents/{incident_id}/transitions", "incident"),
+)
 # Chat da Lina: balde próprio, mesmo limite por cliente das demais rotas públicas.
 LINA_CHAT_RATE_RULES = (RateLimitRule("POST", "/api/v1/lina-chat/messages", "lina_chat"),)
 health_router = APIRouter(prefix="/api/v1", tags=["health"])
@@ -109,8 +136,51 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-def _build_trust(settings: Settings, clock: ClockPort) -> TrustApi:
-    sessions = session_factory(create_db_engine(settings.database_url))
+def _build_incident_response(
+    sessions: sessionmaker[Session], clock: ClockPort
+) -> IncidentResponseApi:
+    repository = SqlIncidentRepository(sessions, clock)
+    return IncidentResponseApi(
+        create_incident=CreateIncident(repository, clock),
+        get_incident=GetIncident(repository),
+        list_incidents=ListIncidents(repository),
+        transition_incident=TransitionIncident(repository, clock),
+        list_events=ListIncidentEvents(repository),
+        get_summary=GetIncidentSummary(repository),
+    )
+
+
+def _build_outbox_runner(
+    settings: Settings, clock: ClockPort, sessions: sessionmaker[Session]
+) -> OutboxRunner | None:
+    """Despachante da outbox, só quando habilitado (ADR-0015).
+
+    O escopo é fixo nos tipos que Trust consome (`REQUIRED_EVENT_TYPES`). `OutboxDispatcher`
+    recusa ser construído sem handler para cada um, então a aplicação não sobe com um tipo
+    obrigatório sem consumidor, e eventos de outros tipos nunca são marcados como entregues.
+    """
+    if not settings.outbox_dispatcher_enabled:
+        return None
+    dispatcher = OutboxDispatcher(
+        sessions, incident_lifecycle_handlers(clock), clock, scope=REQUIRED_EVENT_TYPES)
+    return OutboxRunner(dispatcher, settings.outbox_dispatch_interval_seconds)
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    runner: OutboxRunner | None = app.state.outbox_runner
+    if runner is not None:
+        runner.start()
+    try:
+        yield
+    finally:
+        if runner is not None:
+            runner.stop()
+
+
+def _build_trust(
+    settings: Settings, clock: ClockPort, sessions: sessionmaker[Session]
+) -> TrustApi:
     anchors = FileTrustAnchorSource(settings.trust_anchors_path)
     state = TrustRegistryState(
         anchors=anchors,
@@ -151,9 +221,13 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
         docs_url=None if settings.app_env == "demo-public" else "/docs",
         redoc_url=None,
         openapi_url=None if settings.app_env == "demo-public" else "/openapi.json",
+        lifespan=_lifespan,
     )
     app.state.settings = settings
-    app.state.trust = _build_trust(settings, clock)
+    sessions = session_factory(create_db_engine(settings.database_url))  # uma engine por processo
+    app.state.trust = _build_trust(settings, clock, sessions)
+    app.state.incidents = _build_incident_response(sessions, clock)
+    app.state.outbox_runner = _build_outbox_runner(settings, clock, sessions)
     app.state.transactions = TransactionApi(analyze=AnalyzeTransaction(keccak256),
                                             keccak=keccak256, clock=clock.now)
     findings_dir = settings.security_findings_path or Path("/nonexistent-security-findings")
@@ -162,6 +236,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     app.state.lina_chat = LinaChatApi(answer=AnswerChatMessage())
     hsts = settings.app_env == "demo-public"  # HTTPS só no ambiente publicado
     app.add_exception_handler(RequestValidationError, validation_error_handler)
+    register_incident_error_handlers(app)
     app.add_exception_handler(Exception, unhandled_error_handler_for(hsts))
 
     # Middlewares: o último registrado é o mais externo (ver shared/infrastructure/http_security).
@@ -175,8 +250,11 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
                 clock, settings.rate_limit_verification_per_minute),
             "lina_chat": SlidingWindowRateLimiter(
                 clock, settings.rate_limit_verification_per_minute),
+            "incident": SlidingWindowRateLimiter(
+                clock, settings.rate_limit_verification_per_minute),
         },
-        rules=VERIFICATION_RATE_RULES + TRANSACTION_RATE_RULES + LINA_CHAT_RATE_RULES,
+        rules=(VERIFICATION_RATE_RULES + TRANSACTION_RATE_RULES + LINA_CHAT_RATE_RULES
+               + INCIDENT_RATE_RULES),
         trusted_proxy_hops=settings.trusted_proxy_hops,
         client_ip_header=settings.client_ip_header,
     )
@@ -203,6 +281,9 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     app.include_router(transactions_router)
     app.include_router(security_assurance_router)
     app.include_router(lina_chat_router)
+    if settings.incident_admin_api_enabled:
+        # Sem autenticação (ADR-0011 ainda não implementado): só montada por opção explícita.
+        app.include_router(incident_router)
     if settings.frontend_dist_path is not None:
         # Montado depois das rotas da API, que continuam com precedência.
         app.mount("/", FrontendFiles(directory=settings.frontend_dist_path, html=True),

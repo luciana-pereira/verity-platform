@@ -5,9 +5,9 @@ ela, e variáveis desconhecidas são ignoradas (`extra="ignore"`).
 """
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 AppEnv = Literal["local-dev", "test", "demo-public"]
@@ -46,8 +46,24 @@ class Settings(BaseSettings):
     # exibidos só leitura em /api/v1/security-assurance/findings. Ausente ou vazio: lista vazia,
     # nunca um erro (a rota pública nunca falha por falta desse conteúdo opcional).
     security_findings_path: Path | None = None
+    # Incident Response: API administrativa em /api/v1/admin/incidents. O projeto ainda não tem
+    # autenticação, sessões nem papéis (ADR-0011 planejado), então a API só é montada quando este
+    # campo é ligado de propósito, e nunca em `demo-public`. Ligá-lo NÃO a torna protegida.
+    incident_admin_api_enabled: bool = False
+    # Despachante da outbox em processo (ADR-0015). Desligado por padrão: com ele ligado, os
+    # eventos `IncidentDeclared` e `IncidentClosed` alimentam a projeção de Trust (ADR-0017).
+    # Instância única; o intervalo é em segundos.
+    outbox_dispatcher_enabled: bool = False
+    outbox_dispatch_interval_seconds: int = Field(default=5, ge=1, le=3600)
     # 128 KiB cobre o texto de 10 000 caracteres no pior caso (12 bytes por code point escapado).
     max_request_body_bytes: int = Field(default=131_072, ge=1_024, le=1_048_576)
+
+    @model_validator(mode="after")
+    def _admin_api_never_public(self) -> Self:
+        if self.app_env == "demo-public" and self.incident_admin_api_enabled:
+            raise ValueError("the incident admin API has no authentication yet (ADR-0011) and "
+                             "cannot be enabled when APP_ENV=demo-public")
+        return self
 
     @field_validator("database_url")
     @classmethod
