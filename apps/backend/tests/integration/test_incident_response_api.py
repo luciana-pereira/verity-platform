@@ -12,8 +12,8 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from tests.support import BACKEND_DIR, FixedClock
 
+from tests.support import BACKEND_DIR, FixedClock
 from verity.main import create_app
 from verity.shared.config import Settings
 from verity.shared.kernel.ids import new_id

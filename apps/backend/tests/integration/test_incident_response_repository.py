@@ -11,8 +11,8 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
-from tests.support import FixedClock
 
+from tests.support import FixedClock
 from verity.incident_response.application.commands import (
     CreateIncident,
     IncidentNotFoundError,

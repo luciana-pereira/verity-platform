@@ -5,8 +5,8 @@ from types import ModuleType
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from tests.support import BACKEND_DIR
 
+from tests.support import BACKEND_DIR
 from verity.shared.kernel.events import INTEGRATION_EVENT_TYPES
 
 VERSIONS = BACKEND_DIR / "migrations" / "versions"

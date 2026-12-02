@@ -4,8 +4,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from tests.support import FixedClock
 
+from tests.support import FixedClock
 from verity.shared.kernel.events import EventEnvelope, integration_event
 from verity.trust.application.incident_projection import ProjectIncidentLifecycle
 from verity.trust.domain.incident_projection import (

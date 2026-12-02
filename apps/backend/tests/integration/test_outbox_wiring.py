@@ -11,8 +11,8 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
-from tests.support import BACKEND_DIR, FixedClock
 
+from tests.support import BACKEND_DIR, FixedClock
 from verity.main import create_app
 from verity.shared.config import Settings
 from verity.shared.infrastructure.db import OutboxRow, create_db_engine, session_factory

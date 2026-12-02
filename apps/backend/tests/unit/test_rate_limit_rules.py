@@ -3,8 +3,8 @@
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from tests.support import FixedClock
 
+from tests.support import FixedClock
 from verity.shared.infrastructure.http_security import RateLimitMiddleware, RateLimitRule
 from verity.shared.infrastructure.rate_limit import SlidingWindowRateLimiter
 
