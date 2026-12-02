@@ -1,6 +1,6 @@
 # Projeção de incidentes ativos em Trust
 
-**Status:** projeção, consumidor, reconstrução e métricas `IMPLEMENTED_PENDING_VALIDATION` (testes escritos e não executados). A **via emergencial** (`RevocationCommands`, `INCIDENT_NOT_ACTIVE_OR_NOT_PROJECTED`) é `NOT_IMPLEMENTED`: a projeção é só o pré-requisito. Base: ADR-0015, ADR-0017 e ADR-0019 (`Proposed`).
+**Status:** projeção, consumidor, reconstrução e métricas `IMPLEMENTED_PENDING_VALIDATION` (testes aprovados em 2026-12-02; ver `docs/delivery/validation-run-2026-12-02.md`). A **via emergencial** (`RevocationCommands`, `INCIDENT_NOT_ACTIVE_OR_NOT_PROJECTED`) é `NOT_IMPLEMENTED`: a projeção é só o pré-requisito. Base: ADR-0015, ADR-0017 e ADR-0019 (`Proposed`).
 
 ## Objetivo
 

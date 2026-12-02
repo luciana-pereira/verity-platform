@@ -1,6 +1,6 @@
 # Contratos de integração: Incident Response → Trust
 
-**Status:** `IMPLEMENTED_PENDING_VALIDATION` no produtor e no consumidor (os testes foram escritos, mas ainda não foram executados). Fontes: ADR-0015 (e nota do Lote 7), ADR-0017, `docs/domain/incident-response.md` §9. A distinção entre `aggregate_version` e `event_version` e o estado terminal de `CLOSED` dependem do ADR-0019, que continua `Proposed`.
+**Status:** `IMPLEMENTED_PENDING_VALIDATION` no produtor e no consumidor (os testes passaram em 2026-12-02; ver `docs/delivery/validation-run-2026-12-02.md`). Fontes: ADR-0015 (e nota do Lote 7), ADR-0017, `docs/domain/incident-response.md` §9. A distinção entre `aggregate_version` e `event_version` e o estado terminal de `CLOSED` dependem do ADR-0019, que continua `Proposed`.
 
 Os eventos alimentam a projeção local de incidentes ativos em Trust (`specs/incident-response/trust-projection.md`). Trust não consulta Incident Response de forma síncrona e não importa o código dele; a única ligação é este contrato.
 

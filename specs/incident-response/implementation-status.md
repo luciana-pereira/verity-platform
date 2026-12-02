@@ -1,6 +1,6 @@
 # Estado de implementação: Incident Response × Trust
 
-**Atualizado em:** 2026-12-02. Reflete o repositório após a entrega "terminal, `aggregate_version`, outbox segura e projeção em Trust" e a auditoria de 02/12. **Nenhum teste foi executado**, por isso nenhuma linha está `VALIDATED`. A matriz geral do D-10 (todos os módulos, fontes, testes necessários e prioridades) está em `docs/delivery/d10-completion-matrix.md`; este documento detalha só Incident Response e a integração com Trust.
+**Atualizado em:** 2026-12-02. Reflete o repositório após a entrega "terminal, `aggregate_version`, outbox segura e projeção em Trust" e a auditoria de 02/12. **Os testes passaram em 2026-12-02** (resultados em `docs/delivery/validation-run-2026-12-02.md`), mas os logs completos ainda não foram arquivados e Ruff e mypy têm apontamentos; por isso nenhuma linha foi promovida a `VALIDATED`. A matriz geral do D-10 (todos os módulos, fontes, testes necessários e prioridades) está em `docs/delivery/d10-completion-matrix.md`; este documento detalha só Incident Response e a integração com Trust.
 
 ## Legenda (exatamente uma categoria por linha)
 

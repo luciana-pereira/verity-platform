@@ -2,7 +2,7 @@
 
 Status: **parcial**. Este documento descreve só o que existe. O modelo completo (papéis, playbook, evidências, revogação, encerramento com critérios) continua em `docs/domain/incident-response.md` e `specs/incident-response/`, com status `planned`. Nenhum requisito daquelas especificações foi marcado como implementado.
 
-Legenda: as seis categorias de `specs/incident-response/implementation-status.md` e de `docs/delivery/d10-completion-matrix.md` (`IMPLEMENTED_PENDING_VALIDATION`, `PARTIALLY_IMPLEMENTED`, `NOT_IMPLEMENTED`, `BLOCKED`, `VALIDATED`, `PLANNED`). **Nenhum item está `VALIDATED`**: os testes foram escritos e ainda não foram executados.
+Legenda: as seis categorias de `specs/incident-response/implementation-status.md` e de `docs/delivery/d10-completion-matrix.md` (`IMPLEMENTED_PENDING_VALIDATION`, `PARTIALLY_IMPLEMENTED`, `NOT_IMPLEMENTED`, `BLOCKED`, `VALIDATED`, `PLANNED`). **Nenhum item foi promovido a `VALIDATED`**: os testes passaram em 2026-12-02 (`docs/delivery/validation-run-2026-12-02.md`), mas os logs ainda não foram arquivados e Ruff e mypy têm apontamentos.
 
 ## 1. Objetivo
 
@@ -126,7 +126,7 @@ INCIDENT_ADMIN_API_ENABLED=true OUTBOX_DISPATCHER_ENABLED=true \
 
 Ou `bash scripts/dev.sh`. Para reverter só as migrations desta entrega: `uv run --env-file ../../.env alembic downgrade 0003_incident_response` (remove a projeção e o trigger terminal; os incidentes ficam). Para reverter também o módulo: `downgrade 0002_trust_watermarks` (apaga os incidentes).
 
-## 12. Validação (etapa final, ainda não executada)
+## 12. Validação (executada em 2026-12-02; ver `docs/delivery/validation-run-2026-12-02.md`)
 
 Backend, em `apps/backend`:
 
