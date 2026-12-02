@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 from typing import Protocol
 
 from verity.incident_response.domain.enums import (
@@ -52,4 +53,5 @@ class IncidentRepository(Protocol):
 
     def summary(self) -> IncidentSummary: ...
 
-    def list_events(self, incident_id: str) -> list[IncidentEvent]: ...
+    # uiltins.list: dentro desta classe o nome list é o método acima.
+    def list_events(self, incident_id: str) -> builtins.list[IncidentEvent]: ...

@@ -199,13 +199,15 @@ def test_transition_rejects_reason_over_500_characters_without_changing_state() 
 
 def test_allowed_transitions_follow_the_current_status() -> None:
     incident = create_incident()
-    assert incident.allowed_transitions == (IncidentStatus.INVESTIGATING,)
+    initial: tuple[IncidentStatus, ...] = incident.allowed_transitions
+    assert initial == (IncidentStatus.INVESTIGATING,)
 
     incident.transition(
         new_status=IncidentStatus.INVESTIGATING,
         occurred_at=NOW + timedelta(minutes=1),
     )
-    assert incident.allowed_transitions == (
+    investigating: tuple[IncidentStatus, ...] = incident.allowed_transitions
+    assert investigating == (
         IncidentStatus.CONTAINMENT,
         IncidentStatus.RESOLVED,
     )

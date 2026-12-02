@@ -125,8 +125,8 @@ def rebuild_active_incidents(
     applied = ignored = invalid = 0
     with sessions.begin() as session:
         if reset:
-            for row in session.scalars(select(TrustActiveIncidentRow)):
-                session.delete(row)
+            for stale in session.scalars(select(TrustActiveIncidentRow)):
+                session.delete(stale)
             session.flush()
         rows = session.scalars(
             select(OutboxRow)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import builtins
 from datetime import UTC, datetime
 
 import pytest
@@ -118,7 +119,7 @@ class FakeIncidentRepository:
             ),
         )
 
-    def list_events(self, incident_id: str) -> list[IncidentEvent]:
+    def list_events(self, incident_id: str) -> builtins.list[IncidentEvent]:
         return [event for event in self.events if event.incident_id == incident_id]
 
 
