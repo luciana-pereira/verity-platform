@@ -8,15 +8,29 @@ import sqlalchemy as sa
 from alembic import op
 
 from verity.shared.infrastructure.db import append_only_statements, drop_append_only_statements
-from verity.shared.kernel.events import INTEGRATION_EVENT_TYPES
 
 revision = "0001_shared_kernel"
 down_revision = None
 branch_labels = None
 depends_on = None
 
-_TYPES = ", ".join(f"'{name}'" for name in sorted(INTEGRATION_EVENT_TYPES))
-
+# Lista congelada nesta revisão: uma migration descreve o esquema daquele momento e não pode
+# depender do estado futuro do código (antes, era importada de `INTEGRATION_EVENT_TYPES`).
+# O resultado é idêntico ao anterior (os mesmos nove tipos, na mesma ordem). Um tipo novo exige
+# migration própria que recrie o CHECK `ck_outbox_integration_only`; um teste de arquitetura
+# compara esta lista com o código e falha se divergirem.
+EVENT_TYPES_AT_0001 = (
+    "ChannelRevoked",
+    "FindingRemediated",
+    "IncidentClosed",
+    "IncidentDeclared",
+    "RegistryPublished",
+    "RollbackDetected",
+    "SecurityFindingRecorded",
+    "SigningKeyRevoked",
+    "SigningKeyRotated",
+)
+_TYPES = ", ".join(f"'{name}'" for name in EVENT_TYPES_AT_0001)
 
 def upgrade() -> None:
     op.create_table(

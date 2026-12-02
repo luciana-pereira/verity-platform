@@ -3,6 +3,10 @@
 from alembic import context
 from sqlalchemy import text
 
+# Importar os ORMs registra as tabelas de cada contexto em `Base.metadata` antes de ela ser lida.
+import verity.incident_response.infrastructure.orm  # noqa: F401
+import verity.trust.infrastructure.orm  # noqa: F401
+
 from verity.shared.config import Settings
 from verity.shared.infrastructure.db import MIGRATION_LOCK_KEY, Base, create_db_engine
 
