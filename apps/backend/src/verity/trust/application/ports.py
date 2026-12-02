@@ -2,6 +2,7 @@
 
 from typing import Protocol
 
+from verity.trust.domain.incident_projection import ActiveIncident
 from verity.trust.domain.model import SignedDocument, TrustAnchors, Watermark
 from verity.trust.domain.reason_codes import ReasonCode, VerificationState
 
@@ -40,3 +41,22 @@ class TrustStateStore(Protocol):
 
 class VerificationCounter(Protocol):
     def record(self, state: VerificationState, primary_reason: ReasonCode) -> None: ...
+
+class ProjectionConflictError(Exception):
+    """A linha da projeção mudou entre a leitura e a gravação (consumidor concorrente).
+
+    A transação do consumidor é desfeita e o evento é reentregue.
+    """
+
+
+class ActiveIncidentStore(Protocol):
+    """Projeção local de incidentes (ADR-0017). Escrita só pelo consumidor de eventos."""
+
+    def get(self, incident_id: str) -> ActiveIncident | None: ...
+
+    def save(self, incident: ActiveIncident, previous: ActiveIncident | None) -> None:
+        """Insere (`previous` nulo) ou atualiza se a linha ainda for a que foi lida.
+
+        Levanta `ProjectionConflictError` se outra escrita mudou a linha nesse intervalo.
+        """
+        ...

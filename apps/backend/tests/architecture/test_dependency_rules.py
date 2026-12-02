@@ -232,10 +232,26 @@ def test_env_example_has_no_private_key_path() -> None:
     assert "PRIVATE_KEY" not in env_example.read_text(encoding="utf-8")
 
 
+
+def _migration_import_allowed(module_name: str, imported: str) -> bool:
+    if not imported.startswith("verity.") or imported.startswith("verity.shared."):
+        return True
+    # Só o ambiente do Alembic importa os ORMs dos contextos, para registrar as tabelas em
+    # `Base.metadata`. As migrations em si ficam autocontidas.
+    return module_name == "migrations.env" and imported.endswith(".infrastructure.orm")
+
+
 def test_migrations_only_touch_shared_infrastructure() -> None:
     for module in _modules(BACKEND_DIR / "migrations", "migrations."):
-        assert all(not i.startswith("verity.") or i.startswith("verity.shared.")
+        assert all(_migration_import_allowed(module.name, i)
                    for i in module.imports), module.name
+
+
+def test_alembic_environment_registers_every_context_orm() -> None:
+    env = next(m for m in _modules(BACKEND_DIR / "migrations", "migrations.")
+               if m.name == "migrations.env")
+    assert {"verity.trust.infrastructure.orm",
+            "verity.incident_response.infrastructure.orm"} <= env.imports
 
 
 @pytest.mark.parametrize(
@@ -261,3 +277,22 @@ def test_migrations_only_touch_shared_infrastructure() -> None:
 )
 def test_rules_detect_synthetic_violations(rule: str, name: str, source: str) -> None:
     assert RULES[rule](_parse(source, name, Path("synthetic.py")))
+
+def test_trust_and_incident_response_do_not_import_each_other() -> None:
+    # ADR-0017: Trust nunca chama Incident Response; a ligação é só o contrato dos eventos.
+    trust = {m.name: _hits(m, ("verity.incident_response",))
+             for m in SOURCE if m.name.startswith("verity.trust")}
+    incident = {m.name: _hits(m, ("verity.trust",))
+                for m in SOURCE if m.name.startswith("verity.incident_response")}
+    assert [name for name, hits in trust.items() if hits] == []
+    assert [name for name, hits in incident.items() if hits] == []
+    assert any(m.name.startswith("verity.incident_response") for m in SOURCE)
+    assert any(m.name.startswith("verity.trust.infrastructure.incident_events") for m in SOURCE)
+
+
+def test_the_incident_projection_is_written_only_by_its_consumer() -> None:
+    # CN-30: nenhum outro módulo conhece a tabela da projeção.
+    writers = {m.name for m in SOURCE
+               if "TrustActiveIncidentRow" in m.path.read_text(encoding="utf-8")}
+    assert writers == {"verity.trust.infrastructure.orm",
+                       "verity.trust.infrastructure.incident_events"}
