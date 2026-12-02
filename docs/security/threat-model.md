@@ -1,5 +1,7 @@
 # Threat Model — versão inicial
 
+> **Nota normativa (2026-12-02):** Edital nº 01/2026, **Versão 2** (30/11/2026), itens 4.5 e 20.2 e Anexo I - D-10. A equipe é responsável por montar e executar seu próprio laboratório isolado, utilizando aplicação fictícia própria ou aplicação de treinamento open source. Toda massa de teste será sintética. Nenhum sistema real da GLINA, da Plataforma, de outras equipes ou de terceiros poderá ser testado. Onde este documento mencionar "laboratório oficial", `pending official lab` ou "alvo da organização" (texto da Versão 1, que não é mais regra), leia-se o laboratório da equipe (OWASP Juice Shop por digest, em `lab/`); isso não é bloqueio. Ver ADR-0006 e D-D10-1 em `docs/architecture/decision-register.md`.
+
 ## Ativos
 
 - Chave privada de assinatura e cadeia de confiança da chave pública.
@@ -121,7 +123,7 @@ Legenda: **S** Spoofing, **T** Tampering, **R** Repudiation, **I** Information d
 | T-20 | I | Interna | Segredos, tokens, PII ou texto de mensagem em logs e eventos | Vazamento | Sanitização de logs, eventos com dados mínimos, mensagem nunca persistida | QA-SEC-07, `data-model.md` §6, SQ-02 |
 | T-21 | T | TB-1 | Texto de mensagem colado é renderizado como HTML | Execução de script no navegador do usuário | Tratar todo texto do usuário como dado; sem renderização HTML | SQ-02 |
 | T-22 | E, I | TB-5 | Falta de isolamento do laboratório (rede, volume, credencial) | Comprometimento da aplicação a partir do alvo | Projeto Compose separado, sem recurso compartilhado, evidência de isolamento antes do primeiro achado | ADR-0006, FR-LAB-02, I-SA-03, DP-03 |
-| T-23 | T | TB-5 | Teste contra alvo não autorizado | Violação das regras do desafio e da lei | Status `pending official lab`; achado `LAB` bloqueado sem autorização registrada | ADR-0006, FR-LAB-01, FR-LAB-04, I-SA-01 |
+| T-23 | T | TB-5 | Teste contra alvo não autorizado | Violação das regras do desafio e da lei | Alvo único: laboratório isolado da equipe (Juice Shop por digest); guarda em `lab/tests/conftest.py` recusa outro host; massa sintética; achado `LAB` só contra esse alvo | ADR-0006, FR-LAB-01, FR-LAB-04, I-SA-01 |
 | T-24 | T, E | TB-6 | Dependência comprometida ou vulnerável | Execução de código malicioso | Versões fixadas, auditoria de dependências, CI bloqueando críticos, revisão de novas dependências | Blueprint §9, QA-SEC-08 |
 | T-25 | T | Interna | Manipulação do relógio do servidor | Registro expirado aceito ou válido rejeitado | `ClockPort` único; fonte de tempo do host sincronizada; limites de tolerância documentados no Lote 3 | I-TR-02, I-TR-06 |
 | T-26 | S | TB-7 | Âncora de confiança falsa entregue ao verificador no bootstrap | Verificador aceita chave do atacante | Chave pública fixada no build do frontend e publicada em canal independente; rotação só por declaração assinada | ADR-0003, SQ-06, Q-ARCH-4 |

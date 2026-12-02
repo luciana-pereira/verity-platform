@@ -1,5 +1,7 @@
 # Security Controls — checklist de evidência
 
+> **Nota normativa (2026-12-02):** Edital nº 01/2026, **Versão 2** (30/11/2026), itens 4.5 e 20.2 e Anexo I - D-10. A equipe é responsável por montar e executar seu próprio laboratório isolado, utilizando aplicação fictícia própria ou aplicação de treinamento open source. Toda massa de teste será sintética. Nenhum sistema real da GLINA, da Plataforma, de outras equipes ou de terceiros poderá ser testado. Onde este documento mencionar "laboratório oficial", `pending official lab` ou "alvo da organização" (texto da Versão 1, que não é mais regra), leia-se o laboratório da equipe (OWASP Juice Shop por digest, em `lab/`); isso não é bloqueio. Ver ADR-0006 e D-D10-1 em `docs/architecture/decision-register.md`.
+
 | Controle | Evidência mínima | Status inicial |
 |---|---|---|
 | Ed25519 e canonicalização | Vetores de assinatura/verificação | planned |
@@ -10,7 +12,7 @@
 | Rate limiting | Testes por rota/identidade | planned |
 | Sanitização de logs | Teste que verifica ausência de segredos | planned |
 | Restrição de RPC | Teste que rejeita endpoint/chain não permitidos | planned |
-| Isolamento do lab | Inspeção de redes, volumes e credenciais | pending official lab |
+| Isolamento do lab | Inspeção de redes, volumes e credenciais | partial |
 | CI de dependências | Relatório de auditoria | planned |
 
 Não mudar `planned` para `implemented` sem evidência anexada ou link de execução reproduzível.
@@ -44,7 +46,7 @@ Tipos de teste: `UNIT` (unitário), `INT` (integração), `AUTHZ` (autorização
 | SC-19 | Gestão de segredos e separação de ambientes | T-01, T-24 | design E, E.1 | REVIEW | Varredura de segredos; inspeção de configuração por ambiente | partial |
 | SC-20 | Restrição de RPC e isolamento do Anvil | T-16 | ADR-0005, FR-TX-06, P-TX-13 | INT | Endpoint e chain ID não permitidos rejeitados | planned |
 | SC-21 | Limites, serialização, snapshot por simulação e conferência do revert | T-15, T-32, T-34 | FR-TX-13, I-TX-11, I-TX-16 | INT | Fila, timeout, gás, estado igual após revert e revert não confirmado | planned |
-| SC-22 | Isolamento do laboratório | T-22 | FR-LAB-02, ADR-0006 | REVIEW, LAB | Inspeção de redes, volumes e credenciais | pending official lab |
+| SC-22 | Isolamento do laboratório | T-22 | FR-LAB-02, ADR-0006 | REVIEW, LAB | Inspeção de redes, volumes e credenciais | partial (rede `internal` em `lab/compose.yaml`; sem teste automatizado do isolamento) |
 | SC-23 | Bloqueio de achados `LAB` sem autorização | T-23 | FR-LAB-01, FR-LAB-04, FR-LAB-05, I-SA-01 | UNIT, AUTHZ | Tentativa de achado `LAB` com laboratório pendente rejeitada | planned |
 | SC-24 | Auditoria de dependências e segredos no CI | T-24 | QA-SEC-08 | REVIEW | Relatório do pipeline | partial |
 | SC-25 | Outbox para eventos críticos | T-27 | ADR-0015 | INT | Queda simulada entre commit e despacho sem perda; idempotência | planned |
@@ -90,7 +92,7 @@ Tipos de teste: `UNIT` (unitário), `INT` (integração), `AUTHZ` (autorização
 | `implemented` | Teste na suíte e evidência reproduzível vinculada |
 | `not_applicable` | Não se aplica, com justificativa |
 | `out_of_scope` | Aplicável, mas deliberadamente fora do MVP, com justificativa e risco aceito |
-| `pending official lab` | Bloqueado pela indisponibilidade do laboratório oficial (ADR-0006) |
+| `pending official lab` | Descontinuado em 2026-12-02: o laboratório é da equipe (Edital Versão 2, item 4.5; ADR-0006). Não use este status |
 
 O termo `not_implemented` deixa de ser usado: vira `planned` quando há intenção de implementar e `out_of_scope` quando não há. Especificar um controle ou planejar um teste não muda o status.
 

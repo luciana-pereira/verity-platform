@@ -1,64 +1,56 @@
 # Laboratório de segurança (D-10)
 
-Status: **ativo**, conforme ADR-0006 (revisado em 2026-12-01) e decisão D-LAB-1
-(`docs/architecture/decision-register.md`). Este diretório é o laboratório de Security Assurance
-do Desafio 10, isolado da aplicação VERITY.
+Status do documento: corrigido em 2026-12-02 para refletir `lab/compose.yaml`, `lab/Dockerfile` e `lab/tests/`. Nada aqui foi executado nesta revisão; os resultados citados nos achados são afirmações históricas, sem log versionado.
+
+## Regra normativa
+
+Edital nº 01/2026 - Hacklab Glina, **Versão 2, revisada em 30/11/2026**, itens 4.5 e 20.2 e Anexo I (D-10):
+
+> A equipe é responsável por montar e executar seu próprio laboratório isolado, utilizando aplicação fictícia própria ou aplicação de treinamento open source. Toda massa de teste será sintética. Nenhum sistema real da GLINA, da Plataforma, de outras equipes ou de terceiros poderá ser testado.
+
+A organização não fornece sistema para os testes. Este diretório é o laboratório da equipe. Testar qualquer outro alvo é motivo de desclassificação.
 
 ## Alvo
 
-[OWASP Juice Shop](https://owasp.org/www-project-juice-shop/), aplicação deliberadamente
-vulnerável mantida pela OWASP. Roda **somente como imagem oficial fixada por digest**, nunca por
-tag solta e nunca com código clonado para este repositório:
+[OWASP Juice Shop](https://owasp.org/projects/juice-shop), aplicação de treinamento deliberadamente vulnerável, mantida pela OWASP. Roda **somente como imagem oficial fixada por digest**, nunca por tag solta e nunca com código clonado para este repositório:
 
 ```
 bkimminich/juice-shop@sha256:2765a26de7647609099a338d5b7f61085d95903c8703bb70f03fcc4b12f0818d
 ```
 
-(imagem `bkimminich/juice-shop:v19.0.0`, conferida em `lab/compose.yaml`). O código-fonte do
-Juice Shop não entra neste repositório; licença e atribuição: ver `THIRD_PARTY_NOTICES.md`.
+(imagem `bkimminich/juice-shop:v19.0.0`, conforme `lab/compose.yaml`). Licença e atribuição: `THIRD_PARTY_NOTICES.md`.
 
-## Isolamento (D-10, item 3)
+## Isolamento (o que o `compose.yaml` realmente faz)
 
-- `lab/compose.yaml` define uma rede Docker própria (`lab_net`), **sem** `driver_opts` de saída
-  para a internet e **sem** nenhum serviço da VERITY.
-- A porta do Juice Shop só é publicada em `127.0.0.1`; não há `0.0.0.0` em nenhum mapeamento.
-- Nenhum volume, variável de ambiente, banco, credencial ou arquivo é compartilhado com
-  `apps/backend` ou com o ambiente publicado. O Juice Shop usa o próprio SQLite interno, lançado
-  do zero a cada `docker compose up`, sem persistência em volume do host.
-- Todos os dados inseridos nos testes (contas, pedidos) são sintéticos, criados pelos próprios
-  scripts deste diretório; nada vem de produção.
-- Proibido: apontar qualquer teste deste diretório para um host que não seja o container do
-  Juice Shop isolado. `lab/tests/conftest.py` recusa iniciar se a URL de alvo não apontar para
-  `127.0.0.1`/`localhost` (ver função `_require_local_target`).
-
-## Separação do ciclo de vida da VERITY
-
-- `lab/` não é importado por nenhum módulo em `apps/backend/src` nem em `apps/frontend/src`
-  (verificável por não haver nenhum `import` cruzado; não há teste de arquitetura dedicado ainda
-  porque `lab/` roda fora do `apps/backend` e do seu `pyproject.toml`).
-- `lab/` tem o próprio ambiente Python (ver `lab/pyproject.toml`), independente do backend.
-- A suíte de testes da VERITY (`apps/backend/tests`) nunca inicia nem depende do Juice Shop.
+- Rede própria `lab_net` com `internal: true`: o Docker não cria rota de saída para a internet.
+- **Não há `ports:`.** Uma rede `internal` não aceita porta publicada no host, então nada do laboratório é acessível pelo host nem por `127.0.0.1`. Só um container da mesma rede alcança a porta 3000, pelo nome do serviço `juice-shop`.
+- Sem volume persistente, sem credencial, sem variável vinda da VERITY e sem serviço da VERITY neste arquivo.
+- O executor dos testes é o serviço `lab-tests` (perfil `tests`, imagem de `lab/Dockerfile`), na mesma rede. A guarda de `lab/tests/conftest.py` só aceita o host `juice-shop` (`ALLOWED_HOSTS`) e recusa qualquer outro alvo. **Não há teste automatizado dessa guarda.**
+- Todos os dados são sintéticos: o próprio conjunto de demonstração do Juice Shop (`NODE_ENV: ci`) e payloads de ataque públicos. Nenhuma conta, e-mail ou segredo real é usado.
+- `lab/` não é importado por `apps/backend` nem por `apps/frontend`, e a suíte da VERITY (`apps/backend/tests`) nunca inicia nem depende do Juice Shop.
+- O CI (`.github/workflows/ci.yml`) **não** executa o laboratório.
 
 ## Ciclo de um achado
 
-Ver `specs/security-lab/design.md` A.5 a A.7. Cada achado em `lab/findings/<ID>.md` registra:
-identificador, componente do Juice Shop, severidade (qualitativa, com justificativa), pré-condição,
-passos de reprodução contra o container isolado, impacto demonstrado, causa raiz, controle OWASP
-ASVS 5.0.0 relacionado (catálogo de referência, sem conformidade declarada) e o commit do teste de
-regressão que falha antes da "correção" documentada e passa depois.
+Ver `specs/security-lab/design.md` A.5 a A.7. Cada achado em `lab/findings/<ID>.md` registra identificador, componente do Juice Shop, severidade (qualitativa), pré-condição, passos de reprodução, impacto demonstrado, causa raiz, controle OWASP ASVS 5.0.0 relacionado (catálogo de referência, sem conformidade declarada) e o teste de regressão.
 
-Como o Juice Shop é código de terceiros fixado por imagem, "correção" aqui significa: a VERITY
-documenta e testa a *defesa equivalente* que ela própria aplica (ou já aplica) para a mesma classe
-de falha, com evidência reproduzível. Não editamos o código do Juice Shop.
+Como o Juice Shop é código de terceiros fixado por imagem, "correção" significa: a VERITY documenta e testa a *defesa equivalente* que ela mesma aplica para a mesma classe de falha. O código do Juice Shop não é editado. Hoje os dois achados (LAB-001, SQL injection, e LAB-002, XSS persistente) não motivaram mudança de código na VERITY: os testes de regressão comprovam defesas que já existiam.
 
 ## Execução local
 
+Requer Docker. Em `lab/`:
+
 ```bash
-cd lab
-docker compose -f compose.yaml up -d          # só 127.0.0.1, rede isolada, sem saída à internet
-bash scripts/wait-ready.sh                    # espera o Juice Shop responder (imagem distroless, sem HEALTHCHECK)
-# ambiente do laboratório, isolado do apps/backend:
-cd lab && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/pytest tests/ -v
-docker compose -f compose.yaml down -v        # remove o container e qualquer estado
+docker compose -f compose.yaml up -d juice-shop
+docker compose -f compose.yaml run --rm lab-tests     # constrói o executor e roda pytest -v tests/ dentro de lab_net
+docker compose -f compose.yaml down -v                # remove os containers e todo o estado
 ```
+
+Os testes de regressão da VERITY correspondentes rodam fora do laboratório, em `apps/backend` e `apps/frontend` (ver `lab/findings/`).
+
+## Limitações conhecidas
+
+- Só dois achados. A matriz de ameaças sugerida pelo guia do desafio (acesso a outro perfil, entrada não validada, sessão expirada, segredo exposto no código de treino) não está coberta.
+- A prova "falha antes, passa depois" dos achados foi feita com scripts fora do repositório (`~/recovery/scripts/`), então **não é reproduzível a partir do repositório**. Tarefa aberta em `docs/delivery/d10-plan-until-2026-12-03.md`.
+- Não há teste de carga controlado nem teste automatizado do isolamento de rede.
+- Estas afirmações dependem de execução: nenhuma foi revalidada nesta revisão.

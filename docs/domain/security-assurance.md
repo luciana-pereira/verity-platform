@@ -1,6 +1,8 @@
 # Domínio — Security Assurance
 
-- Status: **planned**. Laboratório: **pending official lab**. Nenhum elemento deste documento está implementado.
+> **Nota normativa (2026-12-02):** Edital nº 01/2026, **Versão 2** (30/11/2026), itens 4.5 e 20.2 e Anexo I - D-10. A equipe é responsável por montar e executar seu próprio laboratório isolado, utilizando aplicação fictícia própria ou aplicação de treinamento open source. Toda massa de teste será sintética. Nenhum sistema real da GLINA, da Plataforma, de outras equipes ou de terceiros poderá ser testado. Onde este documento mencionar "laboratório oficial", `pending official lab` ou "alvo da organização" (texto da Versão 1, que não é mais regra), leia-se o laboratório da equipe (OWASP Juice Shop por digest, em `lab/`); isso não é bloqueio. Ver ADR-0006 e D-D10-1 em `docs/architecture/decision-register.md`.
+
+- Status: **planned**. Laboratório: da equipe (OWASP Juice Shop isolado; ver a nota normativa acima). Nenhum elemento deste documento está implementado.
 - Referências: `docs/architecture/blueprint.md` §7 e §9, ADR-0006, `specs/security-lab/requirements.md` (FR-LAB-01 a FR-LAB-05), `docs/security/security-controls.md`, `docs/security/threat-model.md`, `docs/delivery/engineering-rules.md` §6.
 - O catálogo de controles de autenticação, autorização, sessões, validação, segredos, logs e limites é detalhado no Lote 5; aqui só se modela como controles e evidências são registrados.
 
@@ -16,7 +18,7 @@ Os testes ocorrem fora da aplicação, por pessoas ou harness no ambiente isolad
 ## 2. Linguagem ubíqua
 | Termo | Significado |
 |---|---|
-| Laboratório oficial | Repositório vulnerável disponibilizado pela organização do desafio. Status atual: `pending official lab`. |
+| Laboratório | Aplicação fictícia própria ou de treinamento open source (hoje o OWASP Juice Shop por digest, em `lab/`), montada e executada pela própria equipe em ambiente isolado (Edital Versão 2, item 4.5). Não existe laboratório oficial da organização. |
 | Autorização de laboratório | Registro de origem, concedente, data, escopo e status do alvo. |
 | Alvo autorizado | Cópia local e isolada do laboratório, identificada por URL de origem e commit. |
 | Origem do achado | `LAB` (alvo oficial autorizado) ou `SELF` (a própria VERITY em ambiente local). |

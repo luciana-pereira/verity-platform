@@ -20,7 +20,7 @@ Origem: regras centrais aprovadas no Lote 0; ADR-0001 a ADR-0009.
 - Decisões de autenticidade e risco são determinísticas; nenhum LLM decide (ADR-0008). Lina usa templates por `reason_codes` (ADR-0007) e não recomenda investimentos.
 - Chave privada Ed25519 nunca chega ao frontend, bundle, log ou Git.
 - EVM somente Anvil local, chain ID 31337, contas e contratos sintéticos (ADR-0005).
-- Laboratório: `pending official lab` (ADR-0006). Não criar alvo vulnerável substituto nem testar sistemas externos.
+- Laboratório (Edital nº 01/2026, Versão 2, item 4.5; ADR-0006): A equipe é responsável por montar e executar seu próprio laboratório isolado, utilizando aplicação fictícia própria ou aplicação de treinamento open source. Toda massa de teste será sintética. Nenhum sistema real da GLINA, da Plataforma, de outras equipes ou de terceiros poderá ser testado. Não procurar nem solicitar laboratório da organização.
 - Valores financeiros em inteiros de unidade mínima; nunca `float`.
 - Um contexto nunca escreve no armazenamento de outro (`docs/architecture/context-map.md`).
 - Não marcar requisito ou controle como implementado sem evidência reproduzível; o status padrão é `planned`.
@@ -127,8 +127,8 @@ Origem: regras de segurança aprovadas no Lote 0 e consolidadas nos Lotes 3 a 7;
 - Auditoria encadeada por hash, somente inserção; alterações são detectáveis até o último checkpoint assinado, nunca "imutáveis" (ADR-0012).
 
 **Laboratório e testes**
-- `LAB` só contra o alvo oficial autorizado, hoje `pending official lab` (SC-22). `SELF` só contra instância local da VERITY. Nada contra a plataforma do organizador, outros participantes ou terceiros.
-- Status documentais: `planned`, `partial`, `implemented`, `not_applicable`, `out_of_scope`, `pending official lab` (Q-TM-1). `implemented` exige teste na suíte e evidência reproduzível.
+- `LAB` só contra o laboratório isolado da própria equipe (OWASP Juice Shop por digest, em `lab/`; SC-22). `SELF` só contra instância local da VERITY. Nada contra a plataforma do organizador, outros participantes ou terceiros.
+- Status documentais: `planned`, `partial`, `implemented`, `not_applicable`, `out_of_scope` (Q-TM-1; `pending official lab` deixou de existir com o Edital Versão 2). Para o estado de entrega do D-10 usam-se as seis categorias de `docs/delivery/d10-completion-matrix.md`. `implemented` exige teste na suíte e evidência reproduzível.
 
 ## 5. EVM e Transaction Intelligence
 Origem: regras de EVM aprovadas no Lote 0 e consolidadas no Lote 4 e na revisão integrada; ADR-0005; ADR-0016; `docs/architecture/blueprint.md` §6; `specs/transaction-intelligence/requirements.md` e `design.md`; decisões Q-TX-1 a Q-TX-8 e Q-BC-1.
@@ -173,19 +173,19 @@ Origem: regras de EVM aprovadas no Lote 0 e consolidadas no Lote 4 e na revisão
 ## 6. Laboratório e Security Assurance
 Origem: regras de laboratório aprovadas no Lote 0; ADR-0006; `docs/architecture/blueprint.md` §7; `specs/security-lab/requirements.md`.
 
-**Status atual:** `pending official lab`. O repositório oficial do laboratório ainda não foi localizado nem confirmado pela organização.
+**Regra vigente (Edital nº 01/2026, Versão 2, de 30/11/2026, itens 4.5 e 20.2 e Anexo I, D-10):** A equipe é responsável por montar e executar seu próprio laboratório isolado, utilizando aplicação fictícia própria ou aplicação de treinamento open source. Toda massa de teste será sintética. Nenhum sistema real da GLINA, da Plataforma, de outras equipes ou de terceiros poderá ser testado. A organização não fornece sistema para os testes; não há laboratório oficial a localizar nem a solicitar, e isso não é bloqueio.
 
 **Antes de qualquer tarefa de laboratório**
-1. Confirmar se há repositório oficial e autorização documentada (origem, data, responsável).
-2. Se o status continuar `pending official lab`: não criar alvo vulnerável, não executar exploits nem scanners; reportar o bloqueio e seguir com outros módulos.
+1. Confirmar que o alvo é o laboratório isolado da equipe (`lab/compose.yaml`, rede `internal`, imagem por digest) e que a massa de teste é sintética.
+2. Nunca apontar um teste, scanner ou exploit para outro host: a guarda de `lab/tests/conftest.py` recusa qualquer alvo fora do serviço isolado.
 
-**Permitido enquanto pendente**
+**Permitido**
+- Executar, no laboratório isolado da equipe, os testes de cada achado, antes e depois da correção.
 - Documentar o processo, o modelo de achado e a separação de infraestrutura.
-- Preparar harness de teste não ofensivo que não dependa do alvo.
 
 **Proibido**
 - Testar sistemas da Glina, de terceiros ou de outras equipes.
-- Substituir o laboratório por outro projeto sem confirmação formal de que o desafio permite.
+- Trocar o alvo do laboratório sem registrar a decisão (ADR-0006, `docs/architecture/decision-register.md`) e a versão examinada.
 - Compartilhar rede, volumes, banco ou credenciais entre o lab e a aplicação principal.
 
 **Registro de achado (quando autorizado):** identificador, ativo e versão do lab, pré-condições, reprodução local, impacto demonstrado, causa raiz, correção, teste de regressão e evidência antes/depois vinculada a commit. Scanner não é prova única.
