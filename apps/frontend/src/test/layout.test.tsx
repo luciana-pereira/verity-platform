@@ -88,3 +88,39 @@ test("o chat da Lina fecha pelo botão Fechar e pela tecla Escape", () => {
   fireEvent.keyDown(screen.getByLabelText("Sua mensagem para a Lina"), { key: "Escape" });
   expect(fab.getAttribute("aria-expanded")).toBe("false");
 });
+
+test("seletor de tema no menu troca o tema e persiste a escolha", () => {
+  stubApi();
+  render(<App />);
+  const select = screen.getByLabelText("Tema") as HTMLSelectElement;
+  expect(select.value).toBe("dark");
+  fireEvent.change(select, { target: { value: "light" } });
+  expect(document.documentElement.dataset.theme).toBe("light");
+  expect(window.localStorage.getItem("verity-theme")).toBe("light");
+  // o seletor do cabeçalho acompanha a mesma escolha
+  expect(screen.getByRole("button", { name: "Claro" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.change(select, { target: { value: "contrast" } });
+  expect(document.documentElement.dataset.theme).toBe("contrast");
+});
+
+test("menu recolhido: dica aparece ao passar o mouse ou focar, e some ao sair ou com Escape", () => {
+  stubApi();
+  render(<App />);
+  const link = screen.getByRole("link", { name: "Verificação" });
+  fireEvent.mouseEnter(link);
+  expect(document.querySelector(".nav-tooltip")).toBeNull(); // menu expandido: sem dica, o rótulo já aparece
+
+  fireEvent.click(screen.getByRole("button", { name: "Menu compacto" }));
+  fireEvent.mouseEnter(link);
+  expect(document.querySelector(".nav-tooltip")?.textContent).toBe("Verificação");
+  fireEvent.mouseLeave(link);
+  expect(document.querySelector(".nav-tooltip")).toBeNull();
+
+  fireEvent.focus(link);
+  expect(document.querySelector(".nav-tooltip")?.textContent).toBe("Verificação");
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(document.querySelector(".nav-tooltip")).toBeNull();
+
+  fireEvent.mouseEnter(screen.getByLabelText("Tema").parentElement!);
+  expect(document.querySelector(".nav-tooltip")?.textContent).toBe("Tema: Escuro");
+});
