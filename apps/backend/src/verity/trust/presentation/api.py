@@ -10,8 +10,18 @@ from pydantic import BaseModel, ConfigDict, Field
 from trust_core import b64url_encode
 
 from verity.trust.application.message import VerifyMessage
+from verity.trust.application.regulatory import LookupRegulatory
 from verity.trust.application.verification import PublicRegistry, VerifyIdentifier
+from verity.trust.domain.cadastral_evidence import (
+    CadastralAssessment,
+    DatasetFreshness,
+    RegulatoryLookup,
+    RegulatoryMatch,
+    assess_cadastral,
+)
+from verity.trust.domain.cnpj import InvalidCnpjError, normalize_cnpj
 from verity.trust.domain.model import MessageVerificationResult, VerificationResult
+from verity.trust.domain.phishing_model import PhishingAnalysis
 
 router = APIRouter(prefix="/api/v1", tags=["trust"])
 
@@ -21,6 +31,7 @@ class TrustApi:
     verify: VerifyIdentifier
     message: VerifyMessage
     registry: PublicRegistry
+    regulatory: LookupRegulatory
 
 
 def _api(request: Request) -> TrustApi:
@@ -78,12 +89,37 @@ class MessageItemOut(VerificationResponse):
     end: int
 
 
+class IndicatorOut(BaseModel):
+    code: str
+    level: str
+    occurrences: int
+    spans: list[list[int]]
+    justification: str
+class LinkAnalysisOut(BaseModel):
+    start: int
+    end: int
+    host: str
+    obfuscated: bool
+    registry_state: str | None
+    signals: list[str]
+    justification: str
+class PhishingAnalysisOut(BaseModel):
+    """Análise heurística complementar (ADR-0023). Não é estado de verificação."""
+    rules_version: str
+    brands_version: str
+    heuristic: bool
+    indicators: list[IndicatorOut]
+    links: list[LinkAnalysisOut]
+    correlation: str
+    summary: str
+    limitations: list[str]
 class MessageResponse(BaseModel):
     items: list[MessageItemOut]
     notices: list[str]
     state: str | None
     checked_at: str
     next_safe_action: str
+    analysis: PhishingAnalysisOut | None = None
 
 
 def _timestamp(moment: datetime) -> str:
@@ -108,6 +144,22 @@ def _fields(result: VerificationResult) -> dict[str, Any]:
     }
 
 
+def _analysis(analysis: PhishingAnalysis | None) -> PhishingAnalysisOut | None:
+    if analysis is None:
+        return None
+    return PhishingAnalysisOut(
+        rules_version=analysis.rules_version, brands_version=analysis.brands_version,
+        heuristic=analysis.heuristic,
+        indicators=[IndicatorOut(code=i.code.value, level=i.level, occurrences=i.occurrences,
+                                 spans=[[start, end] for start, end in i.spans],
+                                 justification=i.justification) for i in analysis.indicators],
+        links=[LinkAnalysisOut(
+            start=link.start, end=link.end, host=link.host, obfuscated=link.obfuscated,
+            registry_state=None if link.registry_state is None else link.registry_state.value,
+            signals=[signal.value for signal in link.signals],
+            justification=link.justification) for link in analysis.links],
+        correlation=analysis.correlation.value, summary=analysis.summary,
+        limitations=list(analysis.limitations))
 def _message_response(result: MessageVerificationResult) -> MessageResponse:
     return MessageResponse(
         items=[MessageItemOut(input_type=item.input_type.value,
@@ -117,6 +169,7 @@ def _message_response(result: MessageVerificationResult) -> MessageResponse:
         state=None if result.state is None else result.state.value,
         checked_at=_timestamp(result.checked_at),
         next_safe_action=result.next_safe_action,
+        analysis=_analysis(result.analysis),
     )
 
 
@@ -159,3 +212,118 @@ def trust_anchors(trust: TrustDep) -> dict[str, Any] | JSONResponse:
         "keys": [{"key_id": key.key_id, "public_key": b64url_encode(key.public_key),
                   "status": key.status.value} for key in anchors.keys.values()],
     }
+
+class CnpjLookupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    cnpj: str = Field(max_length=32)
+
+
+class RegulatoryMatchOut(BaseModel):
+    cnpj_full: str | None
+    cnpj_root: str
+    legal_name: str
+    trade_name: str | None
+    source: str
+    dataset: str
+    institution_type: str
+    regulatory_category: str | None
+    status_raw: str | None
+    secondary_status_raw: str | None
+    valid_from: str | None
+    valid_until: str | None
+    reference_date: str | None
+    source_updated_at: str | None
+
+
+class CadastralFindingOut(BaseModel):
+    code: str
+    level: str
+    source: str
+    reference_date: str | None
+    justification: str
+    requires_review: bool
+
+
+class DatasetFreshnessOut(BaseModel):
+    dataset: str
+    source: str
+    reference_date: str | None
+    source_updated_at: str | None
+    published_at: str | None
+    age_days: int | None
+    stale: bool
+
+
+class CnpjLookupResponse(BaseModel):
+    input_valid: bool
+    completeness: str
+    findings: list[CadastralFindingOut]
+    matches: list[RegulatoryMatchOut]
+    same_root_matches: list[RegulatoryMatchOut]
+    datasets: list[DatasetFreshnessOut]
+    checked_at: str
+    notice: str
+
+
+LOOKUP_NOTICE = (
+    "Consulta à base cadastral local (CVM e Banco Central, licença ODbL). É evidência "
+    "complementar sobre a entidade, não aprovação, garantia de segurança nem prova de fraude."
+)
+
+
+def _freshness_out(item: DatasetFreshness) -> DatasetFreshnessOut:
+    return DatasetFreshnessOut(
+        dataset=item.dataset, source=item.source, reference_date=item.reference_date,
+        source_updated_at=item.source_updated_at, published_at=item.published_at,
+        age_days=item.age_days, stale=item.stale)
+
+
+def _match_out(match: RegulatoryMatch) -> RegulatoryMatchOut:
+    return RegulatoryMatchOut(**match.__dict__)
+
+
+def _lookup_response(assessment: CadastralAssessment, matches: tuple[RegulatoryMatch, ...],
+                     same_root: tuple[RegulatoryMatch, ...],
+                     freshness: tuple[DatasetFreshness, ...],
+                     checked_at: str) -> CnpjLookupResponse:
+    return CnpjLookupResponse(
+        input_valid=True, completeness=assessment.completeness.value,
+        findings=[CadastralFindingOut(
+            code=f.code.value, level=f.level.value, source=f.source,
+            reference_date=f.reference_date, justification=f.justification,
+            requires_review=f.requires_review) for f in assessment.findings],
+        matches=[_match_out(m) for m in matches],
+        same_root_matches=[_match_out(m) for m in same_root],
+        datasets=[_freshness_out(item) for item in freshness], checked_at=checked_at,
+        notice=LOOKUP_NOTICE)
+
+
+@router.post("/regulatory/lookups")
+def regulatory_lookup(body: CnpjLookupRequest, trust: TrustDep, response: Response
+                      ) -> CnpjLookupResponse:
+    """Consulta cadastral local por CNPJ completo. O CNPJ consultado não é registrado em log."""
+    response.headers["Cache-Control"] = "no-store"
+    checked_at = _timestamp(trust.regulatory.now())
+    try:
+        cnpj = normalize_cnpj(body.cnpj)
+    except InvalidCnpjError:
+        return CnpjLookupResponse(
+            input_valid=False, completeness="PARTIAL", findings=[], matches=[],
+            same_root_matches=[], datasets=[], checked_at=checked_at,
+            notice=LOOKUP_NOTICE)
+    try:
+        lookup = trust.regulatory.execute(cnpj)
+    except Exception:  # base indisponível: resultado parcial, nunca acusação nem confirmação
+        lookup = None
+    if lookup is None:
+        lookup = RegulatoryLookup(False, (), (), ())
+    assessment = assess_cadastral(cnpj, lookup)
+    return _lookup_response(assessment, lookup.exact, lookup.same_root, lookup.freshness,
+                            checked_at)
+
+
+@router.get("/regulatory/status")
+def regulatory_status(trust: TrustDep, response: Response) -> list[DatasetFreshnessOut]:
+    """Idade dos dados por conjunto, para monitoramento externo da ingestão diária."""
+    response.headers["Cache-Control"] = "no-store"
+    return [_freshness_out(item) for item in trust.regulatory.freshness()]

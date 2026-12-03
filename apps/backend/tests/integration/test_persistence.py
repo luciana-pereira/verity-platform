@@ -30,6 +30,7 @@ def test_migrations_create_only_expected_tables(engine: Engine) -> None:
     tables = set(inspect(engine).get_table_names()) - {"alembic_version"}
     assert tables == SHARED_TABLES | {
         "trust_watermarks", "trust_active_incidents", "ir_incidents", "ir_incident_events",
+        "trust_reg_datasets", "trust_reg_runs", "trust_reg_entities", "trust_reg_staging",
     }
 
 

@@ -44,12 +44,40 @@ export interface MessageItem extends VerificationResponse {
   end: number;
 }
 
+// Análise heurística de phishing (ADR-0023): complementar, não é estado de verificação.
+export interface PhishingIndicator {
+  code: string;
+  level: "ATTENTION" | "INFO";
+  occurrences: number;
+  spans: number[][];
+  justification: string;
+}
+export interface PhishingLink {
+  start: number;
+  end: number;
+  host: string;
+  obfuscated: boolean;
+  registry_state: VerificationState | null;
+  signals: string[];
+  justification: string;
+}
+export interface PhishingAnalysis {
+  rules_version: string;
+  brands_version: string;
+  heuristic: boolean;
+  indicators: PhishingIndicator[];
+  links: PhishingLink[];
+  correlation: string;
+  summary: string;
+  limitations: string[];
+}
 export interface MessageResponse {
   items: MessageItem[];
   notices: string[];
   state: VerificationState | null;
   checked_at: string;
   next_safe_action: string;
+  analysis?: PhishingAnalysis | null;
 }
 
 export interface RegistryPayload {
@@ -154,8 +182,18 @@ export function verifyIdentifier(inputType: InputType, value: string): Promise<V
   return postJson("/api/v1/verifications", { input_type: inputType, value }, isVerification);
 }
 
-export function verifyMessage(text: string): Promise<MessageResponse> {
-  return postJson("/api/v1/verifications/message", { text }, isMessage);
+// A análise é um complemento: se vier fora do contrato, é descartada e a verificação continua valendo.
+function isAnalysis(value: unknown): value is PhishingAnalysis {
+  return isRecord(value) && value.heuristic === true && typeof value.summary === "string"
+    && Array.isArray(value.indicators) && Array.isArray(value.links)
+    && Array.isArray(value.limitations) && typeof value.correlation === "string"
+    && value.indicators.every((i) => isRecord(i) && typeof i.code === "string" && typeof i.justification === "string")
+    && value.links.every((l) => isRecord(l) && typeof l.host === "string" && Array.isArray(l.signals) && typeof l.justification === "string");
+}
+export async function verifyMessage(text: string): Promise<MessageResponse> {
+  const result = await postJson("/api/v1/verifications/message", { text }, isMessage);
+  const { analysis, ...rest } = result;
+  return isAnalysis(analysis) ? { ...rest, analysis } : rest;
 }
 
 // O payload só é usado para exibir a vigência; precisa ter todos os campos do contrato e uma data válida.

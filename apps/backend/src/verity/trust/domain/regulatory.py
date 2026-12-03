@@ -1,0 +1,115 @@
+"""Registro cadastral regulatório local (CVM e Banco Central): modelo e conjuntos aprovados.
+
+É evidência complementar: nunca produz `RECOGNIZED` (ADR-0009, ADR-0020, ADR-0022). Guarda só
+pessoas jurídicas; dados de pessoas físicas (responsáveis, diretores, CPF) não entram aqui.
+A situação cadastral é guardada como veio da fonte; nada é convertido em booleano nem inferido
+de outra fonte.
+"""
+
+import hashlib
+from dataclasses import dataclass
+from datetime import date
+from enum import StrEnum
+
+
+class RegulatorySource(StrEnum):
+    CVM = "CVM"
+    BCB = "BCB"
+
+
+class Dataset(StrEnum):
+    CVM_INTERMED = "cvm-intermed"
+    CVM_CIA_ABERTA = "cvm-cia-aberta"
+    BCB_PROCESSOS_AUTORIZACAO = "bcb-processos-autorizacao"
+
+    @property
+    def source(self) -> RegulatorySource:
+        if self is Dataset.BCB_PROCESSOS_AUTORIZACAO:
+            return RegulatorySource.BCB
+        return RegulatorySource.CVM
+
+
+class InstitutionType(StrEnum):
+    PARTICIPANTE_INTERMEDIARIO = "PARTICIPANTE_INTERMEDIARIO"
+    COMPANHIA_ABERTA = "COMPANHIA_ABERTA"
+    # Processo de autorização em aberto no Banco Central: NÃO é uma autorização concedida.
+    PROCESSO_AUTORIZACAO_EM_ABERTO = "PROCESSO_AUTORIZACAO_EM_ABERTO"
+
+
+class RejectionReason(StrEnum):
+    INVALID_CNPJ = "INVALID_CNPJ"
+    MISSING_CNPJ = "MISSING_CNPJ"
+    NATURAL_PERSON = "NATURAL_PERSON"
+    NO_IDENTIFIER_IN_SOURCE = "NO_IDENTIFIER_IN_SOURCE"
+    MISSING_NAME = "MISSING_NAME"
+    INVALID_DATE = "INVALID_DATE"
+
+
+class IngestionError(StrEnum):
+    """Códigos de falha de uma execução; nunca carregam valores da fonte."""
+
+    SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"
+    INVALID_RESPONSE = "INVALID_RESPONSE"
+    CORRUPT_ARCHIVE = "CORRUPT_ARCHIVE"
+    UNEXPECTED_ENCODING = "UNEXPECTED_ENCODING"
+    SCHEMA_CHANGED = "SCHEMA_CHANGED"
+    INVALID_FORMAT = "INVALID_FORMAT"
+    EMPTY_SOURCE = "EMPTY_SOURCE"
+    DUPLICATE_KEYS = "DUPLICATE_KEYS"
+    TOO_MANY_REJECTIONS = "TOO_MANY_REJECTIONS"
+    SUSPICIOUS_SHRINK = "SUSPICIOUS_SHRINK"
+    PUBLISH_FAILED = "PUBLISH_FAILED"
+    UNEXPECTED = "UNEXPECTED"
+
+
+@dataclass(frozen=True)
+class RegulatoryRecord:
+    """Um registro de uma fonte. `cnpj_full` é nulo quando a fonte só informa a raiz (BCB):
+    nesse caso o registro só pode gerar correspondência parcial, nunca identidade exata."""
+
+    cnpj_root: str
+    cnpj_full: str | None
+    legal_name: str
+    trade_name: str | None
+    institution_type: InstitutionType
+    regulatory_category: str | None
+    regulatory_status_raw: str | None
+    secondary_status_raw: str | None
+    dataset: Dataset
+    source_record_key: str
+    valid_from: date | None
+    valid_until: date | None
+
+    @property
+    def key(self) -> str:
+        return self.source_record_key
+
+    def content_hash(self) -> str:
+        """Hash dos campos publicados, para distinguir alteração de registro idêntico."""
+        parts = (
+            self.cnpj_root,
+            self.cnpj_full,
+            self.legal_name,
+            self.trade_name,
+            self.institution_type.value,
+            self.regulatory_category,
+            self.regulatory_status_raw,
+            self.secondary_status_raw,
+            self.dataset.value,
+            self.source_record_key,
+            self.valid_from.isoformat() if self.valid_from else None,
+            self.valid_until.isoformat() if self.valid_until else None,
+        )
+        encoded = "\x1f".join("" if part is None else str(part) for part in parts)
+        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+# Exclusões previstas pela política (pessoa física; processo ainda sem CNPJ na fonte): não são
+# defeito de dado e não entram no limite de rejeições.
+POLICY_EXCLUSIONS = frozenset(
+    {RejectionReason.NATURAL_PERSON.value, RejectionReason.NO_IDENTIFIER_IN_SOURCE.value}
+)
+
+# Limites de sanidade de uma carga (parâmetros iniciais, a medir).
+MAX_REJECTION_RATIO = 0.02
+MAX_SHRINK_RATIO = 0.30

@@ -115,7 +115,7 @@ if wait_health; then ok "health check responde 200 (migrations aplicadas na subi
 fi
 
 echo "== Banco e imagem"
-check "alembic_version = 0005_trust_active_incidents (head)" equals "$(psql_pg 'select version_num from alembic_version')" "0005_trust_active_incidents"
+check "alembic_version = 0006_regulatory_registry (head)" equals "$(psql_pg 'select version_num from alembic_version')" "0006_regulatory_registry"
 # 0001: auditoria e checkpoints (UPDATE, DELETE, TRUNCATE = 6); 0003: ir_incident_events (3);
 # 0004: ir_incidents_closed_is_terminal (1). Total 10.
 check "6 triggers somente inserção da auditoria (shared_*) no PostgreSQL" equals "$(psql_pg "select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where not t.tgisinternal and c.relname in ('shared_audit_log', 'shared_audit_checkpoints')")" "6"

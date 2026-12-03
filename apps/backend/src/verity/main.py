@@ -58,9 +58,15 @@ from verity.transaction_intelligence.presentation.api import TransactionApi
 from verity.transaction_intelligence.presentation.api import router as transactions_router
 from verity.trust.application.message import VerifyMessage
 from verity.trust.application.registry_state import TrustRegistryState
+from verity.trust.application.regulatory import LookupRegulatory
 from verity.trust.application.verification import PublicRegistry, VerifyIdentifier
+from verity.trust.domain.phishing import PhishingAnalyzer
 from verity.trust.domain.validation import ValidationParams
-from verity.trust.infrastructure.adapters import SqlVerificationCounter, verify_signature
+from verity.trust.infrastructure.adapters import (
+    SqlLatencyRecorder,
+    SqlVerificationCounter,
+    verify_signature,
+)
 from verity.trust.infrastructure.file_sources import (
     FileRegistryDocumentSource,
     FileTrustAnchorSource,
@@ -69,6 +75,7 @@ from verity.trust.infrastructure.incident_events import (
     REQUIRED_EVENT_TYPES,
     incident_lifecycle_handlers,
 )
+from verity.trust.infrastructure.regulatory.store import SqlRegulatoryStore
 from verity.trust.infrastructure.sql_trust_state import SqlTrustStateStore
 from verity.trust.infrastructure.unicode_security import shared_unicode_security
 from verity.trust.infrastructure.url_parser import AdaUrlParser
@@ -95,6 +102,7 @@ FRONTEND_SECURITY_HEADERS = {
 VERIFICATION_RATE_RULES = (
     RateLimitRule("POST", "/api/v1/verifications", "verification"),
     RateLimitRule("POST", "/api/v1/verifications/message", "verification"),
+    RateLimitRule("POST", "/api/v1/regulatory/lookups", "verification"),
 )
 # P-TX-10: análise de transação com balde próprio, no mesmo limite por cliente.
 TRANSACTION_RATE_RULES = (RateLimitRule("POST", "/api/v1/transactions/analyses", "transaction"),)
@@ -195,11 +203,15 @@ def _build_trust(
         cache_ttl=timedelta(seconds=settings.trust_cache_ttl_seconds),
     )
     parser, counter = AdaUrlParser(), SqlVerificationCounter(sessions, clock)
-    verify = VerifyIdentifier(state, parser, shared_unicode_security(), clock, counter)
+    latency = SqlLatencyRecorder(sessions, clock)
+    verify = VerifyIdentifier(state, parser, shared_unicode_security(), clock, counter, latency)
     return TrustApi(
         verify=verify,
-        message=VerifyMessage(verify, state, parser, clock, counter),
+        message=VerifyMessage(verify, state, parser, clock, counter, latency,
+                              analyzer=PhishingAnalyzer(parser, shared_unicode_security())),
         registry=PublicRegistry(state, anchors),
+        regulatory=LookupRegulatory(
+            SqlRegulatoryStore(sessions, clock), clock, settings.regulatory_stale_after_days),
     )
 
 

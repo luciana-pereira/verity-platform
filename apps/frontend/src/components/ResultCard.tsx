@@ -1,5 +1,6 @@
 import type { MessageResponse, RegistryVersion, VerificationResponse, VerificationState } from "../api";
 import { INPUT_TYPE_LABEL, STATE_LABEL, STATE_TEXT, WARNING_REASONS, reasonText } from "../content";
+import { PhishingAnalysisPanel } from "./PhishingAnalysisPanel";
 
 const STATE_ICON: Record<VerificationState, string> = {
   RECOGNIZED: "✓",
@@ -141,6 +142,7 @@ export function MessageResult({ result }: { result: MessageResponse }) {
           </li>
         ))}
       </ol>
+      {result.analysis && <PhishingAnalysisPanel analysis={result.analysis} />}
       <p className="muted">Verificado em <time dateTime={result.checked_at}>{formatTime(result.checked_at)}</time>.</p>
     </article>
   );

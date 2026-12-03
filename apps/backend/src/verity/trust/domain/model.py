@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
+from verity.trust.domain.phishing_model import PhishingAnalysis
 from verity.trust.domain.reason_codes import ReasonCode, VerificationState
 
 
@@ -172,3 +173,5 @@ class MessageVerificationResult:
     state: VerificationState | None
     checked_at: datetime
     next_safe_action: str
+    # Análise heurística complementar (ADR-0023); não altera estados nem `next_safe_action`.
+    analysis: PhishingAnalysis | None = None

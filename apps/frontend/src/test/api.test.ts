@@ -108,3 +108,16 @@ test("registro: 200 devolve o payload; 503 devolve os motivos", async () => {
   await expect(fetchRegistryStatus()).resolves.toEqual({ available: true, payload });
   await expect(fetchRegistryStatus()).resolves.toEqual({ available: false, reason_codes: ["REGISTRY_UNAVAILABLE"] });
 });
+
+test("verifyMessage mantém a análise heurística válida e descarta a malformada sem perder a verificação", async () => {
+  const valid = {
+    rules_version: "r", brands_version: "b", heuristic: true, indicators: [], links: [],
+    correlation: "NO_INDICATORS", summary: "Resumo.", limitations: ["L"],
+  };
+  mockFetch(jsonResponse({ ...message, analysis: valid }));
+  expect((await verifyMessage("texto")).analysis).toEqual(valid);
+  mockFetch(jsonResponse({ ...message, analysis: { heuristic: true, summary: 1 } }));
+  const dropped = await verifyMessage("texto");
+  expect(dropped.analysis).toBeUndefined();
+  expect(dropped.items).toEqual(message.items);
+});

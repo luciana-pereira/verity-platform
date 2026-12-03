@@ -1,0 +1,100 @@
+name: Ingestão regulatória (CVM e BCB)
+# Base cadastral local (ADR-0022). Execução diária às 02:00 UTC, que é 23:00 em São Paulo
+# (o Brasil não tem horário de verão desde 2019). O GitHub pode atrasar execuções agendadas e
+# só as executa quando este arquivo está na branch padrão; em repositório inativo por 60 dias
+# ele desativa os agendamentos: veja docs/operations/regulatory-etl.md.
+# Segredo: DATABASE_URL (Settings > Secrets and variables > Actions). Ele só é lido no modo
+# "publish"; o modo "dry-run" usa um SQLite temporário e não precisa de credencial nenhuma.
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "publish grava no banco do segredo DATABASE_URL; dry-run usa um SQLite temporário"
+        type: choice
+        options: [dry-run, publish]
+        default: dry-run
+      dataset:
+        description: "Conjunto a processar"
+        type: choice
+        options: [all, cvm-intermed, cvm-cia-aberta, bcb-processos-autorizacao]
+        default: all
+      force:
+        description: "Reprocessar mesmo com o mesmo hash de arquivo (idempotente)"
+        type: boolean
+        default: false
+
+# Permissão mínima: só leitura do código.
+permissions:
+  contents: read
+
+# Nunca duas ingestões ao mesmo tempo; uma execução em andamento não é cancelada.
+concurrency:
+  group: regulatory-etl
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.13.9"
+  UV_NO_BUILD: "1"
+  PYTHONPATH: src:../../packages/trust-core/src
+
+jobs:
+  ingest:
+    name: Ingestão e conferência de atualidade
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Instala o uv (binário oficial, versão e SHA-256 conferidos)
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          require-checksums: true
+          enable-cache: false
+      - run: uv sync --frozen --no-build
+      - name: Ingestão (até 2 tentativas) e conferência de atualidade
+        timeout-minutes: 25
+        env:
+          # Entradas e o segredo passam por variáveis de ambiente, nunca interpoladas no script.
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_DATASET: ${{ inputs.dataset }}
+          INPUT_FORCE: ${{ inputs.force }}
+          PUBLISH_DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -uo pipefail
+          mode="${INPUT_MODE:-publish}"
+          dataset="${INPUT_DATASET:-all}"
+          trigger=MANUAL
+          if [ "${GITHUB_EVENT_NAME}" = "schedule" ]; then trigger=SCHEDULE; fi
+          if [ "$mode" = "dry-run" ]; then
+            export DATABASE_URL="sqlite:///${RUNNER_TEMP}/regulatory-dry-run.db"
+            uv run --frozen alembic upgrade head || exit 2
+          else
+            if [ -z "${PUBLISH_DATABASE_URL}" ]; then
+              echo "::error::O segredo DATABASE_URL não está configurado neste repositório."
+              exit 2
+            fi
+            echo "::add-mask::${PUBLISH_DATABASE_URL}"
+            export DATABASE_URL="${PUBLISH_DATABASE_URL}"
+          fi
+          args=(--dataset "$dataset" --trigger "$trigger")
+          if [ "${INPUT_FORCE:-false}" = "true" ]; then args+=(--force); fi
+          status=1
+          for attempt in 1 2; do
+            uv run --frozen python -m verity.trust.infrastructure.regulatory.cli "${args[@]}"
+            status=$?
+            if [ "$status" -eq 0 ] || [ "$status" -eq 2 ]; then break; fi
+            echo "::warning::Tentativa $attempt falhou; nova tentativa em 120 s."
+            sleep 120
+          done
+          if [ "$mode" = "publish" ] && [ "$status" -ne 2 ]; then
+            uv run --frozen python -m verity.trust.infrastructure.regulatory.cli --check-freshness \
+              || status=1
+          fi
+          exit "$status"

@@ -146,9 +146,25 @@ def test_backend_respects_rule(rule: str) -> None:
     assert violations == {}
 
 
-def test_backend_makes_no_network_calls() -> None:
-    violations = {m.name: hits for m in SOURCE if (hits := _hits(m, NETWORK))}
+# ADR-0020: rede só no cliente de saída restrito (allowlist, SSRF, DNS rebinding). Nenhum outro
+# módulo do backend, nem domínio, aplicação ou apresentação, pode abrir conexão.
+NETWORK_ALLOWED_MODULES = frozenset({"verity.trust.infrastructure.regulatory.egress"})
+
+
+def test_backend_makes_no_network_calls_outside_the_egress_client() -> None:
+    violations = {m.name: hits for m in SOURCE
+                  if m.name not in NETWORK_ALLOWED_MODULES and (hits := _hits(m, NETWORK))}
     assert violations == {}
+    assert {m.name for m in SOURCE} >= NETWORK_ALLOWED_MODULES
+
+
+def test_only_the_egress_client_is_imported_by_the_regulatory_composition() -> None:
+    # Domínio e aplicação nunca importam o cliente de saída (DR-02 já impede `infrastructure`).
+    importers = {m.name for m in SOURCE
+                 if any(i.endswith("regulatory.egress") for i in m.imports)}
+    assert importers == {"verity.trust.infrastructure.regulatory.cvm",
+                         "verity.trust.infrastructure.regulatory.bcb",
+                         "verity.trust.infrastructure.regulatory.cli"}
 
 
 def test_trust_core_is_pure() -> None:
@@ -207,9 +223,12 @@ LLM_AND_RESOLVERS = ("openai", "anthropic", "transformers", "langchain", "llama_
 
 def test_no_llm_dns_or_network_anywhere_in_backend() -> None:
     # ADR-0008 e design §3.1: extração e verificação sem LLM, DNS nem rede.
-    forbidden = (*NETWORK, *LLM_AND_RESOLVERS)
-    violations = {m.name: hits for m in SOURCE if (hits := _hits(m, forbidden))}
+    # LLM e resolvedores DNS seguem proibidos em todo o backend; a rede só no cliente de saída.
+    violations = {m.name: hits for m in SOURCE if (hits := _hits(m, LLM_AND_RESOLVERS))}
     assert violations == {}
+    network = {m.name: hits for m in SOURCE
+               if m.name not in NETWORK_ALLOWED_MODULES and (hits := _hits(m, NETWORK))}
+    assert network == {}
 
 
 def test_unicode_data_is_read_only_by_its_adapter() -> None:

@@ -5,11 +5,14 @@ não é registrado em log, evento nem banco.
 """
 
 import logging
+import time
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 
 from verity.shared.kernel.clock import ClockPort
 from verity.trust.application.ports import (
+    LatencyRecorder,
     SourceUnavailableError,
     TrustAnchorSource,
     VerificationCounter,
@@ -34,22 +37,30 @@ logger = logging.getLogger(__name__)
 class VerifyIdentifier:
     def __init__(self, state: TrustRegistryState, parser: UrlParserPort,
                  unicode: UnicodeSecurityPort, clock: ClockPort,
-                 counter: VerificationCounter) -> None:
+                 counter: VerificationCounter, latency: LatencyRecorder | None = None,
+                 timer: Callable[[], float] = time.perf_counter) -> None:
         self._state = state
         self._parser = parser
         self._unicode = unicode
         self._clock = clock
         self._counter = counter
+        self._latency = latency
+        self._timer = timer
         self._index: HostIndex | None = None
 
     def execute(self, input_type: str, value: str) -> VerificationResult:
+        started = self._timer()
         now = self._clock.now()
         try:
             result = self._verify(input_type, value)
         except Exception as error:
             logger.error("verification failed", extra={"error_type": type(error).__name__})
             result = unable((ReasonCode.REGISTRY_UNAVAILABLE,), now)
+            if self._latency is not None:
+                self._latency.record_error(input_type)
         self._counter.record(result.state, result.reason_codes[0])
+        if self._latency is not None:
+            self._latency.record(input_type, self._timer() - started)
         return result
 
     def _verify(self, input_type: str, value: str) -> VerificationResult:
