@@ -103,6 +103,8 @@ Erros (`{"detail", "code"}`): 404 `INCIDENT_NOT_FOUND`, 409 `INVALID_TRANSITION`
 
 Seção "Resposta a incidentes" (`apps/frontend/src/features/incident-response/`), com atalho "Incidentes" no menu. Consome `/api/v1/admin/incidents` por caminho relativo, sem URL fixa e sem variável de ambiente. Contém indicadores, lista com filtros, busca e paginação, detalhes, timeline, criação e ações de status com confirmação. Incidente encerrado não oferece ações e explica que o estado é terminal; encerrar avisa que é definitivo. Com a API desligada (404), mostra a mensagem própria e nenhum dado inventado.
 
+**Roteiro dos primeiros 30 minutos (2026-12-02).** O detalhe do incidente mostra um checklist de seis períodos (00–05, 05–10, 10–15, 15–20, 20–25 e 25–30 min), cada um com responsável, ações, evidências a registrar, critério de conclusão e estado em texto (Concluída, Em andamento, Pendente ou Fora do prazo). O tempo decorrido vem do `created_at` do incidente (e congela em `closed_at`). As marcações do operador ficam só no navegador (`localStorage`, sem dados do incidente) e não são compartilhadas entre pessoas. O roteiro é apoio operacional: não envia mensagens, não revoga registros, não assina e não executa transações; a revogação segue a aprovação do ADR-0014 fora desta tela. Código: `features/incident-response/FirstThirtyMinutes.tsx` e `playbook.ts`; testes em `first_thirty_minutes.test.tsx`. Revisado visualmente em 1366 px e 320 px; sem teste em dispositivo real.
+
 ## 10. Variáveis de ambiente
 
 | Variável | Padrão | Efeito |

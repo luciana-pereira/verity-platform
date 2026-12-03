@@ -33,6 +33,7 @@ import {
   STATUS_LABEL,
   rateLimitText,
 } from "./content";
+import { FirstThirtyMinutes } from "./FirstThirtyMinutes";
 import {
   CreateForm,
   IncidentFacts,
@@ -302,6 +303,7 @@ export function IncidentResponse() {
                 incident={detail.incident}
                 onTransition={(status, reason) => handleTransition(detail.incident, status, reason)}
               />
+              <FirstThirtyMinutes incident={detail.incident} />
               <h4>Timeline</h4>
               {detail.timeline === "error"
                 ? <p role="alert">{ERROR_TEXT.timeline}</p>
