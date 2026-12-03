@@ -7,12 +7,12 @@ checksum (todo em minúsculas ou maiúsculas) também é recusado, porque o ADR-
 import re
 
 from verity.transaction_intelligence.domain.model import (
-    ALLOWED_CHAIN_ID,
     MAX_CALLDATA_BYTES,
     UINT256_MAX,
     RejectionReason,
     TransactionInput,
 )
+from verity.transaction_intelligence.domain.networks import network_for
 from verity.transaction_intelligence.domain.ports import Keccak256Port
 
 _ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
@@ -48,7 +48,7 @@ def parse_address(text: str, field: str, keccak: Keccak256Port) -> bytes:
 
 def validate(chain_id: int, sender: str, to: str, value: str, data: str,
              keccak: Keccak256Port) -> TransactionInput:
-    if chain_id != ALLOWED_CHAIN_ID:
+    if network_for(chain_id) is None:  # só redes de `networks.py` (ADR-0005)
         raise TransactionRejectedError(RejectionReason.CHAIN_NOT_ALLOWED, "chain_id")
     sender_bytes = parse_address(sender, "from", keccak)
     to_bytes = parse_address(to, "to", keccak)

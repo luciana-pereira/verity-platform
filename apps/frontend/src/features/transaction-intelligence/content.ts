@@ -1,6 +1,6 @@
 // Textos fixos da análise de transação (pt-BR). Os significados seguem o design §5 e §6:
 // aprovação nunca é descrita como transferência, e nada é descrito como "seguro".
-import type { AnalysisResult, Level } from "./api";
+import type { AmountView, AnalysisResult, Level, MovementView, PermissionView } from "./api";
 
 export const CHAIN_ID = 31337;
 
@@ -153,3 +153,44 @@ export function explainCall(result: AnalysisResult): string {
       return notInterpreted;
   }
 }
+
+/** Número decimal do backend ("1234.5") em pt-BR ("1.234,5"), sem passar por ponto flutuante. */
+export function localizeDecimal(display: string): string {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(display);
+  if (!match) return display;
+  const whole = BigInt(match[1] ?? "0").toLocaleString("pt-BR");
+  return match[2] ? `${whole},${match[2]}` : whole;
+}
+
+/** Quantidade com unidade quando os decimais são conhecidos; senão, em unidades mínimas. */
+export function formatAmount(amount: AmountView): string {
+  if (amount.display !== null && amount.unit !== null) {
+    return `${localizeDecimal(amount.display)} ${amount.unit}`;
+  }
+  return `${groupDigits(amount.raw)} unidades mínimas (decimais do token não confirmados)`;
+}
+
+const NOT_CONFIRMED = " Significado não confirmado: o contrato não tem perfil registrado.";
+
+export function permissionText(permission: PermissionView): string {
+  const note = permission.confirmed ? "" : NOT_CONFIRMED;
+  switch (permission.kind) {
+    case "TOKEN_ALLOWANCE":
+      return permission.unlimited
+        ? `Permissão ilimitada: ${permission.grantee} poderá mover qualquer quantidade deste token da conta ${permission.owner}, agora e no futuro, até a permissão ser revogada.${note}`
+        : `${permission.grantee} poderá mover até ${permission.amount ? formatAmount(permission.amount) : "?"} deste token da conta ${permission.owner}. O valor substitui a autorização anterior.${note}`;
+    case "OPERATOR_FOR_ALL":
+      return `${permission.grantee} poderá mover todos os itens desta coleção da conta ${permission.owner}, agora e no futuro.`;
+    case "OPERATOR_REVOKED":
+      return `Remove a autorização de ${permission.grantee} sobre os itens desta coleção.`;
+    case "ALLOWANCE_CONSUMED":
+      return `Usa uma autorização que ${permission.owner} deu antes a ${permission.grantee}.${note}`;
+  }
+}
+
+export function movementText(movement: MovementView): string {
+  const what = movement.kind === "NATIVE" ? "moeda nativa" : "token";
+  const note = movement.confirmed ? "" : NOT_CONFIRMED;
+  return `Sai ${formatAmount(movement.amount)} (${what}) de ${movement.from} para ${movement.to}.${note}`;
+}
+

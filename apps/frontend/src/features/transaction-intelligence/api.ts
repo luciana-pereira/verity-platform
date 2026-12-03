@@ -25,12 +25,50 @@ export interface DecodedCall {
   params: { name: string; type: string; value: string }[];
 }
 
+// Quantidade: `raw` em unidade mínima (texto, sem perda de precisão); `display` só quando os
+// decimais são conhecidos (perfil do contrato ou moeda nativa da rede).
+export interface AmountView {
+  raw: string;
+  display: string | null;
+  unit: string | null;
+}
+export interface PermissionView {
+  kind: "TOKEN_ALLOWANCE" | "OPERATOR_FOR_ALL" | "OPERATOR_REVOKED" | "ALLOWANCE_CONSUMED";
+  owner: string;
+  grantee: string;
+  contract: string;
+  amount: AmountView | null;
+  unlimited: boolean;
+  confirmed: boolean;
+}
+export interface MovementView {
+  kind: "TOKEN" | "NATIVE";
+  from: string;
+  to: string;
+  contract: string | null;
+  amount: AmountView;
+  confirmed: boolean;
+}
+export interface NetworkView {
+  chain_id: number;
+  name: string;
+  native_symbol: string;
+  native_decimals: number;
+  environment: string;
+}
 export interface AnalysisResult {
   result: "ANALYZED";
   mode: "STATIC" | "SIMULATED";
   abi_catalog_version: string;
   ruleset_version: string;
-  transaction: { chain_id: number; from: string; to: string; value: string; calldata_bytes: number };
+  transaction: {
+    chain_id: number; from: string; to: string; value: string; calldata_bytes: number;
+    value_display?: string | null; value_unit?: string | null;
+  };
+  network?: NetworkView | null;
+  contract?: { address: string; profile: { standard: string; symbol: string; decimals: number | null } | null };
+  permissions?: PermissionView[];
+  movements?: MovementView[];
   call: DecodedCall;
   findings: Finding[];
   summary: { highest_level: string; undetermined: boolean; not_evaluated: string[] };
@@ -80,7 +118,10 @@ export function isAnalysisResponse(value: unknown): value is AnalysisResponse {
     && isRecord(value.summary) && SUMMARY_LEVELS.includes(value.summary.highest_level)
     && typeof value.summary.undetermined === "boolean"
     && isRecord(value.transaction) && typeof value.transaction.value === "string"
-    && Array.isArray(value.limitations) && typeof value.simulation === "string";
+    && Array.isArray(value.limitations) && typeof value.simulation === "string"
+    // Campos novos são opcionais, mas, se vierem, precisam estar no formato esperado.
+    && (value.permissions === undefined || Array.isArray(value.permissions))
+    && (value.movements === undefined || Array.isArray(value.movements));
 }
 
 export function analyzeTransaction(request: AnalysisRequest): Promise<AnalysisResponse> {
