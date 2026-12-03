@@ -1,7 +1,9 @@
-// Tela "Registro de Confiança": mostra, em texto, os campos que a API de registro já devolve.
-import { type RegistryView, formatRegistryDate } from "../components/RegistryChip";
+// Tela "Registro de Confiança": mostra, em texto, os campos que a API de registro já devolve e,
+// quando o registro não está vigente, o motivo em linguagem simples (códigos só em "Detalhes técnicos").
+import { type RegistryView, describeRegistry, formatRegistryDate } from "../registryStatus";
 
 export function RegistryPage({ registry }: { registry: RegistryView }) {
+  const info = describeRegistry(registry);
   return (
     <section className="panel" aria-labelledby="registry-title">
       <h2 id="registry-title">Registro assinado</h2>
@@ -9,15 +11,21 @@ export function RegistryPage({ registry }: { registry: RegistryView }) {
         O registro é a lista de canais e referências que a instituição publicou e assinou. A VERITY confere a assinatura,
         a vigência e a sequência antes de usar qualquer dado, e responde “não foi possível confirmar” quando não consegue.
       </p>
-      {registry === "loading" && <p className="muted">Consultando o registro…</p>}
-      {registry === "error" && (
-        <p className="warning-box" role="status">Não foi possível consultar o registro assinado agora. Nenhuma verificação deve ser tratada como confirmada.</p>
-      )}
-      {registry !== "loading" && registry !== "error" && !registry.available && (
-        <p className="warning-box" role="status">O registro assinado não está disponível agora. As verificações respondem “não foi possível confirmar”.</p>
+      {info.kind === "LOADING" && <p className="muted">{info.detail}</p>}
+      {info.tone === "warn" && (
+        <div className="warning-box" role="status" data-registry={info.kind}>
+          <p><strong>{info.short}.</strong> {info.detail}</p>
+          {info.codes.length > 0 && (
+            <details>
+              <summary>Detalhes técnicos</summary>
+              <p>Motivos informados pelo serviço: {info.codes.map((code) => <code key={code}>{code} </code>)}</p>
+            </details>
+          )}
+        </div>
       )}
       {registry !== "loading" && registry !== "error" && registry.available && (
         <dl className="detail-list">
+          <div><dt>Situação</dt><dd>{info.short}</dd></div>
           <div><dt>Identificador</dt><dd>{registry.payload.registry_id}</dd></div>
           <div><dt>Época de confiança</dt><dd>{registry.payload.trust_epoch}</dd></div>
           <div><dt>Sequência</dt><dd>{registry.payload.sequence}</dd></div>
@@ -26,6 +34,10 @@ export function RegistryPage({ registry }: { registry: RegistryView }) {
           <div><dt>Válido até</dt><dd>{formatRegistryDate(registry.payload.expires_at)}</dd></div>
         </dl>
       )}
+      <p>
+        Um canal que não consta do registro não é, só por isso, fraudulento: significa que a instituição não o publicou.
+        Antes de agir, confirme por um canal oficial obtido de forma independente.
+      </p>
       <p className="disclaimer"><span aria-hidden="true">ⓘ</span> Dados da demonstração são sintéticos.</p>
     </section>
   );

@@ -2,6 +2,11 @@
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # evita ciclo: effects e networks importam este módulo
+    from verity.transaction_intelligence.domain.effects import Effects
+    from verity.transaction_intelligence.domain.networks import Network
 
 ALLOWED_CHAIN_ID = 31337  # ADR-0005: só Anvil local
 UINT256_MAX = 2**256 - 1
@@ -144,3 +149,5 @@ class Analysis:
     summary: Summary
     simulation: SimulationStatus
     limitations: tuple[Limitation, ...] = field(default=())
+    network: "Network | None" = None
+    effects: "Effects | None" = None  # permissões e movimentações pedidas pela chamada

@@ -38,6 +38,12 @@ Medir verdadeiros positivos, falsos positivos, verdadeiros negativos e falsos ne
 
 O motor grava `verification_latency` (tipo de entrada e faixa) e `verification_internal_error` em `shared_metric_counters`, sem identificador. Testes: `tests/unit/test_metrics_latency.py` e `tests/integration/test_verification_latency.py`.
 
+### Registro assinado: monitor e indicador (implementado em 2026-12-03)
+- Backend: `tests/unit/test_check_registry.py`. Documentos assinados com chave efêmera e rede simulada. Cobre validade, margem de 6 h e margem configurável, expirado com assinatura válida, ainda não vigente, validade acima de 24 h, payload adulterado, chave fora das âncoras, schema inválido, encadeamento e rollback, conflito de sequência, `previous_document_hash` errado, candidato sem renovação, publicado igual e diferente, 503, aplicação inacessível, só URL https e CLI sem material de chave. Resultado local em 2026-12-03: 31 aprovados.
+- Frontend: `src/test/registry_status.test.tsx` (classificação por motivo, indicador discreto quando vigente, código só em "Detalhes técnicos", aviso sobre fraude).
+- Workflow: `registry-monitor.yml` conferido com `actionlint` 1.7.7; ainda não executado no GitHub.
+### Laboratório e regressões do D-10 (implementado em 2026-12-03)
+- `security-lab.yml` (Juice Shop isolado, regressões da VERITY e relatório) reproduzido localmente: 194 casos aprovados. Matriz: `docs/security/d10-lab-test-matrix.md`. Ainda não executado no GitHub.
 ### Análise heurística de phishing (implementado em 2026-12-03)
 - Backend: `tests/unit/trust/test_phishing.py` (mensagem legítima, urgência com link, pedido de credencial e frase de aviso com negação, marcas e grafias alteradas, caractere Unicode confundível, links ofuscados e texto comum que não pode virar link, múltiplos links, domínio registrado, domínio ausente, registro indisponível ou expirado, mensagem sem URL, entrada acima do limite, limite de links, entradas adversariais, não alteração dos resultados existentes, falha do analisador, vocabulário vetado) e `tests/integration/test_phishing_api.py` (contrato aditivo, degradação sem registro, texto não registrado em log nem em banco).
 - Frontend: `apps/frontend/src/test/phishing_analysis.test.tsx` (painel, endereços como texto, estados dos itens intactos) e dois casos em `api.test.ts` (análise válida mantida; malformada descartada sem perder a verificação).

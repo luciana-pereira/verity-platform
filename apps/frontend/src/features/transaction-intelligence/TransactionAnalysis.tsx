@@ -15,9 +15,12 @@ import {
   RULE_TEXT,
   SAMPLE,
   explainCall,
+  formatAmount,
   formatNative,
   groupDigits,
+  movementText,
   paramLabel,
+  permissionText,
 } from "./content";
 import { type TransactionLinaContext, transactionGuide } from "./lina";
 
@@ -43,6 +46,13 @@ function AnalysisCard({ result }: { result: AnalysisResult }) {
   const notEvaluated = result.findings.filter((f) => f.outcome === "NOT_EVALUATED");
   const notTriggered = result.findings.filter((f) => f.outcome === "NOT_TRIGGERED");
   const summary = result.summary.highest_level as keyof typeof LEVEL_LABEL;
+  const understood = ["DECODED", "NO_OPERATION", "NATIVE_VALUE"].includes(result.call.decoding_status);
+  const permissions = result.permissions ?? [];
+  const movements = result.movements ?? [];
+  const { transaction } = result;
+  const nativeValue = transaction.value_display && transaction.value_unit
+    ? formatAmount({ raw: transaction.value, display: transaction.value_display, unit: transaction.value_unit })
+    : formatNative(transaction.value);
   return (
     <article className="result-card" aria-label="Análise da transação">
       <header className="result-header">
@@ -55,6 +65,26 @@ function AnalysisCard({ result }: { result: AnalysisResult }) {
           Parte da análise não pôde ser feita ({result.summary.not_evaluated.length} regras não avaliadas). O que não foi avaliado não conta a favor da transação.
         </p>
       )}
+      <h4>Resumo da operação</h4>
+      <dl className="result-meta">
+        <div><dt>Operação</dt><dd>{result.call.signature ?? (understood ? "Sem chamada de função" : "Não identificada")}</dd></div>
+        <div><dt>Rede</dt><dd>{result.network ? `${result.network.name} (chain ID ${result.network.chain_id})` : `chain ID ${transaction.chain_id}`}</dd></div>
+        <div>
+          <dt>Contrato chamado</dt>
+          <dd className="tx-mono">{result.contract?.address ?? transaction.to}</dd>
+        </div>
+        <div><dt>Perfil do contrato</dt><dd>{result.contract?.profile ? `${result.contract.profile.standard} (${result.contract.profile.symbol})` : "Sem perfil registrado: padrão não confirmado"}</dd></div>
+        <div><dt>Origem</dt><dd className="tx-mono">{transaction.from}</dd></div>
+        <div><dt>Valor nativo enviado</dt><dd>{transaction.value === "0" ? "Nenhum" : nativeValue}</dd></div>
+      </dl>
+      <h4>Movimentações pedidas ({movements.length})</h4>
+      {movements.length === 0
+        ? <p>{understood ? "Esta chamada não pede movimentação de valores." : "Não identificadas: os dados não foram interpretados."}</p>
+        : <ul className="reason-list">{movements.map((m, i) => <li key={`m-${i}`}>{movementText(m)}</li>)}</ul>}
+      <h4>Permissões concedidas ({permissions.length})</h4>
+      {permissions.length === 0
+        ? <p>{understood ? "Esta chamada não concede permissões." : "Não identificadas: os dados não foram interpretados, então nenhuma permissão pode ser descartada."}</p>
+        : <ul className="reason-list">{permissions.map((p, i) => <li key={`p-${i}`} className={p.unlimited ? "tx-permission-wide" : undefined}>{permissionText(p)}</li>)}</ul>}
       {result.call.params.length > 0 && (
         <dl className="result-meta">
           {result.call.params.map((p) => (
@@ -67,7 +97,6 @@ function AnalysisCard({ result }: { result: AnalysisResult }) {
       )}
       <dl className="result-meta">
         <div><dt>Modo</dt><dd>{result.mode === "STATIC" ? "Análise estática (sem simulação)" : "Simulação"}</dd></div>
-        <div><dt>Valor nativo</dt><dd>{formatNative(result.transaction.value)}</dd></div>
         <div><dt>Catálogo / regras</dt><dd>v{result.abi_catalog_version} / v{result.ruleset_version}</dd></div>
         <div><dt>Analisado em</dt><dd>{new Date(result.checked_at).toLocaleString("pt-BR")}</dd></div>
       </dl>
@@ -75,7 +104,7 @@ function AnalysisCard({ result }: { result: AnalysisResult }) {
         <p className="tx-undetermined">Simulação pedida, mas indisponível: nesta versão não há simulador, e nenhum resultado é inferido.</p>
       )}
 
-      <h4>Regras acionadas ({triggered.length})</h4>
+      <h4>Riscos identificados: regras acionadas ({triggered.length})</h4>
       {triggered.length === 0
         ? <p>Nenhuma regra acionada. Isso não quer dizer que a transação é segura.</p>
         : <ul className="tx-findings">{triggered.map((f) => <FindingItem key={f.rule_id} finding={f} />)}</ul>}

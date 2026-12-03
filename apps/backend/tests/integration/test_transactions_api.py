@@ -135,3 +135,50 @@ def test_the_catalog_lists_functions_rules_and_versions(make_client: ClientFacto
     assert [f["function_id"] for f in result["functions"]] == ["F-01", "F-02", "F-03", "F-06"]
     assert len(result["rules"]) == 23
     assert result["profiles"] == 0
+
+
+def test_response_lists_network_contract_permissions_and_amounts(
+        make_client: ClientFactory) -> None:
+    result = make_client().post(ANALYSES, json=body(value="1500000000000000000")).json()
+    assert result["network"] == {"chain_id": 31337, "name": "Anvil (rede local de teste)",
+                                 "native_symbol": "ETH", "native_decimals": 18,
+                                 "environment": "LOCAL_TEST"}
+    assert (result["transaction"]["value_display"], result["transaction"]["value_unit"]) == \
+        ("1.5", "ETH")
+    assert result["contract"] == {"address": TOKEN, "profile": None}
+    [permission] = result["permissions"]
+    assert permission == {"kind": "TOKEN_ALLOWANCE", "owner": SENDER, "grantee": OTHER,
+                          "contract": TOKEN,
+                          "amount": {"raw": str(MAX), "display": None, "unit": None},
+                          "unlimited": True, "confirmed": False}
+    [native] = result["movements"]
+    assert (native["kind"], native["from"], native["to"], native["amount"]["display"]) == \
+        ("NATIVE", SENDER, TOKEN, "1.5")
+
+
+def test_transfer_reports_the_token_movement_in_minimal_units(make_client: ClientFactory) -> None:
+    result = make_client().post(ANALYSES, json=body(data=transfer(OTHER, 25 * 10**18))).json()
+    assert result["permissions"] == []
+    assert result["movements"] == [{
+        "kind": "TOKEN", "from": SENDER, "to": OTHER, "contract": TOKEN,
+        "amount": {"raw": str(25 * 10**18), "display": None, "unit": None},
+        "confirmed": False}]
+
+
+def test_unknown_function_has_no_effects(make_client: ClientFactory) -> None:
+    data = "0x39509351" + "00" * 64
+    result = make_client().post(ANALYSES, json=body(data=data)).json()
+    assert result["call"]["decoding_status"] == "UNKNOWN_FUNCTION"
+    assert result["permissions"] == [] and result["movements"] == []
+    assert result["summary"]["undetermined"] is True
+
+
+@pytest.mark.parametrize("chain_id", [137, 56, 42161, 8453])
+def test_public_networks_are_still_rejected(make_client: ClientFactory, chain_id: int) -> None:
+    result = make_client().post(ANALYSES, json=body(chain_id=chain_id)).json()
+    assert (result["result"], result["reason_codes"]) == ("REJECTED", ["CHAIN_NOT_ALLOWED"])
+
+
+def test_the_catalog_lists_the_accepted_networks(make_client: ClientFactory) -> None:
+    result = make_client().get("/api/v1/transactions/catalog").json()
+    assert [n["chain_id"] for n in result["networks"]] == [31337]

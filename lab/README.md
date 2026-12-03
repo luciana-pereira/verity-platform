@@ -25,10 +25,11 @@ bkimminich/juice-shop@sha256:2765a26de7647609099a338d5b7f61085d95903c8703bb70f03
 - Rede própria `lab_net` com `internal: true`: o Docker não cria rota de saída para a internet.
 - **Não há `ports:`.** Uma rede `internal` não aceita porta publicada no host, então nada do laboratório é acessível pelo host nem por `127.0.0.1`. Só um container da mesma rede alcança a porta 3000, pelo nome do serviço `juice-shop`.
 - Sem volume persistente, sem credencial, sem variável vinda da VERITY e sem serviço da VERITY neste arquivo.
-- O executor dos testes é o serviço `lab-tests` (perfil `tests`, imagem de `lab/Dockerfile`), na mesma rede. A guarda de `lab/tests/conftest.py` só aceita o host `juice-shop` (`ALLOWED_HOSTS`) e recusa qualquer outro alvo. **Não há teste automatizado dessa guarda.**
+- O executor dos testes é o serviço `lab-tests` (perfil `tests`, imagem de `lab/Dockerfile`), na mesma rede. A guarda de `lab/tests/conftest.py` só aceita o host `juice-shop` (`ALLOWED_HOSTS`) e recusa qualquer outro alvo, inclusive a VERITY publicada; `lab/tests/test_lab_guard.py` testa essa guarda sem fazer requisição.
 - Todos os dados são sintéticos: o próprio conjunto de demonstração do Juice Shop (`NODE_ENV: ci`) e payloads de ataque públicos. Nenhuma conta, e-mail ou segredo real é usado.
 - `lab/` não é importado por `apps/backend` nem por `apps/frontend`, e a suíte da VERITY (`apps/backend/tests`) nunca inicia nem depende do Juice Shop.
-- O CI (`.github/workflows/ci.yml`) **não** executa o laboratório.
+- O laboratório **não faz parte da aplicação publicada**: não há tela, rota nem dado dele na imagem da VERITY (separação de 2026-12-03). Ele roda só no workflow `.github/workflows/security-lab.yml` (manual, em pull request que toque o laboratório e em push para `master`), que cria o alvo, confere o isolamento, executa os testes, roda as regressões da VERITY e publica o relatório (`lab/report.py`) como artifact. O `ci.yml` continua sem executar o laboratório.
+- Matriz de requisitos e evidências: `docs/security/d10-lab-test-matrix.md`.
 
 ## Ciclo de um achado
 
@@ -52,5 +53,6 @@ Os testes de regressão da VERITY correspondentes rodam fora do laboratório, em
 
 - Só dois achados. A matriz de ameaças sugerida pelo guia do desafio (acesso a outro perfil, entrada não validada, sessão expirada, segredo exposto no código de treino) não está coberta.
 - A prova "falha antes, passa depois" dos achados foi feita com scripts fora do repositório (`~/recovery/scripts/`), então **não é reproduzível a partir do repositório**. Tarefa aberta em `docs/delivery/d10-plan-until-2026-12-03.md`.
-- Não há teste de carga controlado nem teste automatizado do isolamento de rede.
+- Não há teste de carga controlado. O isolamento de rede é conferido pelo workflow (`docker network inspect` e `docker port`), não por um teste que tente sair para a internet.
+- O workflow ainda não foi executado no GitHub Actions; a execução local dos mesmos passos em 2026-12-03 está registrada na matriz.
 - Estas afirmações dependem de execução: nenhuma foi revalidada nesta revisão.

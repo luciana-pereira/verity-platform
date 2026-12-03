@@ -1,0 +1,112 @@
+name: Monitor do registro assinado
+# Verifica o registro assinado (deploy/registry/registry.json) e o que a aplicação publicada serve:
+# assinatura Ed25519 contra as âncoras públicas, validade, sequência e encadeamento
+# (previous_document_hash). Alerta quando falta menos que a margem (padrão 6 h), quando expirou,
+# quando é inválido ou quando o publicado difere do repositório.
+#
+# NÃO assina nada. A chave privada nunca está aqui, em Secrets, na imagem ou no backend: a
+# renovação continua na estação offline da custodiante (scripts/renew-registry.sh, ADR-0013).
+# O alerta é o job falhar (notificação do GitHub para quem acompanha o repositório) mais as
+# anotações e o resumo da execução. Agendamentos só rodam a partir do branch padrão.
+on:
+  schedule:
+    - cron: "17 * * * *" # de hora em hora; o GitHub pode atrasar execuções agendadas
+  workflow_dispatch:
+    inputs:
+      margin_hours:
+        description: "Antecedência do alerta, em horas (0 a 24)"
+        required: false
+        default: "6"
+  pull_request:
+    paths:
+      - "deploy/registry/**"
+      - "scripts/check-registry.py"
+      - ".github/workflows/registry-monitor.yml"
+  push:
+    branches: [master]
+    paths:
+      - "deploy/registry/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: registry-monitor-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.13.9" # Q-DEP-1
+  UV_NO_BUILD: "1"
+  PYTHONPATH: src:../../packages/trust-core/src
+  # Valores não secretos: variáveis do repositório, com padrão seguro.
+  REGISTRY_PUBLIC_URL: ${{ vars.REGISTRY_PUBLIC_URL || 'https://verity-vxp8.onrender.com' }}
+  MARGIN_HOURS: ${{ inputs.margin_hours || vars.REGISTRY_ALERT_MARGIN_HOURS || '6' }}
+
+jobs:
+  check:
+    name: Verificação do registro
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # o documento anterior vem do histórico (marca d'água e encadeamento)
+          persist-credentials: false
+      - name: Instala o uv (binário oficial, versão e SHA-256 conferidos)
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          require-checksums: true
+          enable-cache: false
+      - run: uv sync --frozen --no-build
+      - name: Documento anterior (para sequência e encadeamento)
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          file=deploy/registry/registry.json
+          case "$EVENT" in
+            pull_request) ref="origin/$BASE_REF" ;;
+            push) ref="$BEFORE" ;;
+            *) ref="$(git log -2 --format=%H -- "../../$file" | tail -1)" ;;
+          esac
+          if [ -n "$ref" ] && git cat-file -e "$ref:$file" 2>/dev/null; then
+            git show "$ref:$file" > "$RUNNER_TEMP/previous.json"
+            echo "PREVIOUS=$RUNNER_TEMP/previous.json" >> "$GITHUB_ENV"
+          else
+            echo "::notice::sem documento anterior no histórico; encadeamento não conferido"
+          fi
+      - name: Verifica o registro
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          args=(--margin-hours "$MARGIN_HOURS" --json-out "$RUNNER_TEMP/registry-check.json")
+          if [ -n "${PREVIOUS:-}" ]; then args+=(--previous "$PREVIOUS"); fi
+          # candidate só quando o PR altera deploy/registry/registry.json (scripts/registry-check-mode.sh).
+          mode="$(bash ../../scripts/registry-check-mode.sh "$EVENT" "$BASE_REF")"
+          echo "Modo de verificação: $mode"
+          case "$mode" in
+            # Candidato a publicação: precisa ser uma renovação válida do documento da base.
+            candidate) args+=(--candidate) ;;
+            # PR sem mudança no registro, ou push (deploy ainda não aconteceu): documento e
+            # encadeamento. Só no PR sem mudança no registro a expiração vira aviso (o estado
+            # continua EXPIRED); o push altera deploy/registry/** e é publicação: segue `fail`.
+            document)
+              if [[ "$EVENT" == "pull_request" ]]; then args+=(--expiry-policy warn); fi ;;
+            # Agendado ou manual: também o que a aplicação publicada está servindo.
+            published) args+=(--public-url "$REGISTRY_PUBLIC_URL") ;;
+            *) echo "::error::modo desconhecido: $mode"; exit 2 ;;
+          esac
+          uv run --frozen python ../../scripts/check-registry.py "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: registry-check
+          path: ${{ runner.temp }}/registry-check.json
+          if-no-files-found: ignore
+          retention-days: 30

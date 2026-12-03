@@ -257,21 +257,14 @@ code { font-size: 0.85em; color: var(--muted); }
 .header-page span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .header-actions { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
 .icon-button.menu-button { display: none; }
+/* Desktop: só a situação do registro, alinhada à direita, sem barra de navegação. */
+.desktop-status { display: flex; justify-content: flex-end; padding: 0.75rem var(--gutter) 0; }
 .icon-button {
   display: inline-grid; place-items: center; width: var(--control-h); height: var(--control-h); padding: 0;
   border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 .icon-button:hover { background: var(--surface-3); border-color: var(--border-strong); }
-
-.theme-switcher { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 999px; overflow: hidden; background: var(--surface); flex: none; }
-.theme-option {
-  display: inline-flex; align-items: center; gap: 0.4rem; min-height: var(--control-h); padding: 0.35rem 0.8rem;
-  border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--text-sm); cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-.theme-option:hover { background: var(--surface-3); }
-.theme-option[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); font-weight: 800; }
 
 .registry-chip {
   display: inline-block; max-width: 36rem; padding: 0.35rem 0.75rem; border-radius: 999px;
@@ -280,6 +273,12 @@ code { font-size: 0.85em; color: var(--muted); }
 }
 .registry-on::before { content: "● "; color: var(--ok-text); }
 .registry-off::before { content: "● "; color: var(--no-text); }
+a.registry-chip { color: inherit; text-decoration: none; }
+a.registry-chip:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Vigente: discreto, sem borda nem destaque. Fora disso: aviso visível, também em texto. */
+.registry-on { border-color: transparent; background: transparent; color: var(--muted); }
+.registry-off { border-color: var(--no-text); font-weight: 700; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 .app-body > main { flex: 1; width: 100%; max-width: var(--content-max); margin: 0 auto; padding: 1.5rem var(--gutter) 6.5rem; }
 .view > * + * { margin-top: 1.5rem; }
@@ -572,10 +571,6 @@ textarea { resize: vertical; min-height: 7rem; }
 .chat-form .primary-button { width: auto; margin-top: 0; min-height: var(--control-h); padding: 0.5rem 1rem; font-size: var(--text-sm); }
 
 /* ---------- Responsividade ---------- */
-@media (max-width: 1199px) {
-  .theme-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-  .theme-option { min-width: 2.75rem; justify-content: center; padding-inline: 0.5rem; }
-}
 
 @media (max-width: 1023px) {
   .app-shell { grid-template-columns: minmax(0, 1fr); }
@@ -591,7 +586,6 @@ textarea { resize: vertical; min-height: 7rem; }
 @media (max-width: 899px) {
   .app-header { flex-wrap: wrap; }
   .header-actions { display: contents; }
-  .theme-switcher { margin-left: auto; }
   .registry-chip { order: 3; flex: 1 1 100%; max-width: none; white-space: normal; border-radius: 12px; }
 }
 
@@ -635,16 +629,12 @@ textarea { resize: vertical; min-height: 7rem; }
   :root { --gutter: 0.75rem; }
   .app-header { gap: 0.5rem; padding-block: 0.4rem; }
   .header-page svg { display: none; }
-  .theme-option { min-width: 2.5rem; padding-inline: 0.3rem; }
   .registry-chip { padding: 0.25rem 0.6rem; font-size: 0.75rem; }
   .page-header { align-items: flex-start; }
   .page-header-icon { display: none; }
   .ir-table td { grid-template-columns: 5.5rem minmax(0, 1fr); }
 }
 
-@media (pointer: coarse) {
-  .theme-option { min-height: 2.75rem; }
-}
 
 @media (min-width: 1921px) {
   html { font-size: 112.5%; }

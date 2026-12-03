@@ -8,6 +8,7 @@ Este projeto foi desenvolvido para um desafio de hackathon do HackLab (`docs/del
 
 ## Sumário
 
+- [Avaliação do D-10](#avaliação-do-d-10)
 - [Problema e proposta de valor](#problema-e-proposta-de-valor)
 - [Público-alvo e jornadas](#público-alvo-e-jornadas)
 - [O que está implementado](#o-que-está-implementado)
@@ -24,6 +25,22 @@ Este projeto foi desenvolvido para um desafio de hackathon do HackLab (`docs/del
 - [Uso de IA no desenvolvimento](#uso-de-ia-no-desenvolvimento)
 - [Licenças e terceiros](#licenças-e-terceiros)
 - [Documentação](#documentação)
+
+## Avaliação do D-10
+
+Estado em 2026-12-03, **antes do deploy** desta branch. O que não tem evidência de execução está marcado como pendente.
+
+| Entregável | Onde | Evidência |
+|---|---|---|
+| Verificador "isto é oficial?" contra registro assinado | tela Verificação; `POST /api/v1/verifications` e `/verifications/message` | Testes locais. Em PRD o registro está **vencido** (503 `REGISTRY_EXPIRED`) até a custodiante renovar (`docs/operations/registry-renewal.md`) |
+| Monitor do registro (assinatura, validade, sequência, alerta com 6 h de antecedência) | `.github/workflows/registry-monitor.yml`, `scripts/check-registry.py` | Testes locais e execução local contra PRD. Ainda não rodou no GitHub Actions |
+| Analisador de phishing (heurístico, sem novo estado) | campo `analysis` da verificação de mensagem | Testes locais; falsos positivos e negativos não medidos |
+| Decodificador de transações em português | tela Transações; `POST /api/v1/transactions/analyses` | Testes locais. Só a rede local de teste (31337); redes públicas e simulação em espera |
+| Laboratório isolado e relatório de falhas | `lab/`, `.github/workflows/security-lab.yml`, `lab/findings/` | Reprodução local dos passos do workflow (194 casos aprovados). Ainda não rodou no GitHub Actions |
+| Correções com testes automatizados | `docs/security/d10-lab-test-matrix.md` | Regressões locais aprovadas; sem prova "falha antes" (as defesas já existiam) |
+| Defesas de base (rate limit, validação de entrada, segredos fora do código) | `shared/infrastructure/http_security.py`, `scripts/scan-secrets.py` | Testes locais e varredura de segredos sem achado |
+
+Validação em produção: `docs/delivery/prd-validation-checklist.md`. Situação de cada requisito: `docs/delivery/d10-completion-matrix.md`. Licenças: `docs/compliance/license-audit.md`, com os bloqueios B-1 a B-3 em aberto (ver [Licenças e terceiros](#licenças-e-terceiros)).
 
 ## Problema e proposta de valor
 
@@ -509,6 +526,11 @@ Quero deixar claro como a IA entrou neste projeto, e onde ela não entra.
 - Driver PostgreSQL: `psycopg` e `psycopg-binary` 3.3.9 são LGPL-3.0-only, usados como biblioteca e sem modificação; o wheel binário embute `libpq`, OpenSSL e outras bibliotecas com licenças próprias (`THIRD_PARTY_NOTICES.md`).
 - Mascote Lina: os 10 PNGs originais do kit oficial do Hacklab Glina estão em `apps/frontend/src/assets/lina/`, sem modificação (SHA-256 em `SOURCES.md`). Eles seguem os termos do kit (`LEIA-ME.txt`), **não** a licença MIT do repositório.
 - Dependências npm do frontend (138 pacotes no `package-lock.json`): React, React DOM e Scheduler (MIT) no build; as demais só em desenvolvimento, com licenças permissivas, exceto MPL-2.0 (copyleft fraco, por arquivo) em pacotes de desenvolvimento; inventário em `THIRD_PARTY_NOTICES.md`.
+
+- **Bloqueios de licença em aberto** (`docs/compliance/license-audit.md`). Nenhum deles foi resolvido e nada aqui declara conformidade jurídica:
+  - B-1: `psycopg` e `psycopg-binary` (LGPL-3.0-only) na imagem publicada (Q-LIC-1).
+  - B-2: interpretação dos itens 9.5 e 13.5 do edital (LGPL, MPL, ODbL e camadas do sistema operacional da imagem); exige resposta escrita da organização.
+  - B-3: política de publicação da base ODbL (CVM/BCB). O ETL não foi executado em modo `publish`.
 
 ## Documentação
 

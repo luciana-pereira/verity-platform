@@ -172,15 +172,18 @@ export function AppLayout({ theme, onThemeChange, status, views, renderChat }: A
       <div className="scrim" hidden={!drawerVisible} onClick={() => setDrawerOpen(false)} />
 
       <div className="app-body" inert={drawerVisible}>
-        <Header
-          active={view}
-          theme={theme}
-          onThemeChange={onThemeChange}
-          menuOpen={drawerVisible}
-          onToggleMenu={() => setDrawerOpen((current) => !current)}
-          sidebarId={SIDEBAR_ID}
-          status={status}
-        />
+        {isDrawer ? (
+          <Header
+            active={view}
+            menuOpen={drawerVisible}
+            onToggleMenu={() => setDrawerOpen((current) => !current)}
+            sidebarId={SIDEBAR_ID}
+            status={status}
+          />
+        ) : (
+          // Desktop: sem barra horizontal; a situação real do registro continua visível.
+          <div className="desktop-status">{status}</div>
+        )}
         <main id="conteudo" tabIndex={-1}>
           {VIEWS.map((entry) => (
             <div key={entry.id} className="view" id={entry.id === "inicio" ? "inicio" : undefined} hidden={entry.id !== view}>

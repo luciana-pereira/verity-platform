@@ -74,7 +74,7 @@ renew() {
     --deploy-dir "$WORK/registry" --key-dir "$WORK/keys" --passphrase-stdin >/dev/null
   chmod 755 "$WORK/registry"; chmod 644 "$WORK/registry"/*.json
 }
-absent_from_image() { ! docker exec "$APP" sh -c 'ls /app/signer /app/scripts /app/apps/backend/tests 2>/dev/null | grep -q .'; }
+absent_from_image() { ! docker exec "$APP" sh -c 'ls /app/signer /app/scripts /app/apps/backend/tests /app/lab 2>/dev/null | grep -q .'; }
 # Procura o cabeçalho PEM como linha inteira (existe só em chaves reais); o código que remove
 # chaves dos logs menciona a expressão, mas não é uma chave.
 no_private_key_in_image() {
@@ -123,7 +123,7 @@ check "3 triggers somente inserção da timeline ir_incident_events" equals "$(p
 check "trigger de incidente CLOSED terminal em ir_incidents" equals "$(psql_pg "select count(*) from pg_trigger where not tgisinternal and tgname = 'ir_incidents_closed_is_terminal'")" "1"
 check "10 triggers no total no PostgreSQL" equals "$(psql_pg 'select count(*) from pg_trigger where not tgisinternal')" "10"
 check "processo roda sem privilégio (uid 10001)" equals "$(docker exec "$APP" id -u)" "10001"
-check "sem signer, scripts nem testes na imagem" absent_from_image
+check "sem signer, scripts, testes nem laboratório na imagem" absent_from_image
 check "sem chave privada na imagem" no_private_key_in_image
 check "health check do Docker não está 'unhealthy'" not_unhealthy
 
@@ -136,6 +136,7 @@ check "CSP da API: default-src 'none'" equals "$(header content-security-policy)
 check "HSTS no ambiente publicado" equals "$(header strict-transport-security)" "max-age=31536000"
 check "sem cabeçalho server" test -z "$(header server)"
 check "documentação interativa desligada em demo-public" equals "$(http "$BASE/docs")" "404"
+check "achados do laboratório fora do produto (404)" equals "$(http "$BASE/api/v1/security-assurance/findings")" "404"
 check "registro assinado vigente (200)" equals "$(http "$BASE/api/v1/registry/current")" "200"
 check "registro na sequência 1" equals "$(jq_py "$WORK/body" "d['payload']['sequence']")" "1"
 verify URL_ORIGIN https://glina.example >/dev/null

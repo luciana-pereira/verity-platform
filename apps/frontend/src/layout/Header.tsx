@@ -1,13 +1,11 @@
 import type { ReactNode } from "react";
 import { Icon } from "../components/Icon";
-import { ThemeSwitcher } from "../components/ThemeSwitcher";
-import type { ThemeId } from "../theme";
 import { VIEWS, type ViewId } from "./navigation";
 
+// Barra superior das telas menores (menu em gaveta). No desktop ela não é montada: a navegação
+// fica só no menu lateral, que também tem o único seletor de tema da aplicação.
 interface HeaderProps {
   active: ViewId;
-  theme: ThemeId;
-  onThemeChange: (theme: ThemeId) => void;
   menuOpen: boolean;
   onToggleMenu: () => void;
   sidebarId: string;
@@ -15,7 +13,7 @@ interface HeaderProps {
   status: ReactNode;
 }
 
-export function Header({ active, theme, onThemeChange, menuOpen, onToggleMenu, sidebarId, status }: HeaderProps) {
+export function Header({ active, menuOpen, onToggleMenu, sidebarId, status }: HeaderProps) {
   const current = VIEWS.find((view) => view.id === active) ?? VIEWS[0];
   return (
     <header className="app-header">
@@ -33,10 +31,7 @@ export function Header({ active, theme, onThemeChange, menuOpen, onToggleMenu, s
         <Icon name={current.icon} size={18} />
         <span>{current.label}</span>
       </p>
-      <div className="header-actions">
-        {status}
-        <ThemeSwitcher theme={theme} onChange={onThemeChange} />
-      </div>
+      <div className="header-actions">{status}</div>
     </header>
   );
 }

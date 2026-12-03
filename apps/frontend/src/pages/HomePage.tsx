@@ -2,7 +2,7 @@
 // não há indicadores de uso (transações, incidentes) porque a aplicação não os fornece.
 import { Icon, type IconName } from "../components/Icon";
 import { Lina } from "../components/Lina";
-import { type RegistryView, formatRegistryDate } from "../components/RegistryChip";
+import { type RegistryView, describeRegistry, formatRegistryDate } from "../registryStatus";
 import { StatCard } from "../components/StatCard";
 import { linaGuide } from "../linaContext";
 
@@ -15,8 +15,8 @@ const SHORTCUTS: { href: string; icon: IconName; title: string; text: string; fe
 
 function protocolText(registry: RegistryView): { tone: "ok" | "warn" | "wait"; text: string } {
   if (registry === "loading") return { tone: "wait", text: "Protocolo de confiança: consultando" };
-  if (registry === "error") return { tone: "warn", text: "Protocolo de confiança: não foi possível confirmar" };
-  if (!registry.available) return { tone: "warn", text: "Protocolo de confiança: registro indisponível" };
+  const info = describeRegistry(registry);
+  if (info.tone === "warn") return { tone: "warn", text: `Protocolo de confiança: ${info.short.toLowerCase()}` };
   return { tone: "ok", text: "Protocolo de confiança ativo" };
 }
 
@@ -25,7 +25,7 @@ function RegistryOverview({ registry }: { registry: RegistryView }) {
   if (registry === "error" || !registry.available) {
     return (
       <div className="stat-grid">
-        <StatCard label="Registro assinado" value={registry === "error" ? "Não confirmado" : "Indisponível"} tone="warn" />
+        <StatCard label="Registro assinado" value={describeRegistry(registry).short} tone="warn" />
       </div>
     );
   }
