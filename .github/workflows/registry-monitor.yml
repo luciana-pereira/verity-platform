@@ -93,8 +93,11 @@ jobs:
           case "$mode" in
             # Candidato a publicação: precisa ser uma renovação válida do documento da base.
             candidate) args+=(--candidate) ;;
-            # PR sem mudança no registro, ou push (deploy ainda não aconteceu): documento e encadeamento.
-            document) ;;
+            # PR sem mudança no registro, ou push (deploy ainda não aconteceu): documento e
+            # encadeamento. Só no PR sem mudança no registro a expiração vira aviso (o estado
+            # continua EXPIRED); o push altera deploy/registry/** e é publicação: segue `fail`.
+            document)
+              if [[ "$EVENT" == "pull_request" ]]; then args+=(--expiry-policy warn); fi ;;
             # Agendado ou manual: também o que a aplicação publicada está servindo.
             published) args+=(--public-url "$REGISTRY_PUBLIC_URL") ;;
             *) echo "::error::modo desconhecido: $mode"; exit 2 ;;

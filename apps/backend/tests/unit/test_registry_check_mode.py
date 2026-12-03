@@ -119,3 +119,16 @@ def test_the_workflow_keeps_minimal_permissions_and_no_secrets() -> None:
                                     if not line.lstrip().startswith("#")).replace(
         "GITHUB_STEP_SUMMARY", "")
     assert "fetch-depth: 0" in WORKFLOW and "persist-credentials: false" in WORKFLOW
+
+
+def test_the_workflow_requests_warn_only_in_document_mode() -> None:
+    step = WORKFLOW.split("- name: Verifica o registro", 1)[1].split("- uses:", 1)[0]
+    assert WORKFLOW.count("--expiry-policy") == 1
+    document = step.split("document)", 1)[1].split(";;", 1)[0]
+    # warn só no PR sem mudança no registro; o push (publicação) segue a política padrão `fail`.
+    assert 'if [[ "$EVENT" == "pull_request" ]]; then args+=(--expiry-policy warn); fi' \
+        in document
+    for other in ("candidate)", "published)"):
+        branch = step.split(other, 1)[1].split(";;", 1)[0]
+        assert "--expiry-policy" not in branch
+
