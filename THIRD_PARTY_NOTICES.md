@@ -269,3 +269,9 @@ Versões, hashes de integridade e origem (registro npm) em `apps/frontend/packag
 | xmlchars | 2.2.0 | MIT | desenvolvimento |
 
 `pip-audit` 2.10.1 é executado via `uvx` e não faz parte do lock. Nenhuma fonte de terceiros está incluída: o frontend usa fontes do sistema. As imagens de terceiros são somente as da Lina, descritas acima. `npm audit` e `pip-audit` são executados manualmente e não fazem parte dos locks.
+## Dados abertos da CVM e do Banco Central
+- Conjuntos: Participantes Intermediários e Companhias Abertas (Comissão de Valores Mobiliários, `dados.cvm.gov.br`) e Processos de autorização (Banco Central do Brasil, `olinda.bcb.gov.br`).
+- Licença: Open Data Commons Open Database License (ODbL), identificada nos metadados dos portais em 2026-12-02 e 2026-12-03 (`odc-odbl`, http://www.opendefinition.org/licenses/odc-odbl).
+- Uso: a VERITY baixa os conjuntos em tempo de execução e mantém uma base derivada (`trust_reg_entities`). Nenhum dado das fontes está no repositório; os testes usam fixtures sintéticas.
+- Atribuição: dados da CVM e do Banco Central do Brasil, sob ODbL. A base derivada deve manter a atribuição e, se for redistribuída ou publicada como base, seguir a ODbL (compartilhamento pela mesma licença). Revisão jurídica pendente antes de qualquer redistribuição.
+- Detalhes: `docs/domain/regulatory-sources.md`.
