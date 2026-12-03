@@ -1,0 +1,160 @@
+name: Laboratório de segurança D-10
+# Laboratório isolado do Desafio 10, independente da aplicação publicada (PRD).
+# - Alvo único: o OWASP Juice Shop que este workflow cria, por imagem oficial fixada por digest,
+#   numa rede Docker `internal` (sem rota de saída) e sem portas publicadas (lab/compose.yaml).
+# - Nenhum teste aponta para a VERITY publicada, para a Glina, outras equipes ou terceiros; a
+#   guarda de lab/tests/conftest.py só aceita o host `juice-shop`.
+# - Nenhum segredo, banco ou serviço de produção é usado. Dados só sintéticos.
+# - Evidências (JUnit, estado dos contêineres e relatório) saem como artifact.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "lab/**"
+      - ".github/workflows/security-lab.yml"
+      - "apps/backend/tests/integration/test_sql_injection_regression.py"
+      - "apps/backend/tests/integration/test_http_hardening.py"
+      - "apps/frontend/src/test/xss_regression.test.tsx"
+  push:
+    branches: [master]
+    paths:
+      - "lab/**"
+      - ".github/workflows/security-lab.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.9" # Q-DEP-1
+  UV_NO_BUILD: "1"
+  LAB_IMAGE: bkimminich/juice-shop@sha256:2765a26de7647609099a338d5b7f61085d95903c8703bb70f03fcc4b12f0818d
+
+jobs:
+  lab:
+    name: Reprodução no alvo isolado (LAB-001, LAB-002)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: lab
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Confere que o alvo é a imagem oficial fixada por digest
+        run: |
+          grep -qxF "    image: ${LAB_IMAGE}" compose.yaml
+          if grep -nE '^\s*ports:' compose.yaml; then echo "::error::o laboratório não pode publicar portas"; exit 1; fi
+      - name: Prepara o ambiente isolado
+        run: |
+          docker compose -f compose.yaml pull juice-shop
+          docker compose -f compose.yaml build lab-tests
+          docker compose -f compose.yaml up -d juice-shop
+      - name: Confere o isolamento de rede antes de testar
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          network="$(docker inspect verity-lab-juice-shop --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}')"
+          internal="$(docker network inspect "$network" --format '{{.Internal}}')"
+          published="$(docker port verity-lab-juice-shop || true)"
+          {
+            echo "imagem: $(docker inspect verity-lab-juice-shop --format '{{.Config.Image}}')"
+            echo "rede: $network (internal=$internal)"
+            echo "portas publicadas: ${published:-nenhuma}"
+          } | tee "$RUNNER_TEMP/evidence/isolation.txt"
+          test "$internal" = "true"
+          test -z "$published"
+      - name: Executa os testes do laboratório (somente contra juice-shop)
+        run: |
+          docker compose -f compose.yaml run --rm \
+            -v "$RUNNER_TEMP/evidence:/evidence" lab-tests \
+            pytest -v -p no:cacheprovider --junitxml=/evidence/lab.xml tests/
+      - name: Registra o estado e remove todo o ambiente
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          docker compose -f compose.yaml ps -a > "$RUNNER_TEMP/evidence/containers.txt" 2>&1 || true
+          docker compose -f compose.yaml logs --no-color juice-shop > "$RUNNER_TEMP/evidence/juice-shop.log" 2>&1 || true
+          docker compose -f compose.yaml down -v --remove-orphans
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d10-lab-evidence
+          path: ${{ runner.temp }}/evidence
+          retention-days: 30
+
+  regression:
+    name: Regressões e defesas da VERITY
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Instala o uv (binário oficial, versão e SHA-256 conferidos)
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          require-checksums: true
+          enable-cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Varredura de segredos (árvore e histórico)
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          { python3 scripts/scan-secrets.py && python3 scripts/scan-secrets.py --history; } \
+            | tee "$RUNNER_TEMP/evidence/secret-scan.txt"
+      - name: Backend (SQL injection, rate limit, erros, segredos, API sem autenticação)
+        working-directory: apps/backend
+        run: |
+          uv sync --frozen --no-build
+          uv run --frozen pytest -p no:cacheprovider --junitxml="$RUNNER_TEMP/evidence/backend.xml" \
+            tests/integration/test_sql_injection_regression.py \
+            tests/integration/test_http_hardening.py \
+            tests/integration/test_database_failure.py \
+            tests/integration/test_incident_response_api.py \
+            tests/integration/test_security_assurance_api.py \
+            tests/unit/test_config.py tests/unit/test_logging.py tests/unit/test_scan_secrets.py
+      - name: Frontend (XSS persistente, LAB-002)
+        working-directory: apps/frontend
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          npx vitest run src/test/xss_regression.test.tsx \
+            --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/evidence/frontend.xml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d10-regression-evidence
+          path: ${{ runner.temp }}/evidence
+          retention-days: 30
+
+  report:
+    name: Relatório D-10
+    needs: [lab, regression]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/evidence
+      - name: Gera o relatório a partir do JUnit
+        run: |
+          status=0
+          python3 lab/report.py "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/d10-security-report.md" || status=$?
+          cat "$RUNNER_TEMP/d10-security-report.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d10-security-report
+          path: ${{ runner.temp }}/d10-security-report.md
+          retention-days: 90
