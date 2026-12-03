@@ -36,6 +36,7 @@ EXPECTED_TABLES = {
     "shared_audit_log", "shared_audit_checkpoints", "shared_outbox", "shared_processed_events",
     "shared_metric_counters", "trust_watermarks", "trust_active_incidents", "ir_incidents",
     "ir_incident_events", "alembic_version",
+    "trust_reg_datasets", "trust_reg_runs", "trust_reg_entities", "trust_reg_staging",
 }
 
 
@@ -71,7 +72,7 @@ def test_migrations_build_the_expected_schema_on_an_empty_database(
         checks = _scalars(engine, "SELECT conname FROM pg_constraint WHERE contype = 'c'")
         assert {"ck_audit_sequence_positive", "ck_outbox_integration_only"} <= checks
         versions = _scalars(engine, "SELECT version_num FROM alembic_version")
-        assert versions == {"0005_trust_active_incidents"}
+        assert versions == {"0006_regulatory_registry"}
     finally:
         engine.dispose()
 

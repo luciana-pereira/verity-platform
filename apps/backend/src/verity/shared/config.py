@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     # Instância única; o intervalo é em segundos.
     outbox_dispatcher_enabled: bool = False
     outbox_dispatch_interval_seconds: int = Field(default=5, ge=1, le=3600)
+    # Base cadastral regulatória (ADR-0022): idade, em dias, a partir da qual os dados são
+    # sinalizados como desatualizados. A última versão válida continua em uso.
+    regulatory_stale_after_days: int = Field(default=3, ge=1, le=60)
     # 128 KiB cobre o texto de 10 000 caracteres no pior caso (12 bytes por code point escapado).
     max_request_body_bytes: int = Field(default=131_072, ge=1_024, le=1_048_576)
 

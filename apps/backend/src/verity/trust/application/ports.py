@@ -1,10 +1,21 @@
 """Portas da aplicação Trust (DR-02). Implementações em `verity.trust.infrastructure`."""
 
+from datetime import datetime
 from typing import Protocol
 
+from verity.trust.application.regulatory_model import (
+    DatasetRow,
+    FetchedDataset,
+    ParsedDataset,
+    PublishCounts,
+    PublishedState,
+    RunSummary,
+)
+from verity.trust.domain.cadastral_evidence import RegulatoryMatch
 from verity.trust.domain.incident_projection import ActiveIncident
 from verity.trust.domain.model import SignedDocument, TrustAnchors, Watermark
 from verity.trust.domain.reason_codes import ReasonCode, VerificationState
+from verity.trust.domain.regulatory import Dataset, RegulatoryRecord
 
 
 class SourceUnavailableError(Exception):
@@ -42,6 +53,15 @@ class TrustStateStore(Protocol):
 class VerificationCounter(Protocol):
     def record(self, state: VerificationState, primary_reason: ReasonCode) -> None: ...
 
+
+class LatencyRecorder(Protocol):
+    """Latência e falhas internas por tipo de entrada, sem o valor consultado."""
+
+    def record(self, input_type: str, seconds: float) -> None: ...
+
+    def record_error(self, input_type: str) -> None: ...
+
+
 class ProjectionConflictError(Exception):
     """A linha da projeção mudou entre a leitura e a gravação (consumidor concorrente).
 
@@ -59,4 +79,48 @@ class ActiveIncidentStore(Protocol):
 
         Levanta `ProjectionConflictError` se outra escrita mudou a linha nesse intervalo.
         """
+        ...
+
+
+class RegulatoryFetcher(Protocol):
+    def fetch(self, dataset: Dataset) -> FetchedDataset:
+        """Baixa ou consulta a fonte oficial; levanta `RegulatoryError`."""
+        ...
+
+
+class RegulatoryParser(Protocol):
+    def parse(self, dataset: Dataset, content: bytes) -> ParsedDataset:
+        """Valida o formato e extrai só os campos aprovados; levanta `RegulatoryError`."""
+        ...
+
+
+class RegulatoryStore(Protocol):
+    def acquire(self, dataset: Dataset, run_id: str, now: datetime, lease_seconds: int) -> bool: ...
+
+    def release(self, dataset: Dataset, run_id: str) -> None: ...
+
+    def published(self, dataset: Dataset) -> PublishedState | None: ...
+
+    def start_run(self, run: RunSummary) -> None: ...
+
+    def finish_run(self, run: RunSummary) -> None:
+        """Grava o resultado da execução (e a auditoria) numa transação própria."""
+        ...
+
+    def stage(self, run: RunSummary, records: tuple[RegulatoryRecord, ...]) -> None: ...
+
+    def publish(self, run: RunSummary) -> PublishCounts:
+        """Aplica o staging à base publicada, move o ponteiro do conjunto, registra o
+        resultado e a auditoria e esvazia o staging, tudo em uma transação."""
+        ...
+
+    def discard_staging(self, run_id: str) -> None: ...
+
+
+class RegulatoryReadStore(Protocol):
+    def lookup(self, cnpj_full: str, cnpj_root: str) -> tuple[
+            tuple[RegulatoryMatch, ...], tuple[RegulatoryMatch, ...]]: ...
+
+    def datasets(self) -> tuple[DatasetRow, ...]:
+        """(conjunto, fonte, referência, atualização da fonte, publicação, último sucesso)."""
         ...

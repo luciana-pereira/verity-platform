@@ -506,6 +506,30 @@ textarea { resize: vertical; min-height: 7rem; }
 .ir-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.75rem; margin-top: 0.75rem; }
 .field-error { margin: 0.25rem 0 0; min-height: 1.1rem; font-size: var(--text-sm); font-weight: 700; color: var(--danger-text); }
 
+/* ---------- Roteiro dos primeiros 30 minutos (Resposta a incidentes). Estado sempre em texto. ---------- */
+.playbook { margin-top: 1.25rem; }
+.playbook-notice { text-align: left; }
+.playbook-clock { margin: 0.5rem 0 1rem; }
+.playbook-steps { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.75rem; }
+.playbook-step fieldset { min-width: 0; margin: 0; padding: 0.75rem 1rem 1rem; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
+.playbook-current fieldset { border-color: var(--accent); box-shadow: var(--glow); }
+.playbook-late fieldset { border-color: var(--no-text); }
+.playbook-done fieldset { border-color: var(--ok-text); }
+.playbook-step legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0 0.4rem; }
+.playbook-range { font-family: var(--font-mono); font-weight: 800; color: var(--accent-text); }
+.playbook-title { font-weight: 800; color: var(--heading); }
+.playbook-state { padding: 0.1rem 0.6rem; border: 1px solid currentColor; border-radius: 999px; font-size: var(--text-xs); font-weight: 800; }
+.playbook-state-done { color: var(--ok-text); }
+.playbook-state-late { color: var(--no-text); }
+.playbook-state-current { color: var(--info-text); }
+.playbook-state-pending { color: var(--muted); }
+.playbook-owner, .playbook-progress, .playbook-completion, .playbook-note { margin: 0.35rem 0; font-size: var(--text-sm); }
+.playbook-progress { color: var(--muted); }
+.playbook-subtitle { margin: 0.75rem 0 0.25rem; font-size: var(--text-sm); font-weight: 800; color: var(--heading); }
+.playbook-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
+.playbook-list label { display: flex; align-items: flex-start; gap: 0.6rem; min-height: 2.25rem; padding: 0.3rem 0; margin: 0; font-weight: 500; cursor: pointer; }
+.playbook-list input[type="checkbox"] { flex: none; margin-top: 0.15rem; }
+.playbook-note { padding: 0.5rem 0.75rem; border-left: 4px solid var(--warn-border); background: var(--warn-bg); border-radius: 8px; }
 /* ---------- Lina: botão flutuante e chat ---------- */
 .lina-fab {
   position: fixed; z-index: 55; right: max(var(--gutter), env(safe-area-inset-right)); bottom: max(1rem, env(safe-area-inset-bottom));

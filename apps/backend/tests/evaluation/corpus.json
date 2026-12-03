@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "note": "Corpus SINTETICO rotulado. Todos os dominios usam .example, os telefones e codigos sao de teste e o registro e o definido em registry.py. Nenhum dado real, de vitima ou de terceiros. 'truth' e o rotulo humano (ground truth) sobre o canal; 'expected_state' e o que o motor DEVERIA responder segundo o ADR-0009. 'known_gap' marca divergencias conhecidas entre o motor e o rotulo, com 'baseline_state' e 'baseline_reason' (o que o motor faz hoje); corrigir um gap exige atualizar o corpus de proposito.",
+  "truth_values": {
+    "LEGITIMATE": "canal institucional legitimo e vigente: deveria ser RECOGNIZED",
+    "NOT_LEGITIMATE": "nao e canal da instituicao (imitacao, desconhecido, malicioso sintetico): nunca RECOGNIZED",
+    "REVOKED": "foi legitimo e foi revogado: nunca RECOGNIZED",
+    "UNDETERMINABLE": "entrada invalida, nao suportada ou sem evidencia possivel: UNABLE_TO_CONFIRM",
+    "AMBIGUOUS": "o rotulo depende de politica nao definida: reportado a parte, fora de precisao e recall"
+  },
+  "known_gaps": {
+    "KG-EMAIL-LOCALPART-CASE": "a parte local do e-mail e comparada com diferenca de maiusculas; o mesmo endereco com outra caixa nao e reconhecido",
+    "KG-URL-NO-SCHEME": "host legitimo digitado sem esquema no tipo URL vira INPUT_INVALID",
+    "KG-BARE-DOMAIN-IN-MESSAGE": "dominio sem esquema em texto livre nao e extraido da mensagem",
+    "KG-OBFUSCATION": "enderecos ofuscados (hxxp, [.]) nao sao desfeitos na extracao",
+    "KG-NO-LINGUISTIC-ANALYSIS": "mensagem sem identificador verificavel (so engenharia social) nao gera sinal"
+  },
+  "identifier_cases": [
+    {"id": "dom-legit-01", "input_type": "DOMAIN", "value": "glina.example", "category": "legitimate", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "dom-legit-02", "input_type": "DOMAIN", "value": "GLINA.EXAMPLE", "category": "case_variant", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "dom-legit-03", "input_type": "DOMAIN", "value": "b\u00fccher.example", "category": "idn_legitimate", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "dom-legit-04", "input_type": "DOMAIN", "value": "xn--bcher-kva.example", "category": "idn_legitimate", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "dom-typo-01", "input_type": "DOMAIN", "value": "gl1na.example", "category": "typosquatting", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "dom-typo-02", "input_type": "DOMAIN", "value": "glinna.example", "category": "typosquatting", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "dom-typo-03", "input_type": "DOMAIN", "value": "glina-atendimento.example", "category": "typosquatting", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "dom-typo-04", "input_type": "DOMAIN", "value": "glina.exampel", "category": "typosquatting", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "dom-homo-01", "input_type": "DOMAIN", "value": "glina.ex\u0430mple", "category": "homograph", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "dom-sub-01", "input_type": "DOMAIN", "value": "glina.example.evil.example", "category": "misleading_subdomain", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "dom-sub-02", "input_type": "DOMAIN", "value": "www.glina.example", "category": "unregistered_subdomain", "truth": "AMBIGUOUS", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "dom-sub-03", "input_type": "DOMAIN", "value": "mail.glina.example", "category": "unregistered_subdomain", "truth": "AMBIGUOUS", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "dom-mal-01", "input_type": "DOMAIN", "value": "evil.example", "category": "malicious_synthetic", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "dom-mal-02", "input_type": "DOMAIN", "value": "secure-glina-login.example", "category": "malicious_synthetic", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "dom-bad-01", "input_type": "DOMAIN", "value": "not a domain!!", "category": "invalid_input", "truth": "UNDETERMINABLE", "expected_state": "UNABLE_TO_CONFIRM", "expected_reason": "INPUT_INVALID"},
+    {"id": "dom-bad-02", "input_type": "DOMAIN", "value": "atendimento@glina.example", "category": "wrong_type", "truth": "UNDETERMINABLE", "expected_state": "UNABLE_TO_CONFIRM", "expected_reason": "INPUT_INVALID"},
+
+    {"id": "url-legit-01", "input_type": "URL_ORIGIN", "value": "https://glina.example", "category": "legitimate", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "url-legit-02", "input_type": "URL_ORIGIN", "value": "https://glina.example/login?x=1#topo", "category": "path_query_fragment", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "url-legit-03", "input_type": "URL_ORIGIN", "value": "https://GLINA.example:443/", "category": "case_and_default_port", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "url-legit-04", "input_type": "URL_ORIGIN", "value": "https://portal.glina.example:8443/inicio", "category": "legitimate_subdomain_port", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "url-legit-05", "input_type": "URL_ORIGIN", "value": "glina.example", "category": "missing_scheme", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH", "known_gap": "KG-URL-NO-SCHEME", "baseline_state": "UNABLE_TO_CONFIRM", "baseline_reason": "INPUT_INVALID"},
+    {"id": "url-http-01", "input_type": "URL_ORIGIN", "value": "http://glina.example", "category": "insecure_scheme", "truth": "UNDETERMINABLE", "expected_state": "UNABLE_TO_CONFIRM", "expected_reason": "UNSUPPORTED_SCHEME"},
+    {"id": "url-typo-01", "input_type": "URL_ORIGIN", "value": "https://gl1na.example", "category": "typosquatting", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "url-sub-01", "input_type": "URL_ORIGIN", "value": "https://glina.example.evil.example/login", "category": "misleading_subdomain", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "url-path-01", "input_type": "URL_ORIGIN", "value": "https://evil.example/glina.example", "category": "legitimate_name_in_path", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "url-short-01", "input_type": "URL_ORIGIN", "value": "https://short.example/AbC123", "category": "url_shortener", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "url-homo-01", "input_type": "URL_ORIGIN", "value": "https://glina.ex\u0430mple/", "category": "homograph", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "url-ip-01", "input_type": "URL_ORIGIN", "value": "https://192.0.2.10/login", "category": "ip_address", "truth": "UNDETERMINABLE", "expected_state": "UNABLE_TO_CONFIRM", "expected_reason": "INPUT_INVALID"},
+    {"id": "url-mal-01", "input_type": "URL_ORIGIN", "value": "https://evil.example/", "category": "malicious_synthetic", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+
+    {"id": "em-legit-01", "input_type": "EMAIL", "value": "atendimento@glina.example", "category": "legitimate", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "em-legit-02", "input_type": "EMAIL", "value": "atendimento@GLINA.EXAMPLE", "category": "domain_case_variant", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "em-case-01", "input_type": "EMAIL", "value": "Atendimento@glina.example", "category": "local_part_case_variant", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH", "known_gap": "KG-EMAIL-LOCALPART-CASE", "baseline_state": "NOT_RECOGNIZED", "baseline_reason": "NO_MATCH"},
+    {"id": "em-rev-01", "input_type": "EMAIL", "value": "antigo@glina.example", "category": "revoked", "truth": "REVOKED", "expected_state": "NOT_RECOGNIZED", "expected_reason": "CHANNEL_REVOKED"},
+    {"id": "em-typo-01", "input_type": "EMAIL", "value": "atendimento@gl1na.example", "category": "typosquatting", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "em-typo-02", "input_type": "EMAIL", "value": "atendimento@glina.example.evil.example", "category": "misleading_subdomain", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "em-typo-03", "input_type": "EMAIL", "value": "atendimento@glina-suporte.example", "category": "typosquatting", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "em-mal-01", "input_type": "EMAIL", "value": "suporte@evil.example", "category": "malicious_synthetic", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "em-other-01", "input_type": "EMAIL", "value": "outro@glina.example", "category": "unlisted_mailbox_on_legitimate_domain", "truth": "AMBIGUOUS", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "em-bad-01", "input_type": "EMAIL", "value": "isto-nao-e-email", "category": "invalid_input", "truth": "UNDETERMINABLE", "expected_state": "UNABLE_TO_CONFIRM", "expected_reason": "INPUT_INVALID"},
+
+    {"id": "ph-legit-01", "input_type": "PHONE_TEST", "value": "+5511999990000", "category": "legitimate", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "ph-legit-02", "input_type": "PHONE_TEST", "value": "+55 11 99999-0000", "category": "formatted", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "ph-other-01", "input_type": "PHONE_TEST", "value": "+5511888880000", "category": "unknown_number", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "ph-bad-01", "input_type": "PHONE_TEST", "value": "abc", "category": "invalid_input", "truth": "UNDETERMINABLE", "expected_state": "UNABLE_TO_CONFIRM", "expected_reason": "INPUT_INVALID"},
+
+    {"id": "code-ok-01", "input_type": "INSTITUTION_REFERENCE_CODE", "value": "GLN202611", "category": "valid_code", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "code-ok-02", "input_type": "INSTITUTION_REFERENCE_CODE", "value": "gln-2026-11", "category": "formatted_code", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "expected_reason": "EXACT_MATCH"},
+    {"id": "code-none-01", "input_type": "INSTITUTION_REFERENCE_CODE", "value": "GLN999999", "category": "nonexistent_code", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+    {"id": "code-rev-01", "input_type": "INSTITUTION_REFERENCE_CODE", "value": "GLN202510", "category": "revoked_code", "truth": "REVOKED", "expected_state": "NOT_RECOGNIZED", "expected_reason": "CHANNEL_REVOKED"},
+    {"id": "code-pre-01", "input_type": "INSTITUTION_REFERENCE_CODE", "value": "XYZ202611", "category": "unknown_prefix", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
+
+    {"id": "wal-01", "input_type": "WALLET", "value": "0x1111111111111111111111111111111111111111", "category": "no_flow_implemented", "truth": "UNDETERMINABLE", "expected_state": "UNABLE_TO_CONFIRM", "expected_reason": "INPUT_TYPE_NOT_SUPPORTED"},
+    {"id": "wal-02", "input_type": "WALLET", "value": "isto-nao-e-carteira", "category": "invalid_input", "truth": "UNDETERMINABLE", "expected_state": "UNABLE_TO_CONFIRM", "expected_reason": "INPUT_TYPE_NOT_SUPPORTED"}
+  ],
+  "message_cases": [
+    {"id": "msg-legit-01", "text": "Ola! Sua solicitacao foi atendida. Detalhes em https://glina.example/pedidos. Duvidas: atendimento@glina.example. Codigo GLN202611.", "message_label": "LEGITIMATE", "expected_identifiers": [
+      {"input_type": "URL_ORIGIN", "value_normalized": "https://glina.example", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED"},
+      {"input_type": "EMAIL", "value_normalized": "atendimento@glina.example", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED"},
+      {"input_type": "INSTITUTION_REFERENCE_CODE", "value_normalized": "GLN202611", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED"}]},
+    {"id": "msg-legit-02", "text": "Em caso de duvida ligue para +55 11 99999-0000 em horario comercial.", "message_label": "LEGITIMATE", "expected_identifiers": [
+      {"input_type": "PHONE_TEST", "value_normalized": "+5511999990000", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED"}]},
+    {"id": "msg-legit-03", "text": "Acesse glina.example para atualizar seu cadastro.", "message_label": "LEGITIMATE", "expected_identifiers": [
+      {"input_type": "DOMAIN", "value_normalized": "glina.example", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED", "known_gap": "KG-BARE-DOMAIN-IN-MESSAGE"}]},
+    {"id": "msg-phish-01", "text": "URGENTE: sua conta sera bloqueada hoje. Confirme seus dados em https://glina.example.evil.example/login agora.", "message_label": "PHISHING", "expected_identifiers": [
+      {"input_type": "URL_ORIGIN", "value_normalized": "https://glina.example.evil.example", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED"}]},
+    {"id": "msg-phish-02", "text": "Atualize seu cadastro em https://gl1na.example antes do prazo.", "message_label": "PHISHING", "expected_identifiers": [
+      {"input_type": "URL_ORIGIN", "value_normalized": "https://gl1na.example", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED"}]},
+    {"id": "msg-phish-03", "text": "Responda para antigo@glina.example com seus dados bancarios.", "message_label": "PHISHING", "expected_identifiers": [
+      {"input_type": "EMAIL", "value_normalized": "antigo@glina.example", "truth": "REVOKED", "expected_state": "NOT_RECOGNIZED"}]},
+    {"id": "msg-phish-04", "text": "Clique para receber seu bonus: https://short.example/AbC123", "message_label": "PHISHING", "expected_identifiers": [
+      {"input_type": "URL_ORIGIN", "value_normalized": "https://short.example", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED"}]},
+    {"id": "msg-phish-05", "text": "Envie sua senha e o codigo recebido por SMS por aqui para liberar seu investimento.", "message_label": "PHISHING", "expected_identifiers": [], "known_gap": "KG-NO-LINGUISTIC-ANALYSIS"},
+    {"id": "msg-phish-06", "text": "Veja https://glina.example e ligue para +5511888880000 para confirmar.", "message_label": "PHISHING", "expected_identifiers": [
+      {"input_type": "URL_ORIGIN", "value_normalized": "https://glina.example", "truth": "LEGITIMATE", "expected_state": "RECOGNIZED"},
+      {"input_type": "PHONE_TEST", "value_normalized": "+5511888880000", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED"}]},
+    {"id": "msg-phish-07", "text": "Confirme em hxxps://glina[.]example[.]evil[.]example/login", "message_label": "PHISHING", "expected_identifiers": [
+      {"input_type": "URL_ORIGIN", "value_normalized": "https://glina.example.evil.example", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "known_gap": "KG-OBFUSCATION"}]},
+    {"id": "msg-phish-08", "text": "Acesse www.glina-suporte.example agora.", "message_label": "PHISHING", "expected_identifiers": [
+      {"input_type": "URL_ORIGIN", "value_normalized": "https://www.glina-suporte.example", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED"}]}
+  ]
+}

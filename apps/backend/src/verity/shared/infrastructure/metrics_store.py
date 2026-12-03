@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from verity.shared.infrastructure.db import MetricCounterRow
@@ -21,3 +22,18 @@ def increment(
     row.count += 1
     session.flush()
     return row.count
+
+def latency_counts(session: Session, input_type: str | None = None) -> dict[str, int]:
+    """Soma, por faixa, as contagens de latência de todos os dias (opcionalmente de um tipo)."""
+    rows = session.execute(
+        select(MetricCounterRow.label_key, MetricCounterRow.count)
+        .where(MetricCounterRow.metric == "verification_latency")
+    ).all()
+    totals: dict[str, int] = {}
+    for key, count in rows:
+        labels = dict(part.split("=", 1) for part in key.split(","))
+        if input_type is not None and labels.get("input_type") != input_type:
+            continue
+        bucket = labels["bucket"]
+        totals[bucket] = totals.get(bucket, 0) + count
+    return totals

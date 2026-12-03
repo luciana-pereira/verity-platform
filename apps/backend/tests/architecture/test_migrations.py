@@ -16,6 +16,7 @@ EXPECTED_CHAIN = [
     "0003_incident_response",
     "0004_incident_closed_terminal",
     "0005_trust_active_incidents",
+    "0006_regulatory_registry",
 ]
 
 

@@ -5,12 +5,14 @@ para a mensagem inteira: só cada identificador recebe estado.
 """
 
 import logging
+import time
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 from typing import Final
 
 from verity.shared.kernel.clock import ClockPort
-from verity.trust.application.ports import VerificationCounter
+from verity.trust.application.ports import LatencyRecorder, VerificationCounter
 from verity.trust.application.registry_state import RegistryStatus, TrustRegistryState
 from verity.trust.application.verification import VerifyIdentifier
 from verity.trust.domain.extraction import ExtractedIdentifier, extract
@@ -21,6 +23,8 @@ from verity.trust.domain.model import (
     MessageVerificationResult,
 )
 from verity.trust.domain.normalization import NormalizationError, normalize
+from verity.trust.domain.phishing import PhishingAnalyzer
+from verity.trust.domain.phishing_model import PhishingAnalysis
 from verity.trust.domain.policy import MESSAGE_ACTION, NO_IDENTIFIER_ACTION, unable
 from verity.trust.domain.ports import UrlParserPort
 from verity.trust.domain.reason_codes import ReasonCode, VerificationState
@@ -30,18 +34,26 @@ logger = logging.getLogger(__name__)
 MAX_MESSAGE_LENGTH: Final = 10_000  # P-TR-05 (D-2B-2)
 MAX_IDENTIFIERS: Final = 20  # P-TR-06 (D-2B-2)
 _CHANNEL_TYPES: Final = HOST_TYPES | {ChannelType.PHONE_TEST}
+MESSAGE_INPUT_TYPE: Final = "MESSAGE_TEXT"  # rótulo da métrica de latência
 
 
 class VerifyMessage:
     def __init__(self, verifier: VerifyIdentifier, state: TrustRegistryState,
-                 parser: UrlParserPort, clock: ClockPort, counter: VerificationCounter) -> None:
+                 parser: UrlParserPort, clock: ClockPort, counter: VerificationCounter,
+                 latency: LatencyRecorder | None = None,
+                 timer: Callable[[], float] = time.perf_counter,
+                 analyzer: PhishingAnalyzer | None = None) -> None:
+        self._analyzer = analyzer
         self._verifier = verifier
         self._state = state
         self._parser = parser
         self._clock = clock
         self._counter = counter
+        self._latency = latency
+        self._timer = timer
 
     def execute(self, text: str) -> MessageVerificationResult:
+        started = self._timer()
         now = self._clock.now()
         try:
             result = self._verify(text, now)
@@ -49,17 +61,22 @@ class VerifyMessage:
             logger.error("message verification failed",
                          extra={"error_type": type(error).__name__})
             result = self._empty((ReasonCode.REGISTRY_UNAVAILABLE,), now)
+            if self._latency is not None:
+                self._latency.record_error(MESSAGE_INPUT_TYPE)
         # D-2B-11: um incremento por item; sem itens, um pelo aviso principal.
         for item in result.items:
             self._counter.record(item.result.state, item.result.reason_codes[0])
         if not result.items and result.state is not None:
             self._counter.record(result.state, result.notices[0])
+        if self._latency is not None:
+            self._latency.record(MESSAGE_INPUT_TYPE, self._timer() - started)
         return result
 
     @staticmethod
-    def _empty(notices: tuple[ReasonCode, ...], now: datetime) -> MessageVerificationResult:
+    def _empty(notices: tuple[ReasonCode, ...], now: datetime,
+               analysis: PhishingAnalysis | None = None) -> MessageVerificationResult:
         return MessageVerificationResult((), notices, VerificationState.UNABLE_TO_CONFIRM, now,
-                                         NO_IDENTIFIER_ACTION)
+                                         NO_IDENTIFIER_ACTION, analysis)
 
     def _verify(self, text: str, now: datetime) -> MessageVerificationResult:
         if len(text) > MAX_MESSAGE_LENGTH:
@@ -78,11 +95,23 @@ class VerifyMessage:
                 truncated = True
                 break
             items.append(item)
+        analysis = self._analyze(text, items, status)
         if not items:
-            return self._empty((ReasonCode.NO_IDENTIFIER_FOUND,), now)
+            return self._empty((ReasonCode.NO_IDENTIFIER_FOUND,), now, analysis)
         notices = (ReasonCode.IDENTIFIERS_TRUNCATED,) if truncated else ()
         return MessageVerificationResult(tuple(_mark_code_mismatch(items)), notices, None, now,
-                                         MESSAGE_ACTION)
+                                         MESSAGE_ACTION, analysis)
+
+    def _analyze(self, text: str, items: list[MessageItem],
+                 status: RegistryStatus) -> PhishingAnalysis | None:
+        """Falha da análise complementar nunca derruba nem altera a verificação."""
+        if self._analyzer is None:
+            return None
+        try:
+            return self._analyzer.analyze(text, items, status.document is not None)
+        except Exception as error:
+            logger.error("phishing analysis failed", extra={"error_type": type(error).__name__})
+            return None
 
     def _item(self, candidate: ExtractedIdentifier, status: RegistryStatus,
               now: datetime) -> tuple[tuple[ChannelType, str], MessageItem]:

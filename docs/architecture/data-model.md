@@ -431,6 +431,27 @@ erDiagram
   }
 ```
 
+### Base institucional regulatória (implementada, migration `0006_regulatory_registry`)
+Pertence a Trust & Identity (ADR-0022). Fonte de dados: CVM e BCB (ODbL); sem dados pessoais.
+```mermaid
+erDiagram
+  trust_reg_datasets ||--o{ trust_reg_runs : executa
+  trust_reg_datasets ||--o{ trust_reg_entities : publica
+  trust_reg_runs ||--o{ trust_reg_staging : carrega
+  trust_reg_entities {
+    text dataset PK
+    text source_record_key PK
+    text cnpj_root
+    text cnpj_full "anulável (BCB só informa a raiz)"
+    text legal_name
+    text regulatory_status_raw
+    text absent_since "registro que sumiu da fonte"
+  }
+```
+- Identidade: `dataset` + `source_record_key`. O CNPJ é atributo; a raiz não identifica.
+- Restrição: `cnpj_full` nulo ou com os 8 primeiros dígitos iguais a `cnpj_root`.
+- Índices: `cnpj_full`, `cnpj_root` e (`source`, `regulatory_status_raw`).
+- `trust_reg_datasets` guarda a versão publicada e o lease de concorrência; `trust_reg_runs` guarda o histórico (hash, contagens, código de erro); `trust_reg_staging` é esvaziada ao fim de cada execução.
 ## 4. Restrições (planned)
 | ID | Tabela | Restrição | Origem |
 |---|---|---|---|

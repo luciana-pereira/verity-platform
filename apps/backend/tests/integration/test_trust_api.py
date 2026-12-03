@@ -124,7 +124,9 @@ def test_counters_store_state_and_primary_reason_only(env: Env,
     env.verify("DOMAIN", "absent.example")
     env.verify("DOMAIN", "absent.example")
     with sessions() as session:
-        rows = {(r.label_key, r.count) for r in session.query(MetricCounterRow)}
+        # só o contador de estados: a latência tem métricas próprias (test_verification_latency.py)
+        rows = {(r.label_key, r.count) for r in
+                session.query(MetricCounterRow).filter_by(metric="verification_completed")}
     assert rows == {("reason_code=EXACT_MATCH,state=RECOGNIZED", 1),
                     ("reason_code=NO_MATCH,state=NOT_RECOGNIZED", 2)}
 
