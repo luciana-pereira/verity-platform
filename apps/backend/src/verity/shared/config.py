@@ -43,8 +43,11 @@ class Settings(BaseSettings):
     # cliente o forjaria. Vazio: não usa cabeçalho de borda.
     client_ip_header: Literal["cf-connecting-ip", "true-client-ip"] | None = None
     # Security Assurance (D-10): diretório com os documentos `LAB-*.md` do laboratório isolado,
-    # exibidos só leitura em /api/v1/security-assurance/findings. Ausente ou vazio: lista vazia,
-    # nunca um erro (a rota pública nunca falha por falta desse conteúdo opcional).
+    # servidos só leitura em /api/v1/security-assurance/findings. Diretório ausente ou vazio:
+    # lista vazia, nunca um erro.
+    # Separação PRD x laboratório (2026-12-03): a rota só é montada com este campo definido, e
+    # nunca em `demo-public`. O laboratório roda no GitHub Actions (`security-lab.yml`), fora do
+    # produto; a imagem publicada não leva `lab/`.
     security_findings_path: Path | None = None
     # Incident Response: API administrativa em /api/v1/admin/incidents. O projeto ainda não tem
     # autenticação, sessões nem papéis (ADR-0011 planejado), então a API só é montada quando este
@@ -66,6 +69,9 @@ class Settings(BaseSettings):
         if self.app_env == "demo-public" and self.incident_admin_api_enabled:
             raise ValueError("the incident admin API has no authentication yet (ADR-0011) and "
                              "cannot be enabled when APP_ENV=demo-public")
+        if self.app_env == "demo-public" and self.security_findings_path is not None:
+            raise ValueError("security lab findings are not part of the published product and "
+                             "cannot be served when APP_ENV=demo-public")
         return self
 
     @field_validator("database_url")

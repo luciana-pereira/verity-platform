@@ -1,4 +1,7 @@
-"""API pública de Security Assurance (D-10): visão só leitura dos achados do laboratório."""
+"""API de Security Assurance (D-10): visão só leitura dos achados do laboratório.
+Desde 2026-12-03 a rota não faz parte do produto publicado: só é montada com
+`security_findings_path` explícito e é recusada em `demo-public` (separação PRD x laboratório).
+"""
 
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -54,12 +57,21 @@ def test_lists_the_two_real_findings_with_no_invented_content(make_client: Clien
     assert lab_002["asvs_refs"] == ["V1.2.1", "V1.2.3", "V1.3.1"]
 
 
-def test_without_a_configured_path_the_list_is_empty_not_an_error(
-    make_client: ClientFactory,
-) -> None:
-    response = make_client().get(FINDINGS)
-    assert response.status_code == 200
-    assert response.json() == {"lab_status": "ACTIVE", "findings": []}
+def test_without_a_configured_path_the_route_does_not_exist(make_client: ClientFactory) -> None:
+    assert make_client().get(FINDINGS).status_code == 404
+
+
+def test_the_published_product_refuses_to_serve_lab_findings(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="not part of the published product"):
+        Settings(app_env="demo-public", database_url=f"sqlite:///{tmp_path / 'x.db'}",
+                 security_findings_path=REPO_FINDINGS_DIR)
+
+
+def test_the_published_product_has_no_lab_route(make_client: ClientFactory) -> None:
+    client = make_client(app_env="demo-public")
+    assert client.get(FINDINGS).status_code == 404
+    paths = {getattr(route, "path", "") for route in client.app.routes}  # type: ignore[attr-defined]
+    assert not any("security-assurance" in path for path in paths)
 
 
 def test_a_missing_directory_also_yields_an_empty_list(

@@ -8,7 +8,6 @@ import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -242,9 +241,9 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     app.state.outbox_runner = _build_outbox_runner(settings, clock, sessions)
     app.state.transactions = TransactionApi(analyze=AnalyzeTransaction(keccak256),
                                             keccak=keccak256, clock=clock.now)
-    findings_dir = settings.security_findings_path or Path("/nonexistent-security-findings")
-    app.state.security_assurance = SecurityAssuranceApi(
-        findings=ListFindings(MarkdownFindingSource(findings_dir)))
+    if settings.security_findings_path is not None:  # nunca em demo-public (Settings)
+        app.state.security_assurance = SecurityAssuranceApi(
+            findings=ListFindings(MarkdownFindingSource(settings.security_findings_path)))
     app.state.lina_chat = LinaChatApi(answer=AnswerChatMessage())
     hsts = settings.app_env == "demo-public"  # HTTPS só no ambiente publicado
     app.add_exception_handler(RequestValidationError, validation_error_handler)
@@ -291,7 +290,9 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     app.include_router(health_router)
     app.include_router(trust_router)
     app.include_router(transactions_router)
-    app.include_router(security_assurance_router)
+    if settings.security_findings_path is not None:
+        # Achados do laboratório: só em ambiente local ou de teste, por opção explícita.
+        app.include_router(security_assurance_router)
     app.include_router(lina_chat_router)
     if settings.incident_admin_api_enabled:
         # Sem autenticação (ADR-0011 ainda não implementado): só montada por opção explícita.
