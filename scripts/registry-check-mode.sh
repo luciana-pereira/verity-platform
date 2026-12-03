@@ -18,7 +18,7 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo candidate; exit 0;
 
 case "$event" in
   pull_request)
-    if [ -z "$base_ref" ]; then echo candidate; exit 0; fi
+    if [[ -z "$base_ref" ]]; then echo candidate; exit 0; fi
     git -C "$root" diff --quiet "origin/$base_ref...HEAD" -- "$file" 2>/dev/null
     case "$?" in
       0) echo document ;;   # registro igual ao da base: mudança só em script, workflow etc.

@@ -2,7 +2,12 @@
 Só biblioteca padrão. Não inventa resultado: requisito sem teste executado aparece como
 "não executado"; teste ausente do JUnit aparece como "sem resultado".
 Uso: python3 lab/report.py <diretório com *.xml> <saída.md>
+
+Os dois caminhos só são aceitos dentro do repositório ou de RUNNER_TEMP, depois de resolvidos
+(`..`, caminho absoluto e links simbólicos); cada XML lido também precisa estar, depois de
+resolvido, dentro do diretório informado.
 """
+import os
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -49,9 +54,81 @@ class Case:
         return f"{self.suite}::{self.name}"
 
 
+REPO = Path(__file__).resolve().parents[1]
+
+
+class UnsafePathError(ValueError):
+    """Caminho vazio, com byte nulo, fora dos diretórios autorizados ou com alvo inseguro."""
+
+
+def allowed_roots() -> tuple[str, ...]:
+    """Onde o relatório lê e grava: o repositório e, no GitHub Actions, RUNNER_TEMP."""
+    roots = [os.fspath(REPO)]
+    runner_temp = os.environ.get("RUNNER_TEMP")
+    if runner_temp:
+        roots.append(runner_temp)
+    return tuple(os.path.realpath(root) for root in roots if os.path.isdir(root))
+
+
+def _inside(path: str, roots: tuple[str, ...]) -> bool:
+    return any(os.path.commonpath([root, path]) == root for root in roots)
+
+
+def _text(raw: str | os.PathLike[str]) -> str:
+    text = os.fspath(raw)
+    if not text or "\x00" in text:
+        raise UnsafePathError("caminho vazio ou inválido")
+    return text
+
+
+def safe_input_dir(raw: str | os.PathLike[str], roots: tuple[str, ...]) -> Path:
+    real = os.path.realpath(_text(raw))  # resolve `..` e links simbólicos
+    if not _inside(real, roots):
+        raise UnsafePathError("diretório de evidências fora dos diretórios autorizados")
+    if not os.path.isdir(real):
+        raise UnsafePathError("diretório de evidências inexistente")
+    return Path(real)
+
+
+def safe_output_file(raw: str | os.PathLike[str], roots: tuple[str, ...]) -> Path:
+    absolute = os.path.abspath(_text(raw))
+    name = os.path.basename(absolute)
+    if name in ("", ".", ".."):
+        raise UnsafePathError("nome de arquivo inválido")
+    parent = os.path.realpath(os.path.dirname(absolute))
+    if not os.path.isdir(parent) or not _inside(parent, roots):
+        raise UnsafePathError("diretório de saída fora dos diretórios autorizados")
+    target = os.path.join(parent, name)
+    if os.path.lexists(target) and (os.path.islink(target) or not os.path.isfile(target)):
+        raise UnsafePathError("o destino não pode ser link simbólico nem diretório")
+    return Path(target)
+
+
+def write_text_safely(path: Path, text: str) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    descriptor = os.open(path, flags, 0o644)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def evidence_files(directory: Path) -> list[Path]:
+    """XMLs do diretório já validado. Um arquivo (ou link) que resolva para fora dele recusa o
+    relatório inteiro: evidência fora do lugar não é lida nem ignorada em silêncio."""
+    base = (os.path.realpath(directory),)
+    files: list[Path] = []
+    for candidate in sorted(directory.glob("**/*.xml")):
+        real = os.path.realpath(candidate)
+        if not _inside(real, base) or not os.path.isfile(real):
+            raise UnsafePathError(f"evidência fora do diretório informado: {candidate.name}")
+        files.append(Path(real))
+    return files
+
+
 def read_cases(directory: Path) -> list[Case]:
+    """Só recebe diretórios já validados por `safe_input_dir`."""
     cases: list[Case] = []
-    for path in sorted(directory.glob("**/*.xml")):
+    for path in evidence_files(directory):
         root = ET.parse(path).getroot()  # noqa: S314 - XML gerado pelo próprio workflow
         for case in root.iter("testcase"):
             if case.find("failure") is not None:
@@ -99,12 +176,19 @@ def render(cases: list[Case]) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], roots: tuple[str, ...] | None = None) -> int:
     if len(argv) != 3:
         print(__doc__)
         return 2
-    cases = read_cases(Path(argv[1]))
-    Path(argv[2]).write_text(render(cases), encoding="utf-8")
+    roots = allowed_roots() if roots is None else tuple(os.path.realpath(r) for r in roots)
+    try:
+        evidence = safe_input_dir(argv[1], roots)
+        output = safe_output_file(argv[2], roots)
+        cases = read_cases(evidence)
+    except UnsafePathError as error:
+        print(f"erro: caminho recusado ({error})", file=sys.stderr)
+        return 2
+    write_text_safely(output, render(cases))
     failed = any(c.outcome in ("failed", "error") for c in cases)
     return 1 if failed or not cases else 0
 
