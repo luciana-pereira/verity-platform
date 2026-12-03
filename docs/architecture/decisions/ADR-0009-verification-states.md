@@ -25,3 +25,13 @@ Esta nota acrescenta regras sem alterar as decisões acima.
 - Validade máxima inicial do registro de 24 horas e TTL de cache de 5 minutos são parâmetros de projeto configuráveis, não garantias medidas (`specs/trust-verification/design.md`).
 - **Mensagem colada (`MESSAGE_TEXT`)**: a mensagem como um todo nunca recebe estado positivo; cada identificador extraído recebe seu próprio estado. Se nenhum identificador for encontrado, o resultado é `UNABLE_TO_CONFIRM` com `NO_IDENTIFIER_FOUND`, o que não indica fraude.
 - **Código de referência institucional (`INSTITUTION_REFERENCE_CODE`)**: `RECOGNIZED` significa apenas que o código consta do registro; não prova que a mensagem que o contém veio da instituição.
+
+## Nota — 2026-12-02 (decisão D1: completude e sinais de ameaça)
+Esta nota acrescenta campos sem alterar os três estados nem as regras acima.
+- Os únicos estados de veredito continuam `RECOGNIZED`, `NOT_RECOGNIZED` e `UNABLE_TO_CONFIRM`. Não são criados estados como `OFFICIAL_CHANNEL_VERIFIED`, `HIGH_RISK`, `REPORTED_MALICIOUS`, `PARTIAL_ANALYSIS`, `SIGNATURE_INVALID`, `REGISTRY_EXPIRED` ou `INVALID_INPUT`.
+- **Reconhecimento institucional e avaliação de risco são dimensões distintas.** O estado diz só se o registro assinado reconhece o identificador. O risco aparece em campos separados, sem mudar o estado.
+- Campos novos da resposta (propostos; implementação futura):
+  - `completeness`: `COMPLETE` ou `PARTIAL`. `PARTIAL` quando alguma fonte consultada falhou ou não foi consultada; lista as fontes indisponíveis com o horário da tentativa.
+  - `threat_signals`: lista de sinais com tipo, fonte, horário e referência da evidência (por exemplo, ocorrência em lista de ameaças, permissão de alto risco). Um sinal exige evidência concreta de fonte nomeada; a ausência de sinal não significa segurança.
+- Correspondência com os termos que surgiram no planejamento: `OFFICIAL_CHANNEL_VERIFIED` = `RECOGNIZED`; `SIGNATURE_INVALID` e `REGISTRY_EXPIRED` = `UNABLE_TO_CONFIRM` com o motivo já existente; `INVALID_INPUT` = `UNABLE_TO_CONFIRM` com `INPUT_INVALID`; `PARTIAL_ANALYSIS` = `completeness: PARTIAL`; `REPORTED_MALICIOUS` e `HIGH_RISK` = `threat_signals`.
+- Falha de fonte externa nunca vira `RECOGNIZED` e não vira `NOT_RECOGNIZED` por si só (o estado `NOT_RECOGNIZED` continua exigindo registro válido consultado). Nenhum texto de interface chama alguém ou algo de fraude ou golpe.

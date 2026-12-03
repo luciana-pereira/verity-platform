@@ -15,3 +15,6 @@ O seletor de 4 bytes identifica a assinatura da função, não o padrão do cont
 - Cobertura deliberadamente pequena e verificável; cada nova função exige nova versão do catálogo, regras e testes.
 - Mensagens precisam explicar quando a interpretação não foi confirmada.
 - Contratos sintéticos de teste (perfis) dependem de tarefa futura aprovada para `contracts/`.
+
+## Nota — 2026-12-02 (decisão D4: ABI externa como evidência adicional)
+Esta nota acrescenta uma regra sem alterar o catálogo fechado. Uma ABI obtida de fonte externa (Sourcify, ADR-0021) pode ser mostrada como **decodificação auxiliar**, rotulada como fonte externa, e nunca amplia o catálogo, nunca confirma o padrão do contrato (a semântica continua exigindo `ContractProfile`) e nunca é prova de legitimidade. Seletor fora do catálogo continua `UNKNOWN_FUNCTION` para as regras de risco.
