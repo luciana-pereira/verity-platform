@@ -68,7 +68,9 @@ test("nenhum componente usa dangerouslySetInnerHTML (a defesa não depende de sa
     import("../components/ResultCard"),
     import("../components/Lina"),
     import("../components/Logo"),
-    import("../components/ThemeSwitcher"),
+    import("../components/PhishingAnalysisPanel"),
+    import("../layout/Sidebar"),
+    import("../layout/Header"),
   ]);
   for (const mod of modules) {
     for (const exported of Object.values(mod)) {

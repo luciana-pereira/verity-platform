@@ -1,23 +1,25 @@
-import type { RegistryStatus } from "../api";
+// Indicador da situação do registro assinado. Vigente: discreto. Qualquer outra situação: aviso
+// claro, diferenciando vencido, recusado, ainda não vigente, indisponível e sem conexão.
+import { type RegistryView, describeRegistry, formatRegistryDate } from "../registryStatus";
 
-export type RegistryView = RegistryStatus | "loading" | "error";
-
-export function formatRegistryDate(iso: string): string {
-  return new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
-}
+export type { RegistryView };
+export { formatRegistryDate };
 
 export function RegistryChip({ status }: { status: RegistryView }) {
-  if (status === "loading") return <span className="registry-chip">Consultando o registro…</span>;
-  if (status === "error") {
-    // Falha de rede ou resposta fora do contrato: nunca exibido como registro vigente.
-    return <span className="registry-chip registry-off">Não foi possível confirmar o registro assinado</span>;
-  }
-  if (!status.available) {
-    return <span className="registry-chip registry-off">Registro assinado indisponível</span>;
+  const info = describeRegistry(status);
+  if (info.kind === "LOADING") return <span className="registry-chip">{info.short}</span>;
+  if (info.kind === "VALID") {
+    return (
+      <a className="registry-chip registry-on" href="#registro" title={info.detail} data-registry={info.kind}>
+        {info.short}
+        <span className="visually-hidden">: {info.detail}</span>
+      </a>
+    );
   }
   return (
-    <span className="registry-chip registry-on">
-      Registro assinado vigente · sequência {status.payload.sequence} · válido até {formatRegistryDate(status.payload.expires_at)}
-    </span>
+    <a className="registry-chip registry-off" href="#registro" data-registry={info.kind}>
+      {info.short}
+      <span className="visually-hidden">. Toque para ver detalhes.</span>
+    </a>
   );
 }

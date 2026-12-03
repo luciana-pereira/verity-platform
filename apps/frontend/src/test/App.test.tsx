@@ -62,7 +62,7 @@ test("mensagem sem identificador mostra o aviso e o estado", () => {
 test("fluxo Instituição: consulta o canal e mostra o resultado com a Lina explicando", async () => {
   const fetchMock = routeFetch({ "/api/v1/registry/current": () => registryOk, "/api/v1/verifications": () => jsonResponse(recognized) });
   renderVerification();
-  expect(await screen.findByText(/Registro assinado vigente · sequência 2/)).toBeTruthy();
+  expect(await screen.findByText(/Registro assinado vigente, sequência 2/)).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: /Instituição/ }));
   fireEvent.change(screen.getByLabelText("Tipo de identificador"), { target: { value: "DOMAIN" } });
   fireEvent.change(screen.getByLabelText("Valor recebido"), { target: { value: "glina.example" } });
@@ -97,7 +97,7 @@ test("serviço indisponível: mensagem de não confirmação, sem resultado inve
     "/api/v1/verifications/message": () => { throw new TypeError("offline"); },
   });
   renderVerification();
-  expect(await screen.findByText("Registro assinado indisponível")).toBeTruthy();
+  expect((await screen.findAllByText("Verificação indisponível")).length).toBeGreaterThan(0);
   fireEvent.change(screen.getByLabelText("Cole a mensagem que recebeu"), { target: { value: "oi" } });
   fireEvent.click(screen.getByRole("button", { name: /Verificar agora/ }));
   expect(await screen.findByText(/O serviço de verificação não respondeu/)).toBeTruthy();
@@ -129,7 +129,7 @@ test("registro com resposta 200 inválida: não quebra a página nem mostra regi
     "/api/v1/verifications": () => jsonResponse(recognized),
   });
   renderVerification();
-  expect(await screen.findByText("Não foi possível confirmar o registro assinado")).toBeTruthy();
+  expect((await screen.findAllByText("Sem conexão com a verificação")).length).toBeGreaterThan(0);
   expect(screen.queryByText(/Registro assinado vigente/)).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: /Instituição/ }));
   fireEvent.change(screen.getByLabelText("Valor recebido"), { target: { value: "https://glina.example" } });
@@ -140,11 +140,14 @@ test("registro com resposta 200 inválida: não quebra a página nem mostra regi
 test("três temas: troca e persiste o tema escolhido", () => {
   routeFetch({ "/api/v1/registry/current": () => registryOk });
   render(<App />);
-  for (const [label, id] of [["Escuro", "dark"], ["Alto contraste", "contrast"], ["Claro", "light"]] as const) {
-    fireEvent.click(screen.getByRole("button", { name: label }));
+  // Um único controle de tema: o seletor do menu lateral.
+  const select = screen.getByLabelText("Tema") as HTMLSelectElement;
+  expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["Claro", "Escuro", "Alto contraste"]);
+  for (const id of ["dark", "contrast", "light"] as const) {
+    fireEvent.change(select, { target: { value: id } });
     expect(document.documentElement.dataset.theme).toBe(id);
     expect(window.localStorage.getItem("verity-theme")).toBe(id);
-    expect(screen.getByRole("button", { name: label }).getAttribute("aria-pressed")).toBe("true");
+    expect(select.value).toBe(id);
   }
 });
 

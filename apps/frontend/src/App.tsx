@@ -3,7 +3,6 @@ import { fetchRegistryStatus } from "./api";
 import { RegistryChip, type RegistryView } from "./components/RegistryChip";
 import { IncidentResponse } from "./features/incident-response/IncidentResponse";
 import { LinaChat } from "./features/lina-chat/LinaChat";
-import { SecurityAssurance } from "./features/security-assurance/SecurityAssurance";
 import { TransactionAnalysis } from "./features/transaction-intelligence/TransactionAnalysis";
 import { AppLayout } from "./layout/AppLayout";
 import { AboutPage } from "./pages/AboutPage";
@@ -34,7 +33,6 @@ export function App() {
         transacoes: <TransactionAnalysis />,
         incidentes: <IncidentResponse />,
         registro: <RegistryPage registry={registry} />,
-        laboratorio: <SecurityAssurance />,
         sobre: <AboutPage />,
       }}
       renderChat={({ onClose }) => <LinaChat onClose={onClose} />}

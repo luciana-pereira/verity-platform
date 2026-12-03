@@ -48,15 +48,6 @@ export const VIEWS = [
     description: "Situação do registro assinado consultado pela VERITY.",
   },
   {
-    id: "laboratorio",
-    label: "Laboratório",
-    icon: "flask",
-    hash: "#seguranca-lab",
-    aliases: ["#laboratorio"],
-    title: "Laboratório",
-    description: "Evidências de segurança produzidas no laboratório isolado.",
-  },
-  {
     id: "sobre",
     label: "Sobre",
     icon: "info",
