@@ -33,3 +33,9 @@ Lina apresenta mensagens pré-aprovadas selecionadas por estado e `reason_codes`
   - não aparece se a IA estiver desligada, lenta, com erro ou com a saída reprovada.
 - **Escape:** o texto é sempre exibido como texto, nunca como HTML.
 - **Revisão humana:** o texto gerado não passa pela revisão humana por mensagem (QA-I18N-03). Isso é declarado como limitação.
+
+## Emenda — 2026-12-04 (ADR-0027: Lina conversacional)
+- A explicação dos resultados de verificação e de análise continua determinística, por estado e `reason_codes`.
+- O chat da Lina pode gerar respostas conversacionais pelo Gemini só com `LINA_CHAT_AI_ENABLED=true` e o Gemini configurado. Cada resposta gerada é rotulada como IA, sem valor de verificação.
+- Sem IA, ou com o provedor indisponível, o chat usa o catálogo revisado deste ADR, rotulado como tal.
+- Pedidos para decidir autenticidade ou segurança continuam recusados pelo catálogo, sem consultar o modelo.

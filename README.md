@@ -428,6 +428,17 @@ Variáveis, só no backend: `GEMINI_API_ENABLED` (padrão `false`), `GEMINI_API_
 - **Rota:** `POST /api/v1/lina/evidence-summaries`.
 - **Privacidade, limites, ativação local e no Render:** `docs/operations/lina-ai-summary.md`.
 
+### Lina conversacional (ADR-0027; desligada por padrão)
+Com `LINA_CHAT_AI_ENABLED=true` e o Gemini da seção anterior configurado, o chat da Lina passa a conversar em linguagem natural sobre a VERITY.
+- **Mesma integração:** usa a mesma porta, o mesmo adaptador e as mesmas variáveis `GEMINI_*`.
+- **Memória curta:** só no servidor e só em memória, por conversa, até 30 minutos.
+- **Privacidade:** dados pessoais detectados são removidos antes do envio.
+- **Rótulo:** cada resposta gerada é marcada como IA.
+- **Sem IA ou com falha:** o chat responde pelo catálogo revisado, com aviso.
+- **Sem decisões:** pedidos para decidir autenticidade ou segurança continuam recusados sem consultar o modelo.
+
+Detalhes, limites e privacidade: `docs/operations/lina-conversational.md`.
+
 ### Incidentes em modo público (ADR-0025, proposto; desligado por padrão)
 
 Com `INCIDENT_PUBLIC_READ_ENABLED=true`, a consulta de incidentes fica aberta e criar ou alterar exige `Authorization: Bearer <token>`. O servidor guarda só o SHA-256 do token (`INCIDENT_ADMIN_TOKEN_SHA256`).
