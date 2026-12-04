@@ -130,17 +130,21 @@ export function analyzeTransaction(request: AnalysisRequest): Promise<AnalysisRe
 
 // ---- Redes e consulta on-chain somente leitura (ADR-0005 emenda D3, ADR-0020) ----
 
-export type ReadAvailability = "AVAILABLE" | "NOT_CONFIGURED" | "TEMPORARILY_UNAVAILABLE" | "LOCAL_ONLY";
-export interface NetworkInfo extends NetworkView { read: ReadAvailability }
+// DISABLED (ADR-0026): rede fora de EVM_RPC_ENABLED_CHAINS; não recebe consultas.
+export type ReadAvailability = "AVAILABLE" | "NOT_CONFIGURED" | "TEMPORARILY_UNAVAILABLE" | "DISABLED" | "LOCAL_ONLY";
+// `enabled` e `configured` (ADR-0026) são null na rede local e opcionais para versões anteriores.
+export interface NetworkInfo extends NetworkView { read: ReadAvailability; enabled?: boolean | null; configured?: boolean | null }
 export interface NetworkList { networks: NetworkInfo[] }
 
-const READS: readonly unknown[] = ["AVAILABLE", "NOT_CONFIGURED", "TEMPORARILY_UNAVAILABLE", "LOCAL_ONLY"];
+const READS: readonly unknown[] = ["AVAILABLE", "NOT_CONFIGURED", "TEMPORARILY_UNAVAILABLE", "DISABLED", "LOCAL_ONLY"];
+const optionalFlag = (value: unknown) => value === undefined || value === null || typeof value === "boolean";
 
 export function isNetworkList(value: unknown): value is NetworkList {
   return isRecord(value) && Array.isArray(value.networks) && value.networks.length > 0
     && value.networks.every((n) => isRecord(n) && Number.isInteger(n.chain_id) && typeof n.name === "string"
       && typeof n.native_symbol === "string" && Number.isInteger(n.native_decimals)
-      && (n.environment === "LOCAL_TEST" || n.environment === "PUBLIC_MAINNET") && READS.includes(n.read));
+      && (n.environment === "LOCAL_TEST" || n.environment === "PUBLIC_MAINNET") && READS.includes(n.read)
+      && optionalFlag(n.enabled) && optionalFlag(n.configured));
 }
 
 export function fetchNetworks(): Promise<NetworkList> {
@@ -171,6 +175,28 @@ export interface OnChainFacts {
   rpc_role: "PRIMARY" | "SECONDARY";
   attempts: number;
   duration_ms: number;
+  // ADR-0026: gás e taxas em wei (texto decimal) e cabeçalho do bloco. Opcionais para versões
+  // anteriores do backend; null quando a rede não informou o campo.
+  tx_type?: number | null;
+  gas_limit?: string | null;
+  gas_price?: string | null;
+  max_fee_per_gas?: string | null;
+  max_priority_fee_per_gas?: string | null;
+  effective_gas_price?: string | null;
+  execution_fee?: string | null;
+  execution_fee_display?: string | null;
+  l1_fee?: string | null;
+  fee_unit?: string;
+  block?: OnChainBlock | null;
+}
+export interface OnChainBlock {
+  number: string;
+  hash: string;
+  timestamp: string;
+  time: string;
+  gas_used: string;
+  gas_limit: string;
+  transaction_count: number;
 }
 interface LookupBase {
   source: "PUBLIC_NETWORK_READ";
@@ -193,6 +219,22 @@ export interface LookupUnavailable extends LookupBase { result: "UNAVAILABLE"; r
 export type LookupResponse = LookupFound | LookupNotFound | LookupUnavailable | RejectedResult;
 
 const DIGITS = /^(0|[1-9][0-9]*)$/;
+const BLOCK_HASH = /^0x[0-9a-f]{64}$/;
+const WEI_FIELDS = ["gas_limit", "gas_price", "max_fee_per_gas", "max_priority_fee_per_gas",
+  "effective_gas_price", "execution_fee", "l1_fee"] as const;
+
+function optionalDigits(value: unknown): boolean {
+  return value === undefined || value === null || (typeof value === "string" && DIGITS.test(value));
+}
+
+function isBlock(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  return isRecord(value) && typeof value.number === "string" && DIGITS.test(value.number)
+    && typeof value.hash === "string" && BLOCK_HASH.test(value.hash) && typeof value.time === "string"
+    && typeof value.gas_used === "string" && DIGITS.test(value.gas_used)
+    && typeof value.gas_limit === "string" && DIGITS.test(value.gas_limit)
+    && Number.isInteger(value.transaction_count);
+}
 
 export function isLookupResponse(value: unknown): value is LookupResponse {
   if (!isRecord(value)) return false;
@@ -207,6 +249,7 @@ export function isLookupResponse(value: unknown): value is LookupResponse {
   return isRecord(chain) && ["SUCCESS", "REVERTED", "PENDING"].includes(chain.status as string)
     && typeof chain.from === "string" && typeof chain.value === "string" && DIGITS.test(chain.value)
     && typeof chain.latest_block === "string" && (chain.rpc_role === "PRIMARY" || chain.rpc_role === "SECONDARY")
+    && WEI_FIELDS.every((key) => optionalDigits(chain[key])) && isBlock(chain.block)
     && Array.isArray(value.events) && typeof value.unknown_logs === "number"
     && (value.analysis === null || isAnalysisResponse(value.analysis));
 }

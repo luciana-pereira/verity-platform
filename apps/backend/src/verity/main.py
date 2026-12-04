@@ -383,7 +383,8 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
     analyze = AnalyzeTransaction(keccak256)
     # ADR-0020: um adaptador por rede pública da D3, configurado só por variáveis do backend.
     reader = chain_reader or build_chain_reader(settings.evm_rpc_urls(),
-                                                settings.evm_rpc_allowed_host_set())
+                                                settings.evm_rpc_allowed_host_set(),
+                                                enabled_chains=settings.evm_rpc_enabled_chain_set())
     # ADR-0021: ABI do Sourcify só como decodificação auxiliar; desligada sem SOURCIFY_ENABLED.
     external = ExternalAbiDecoder(reader, SourcifyClient() if settings.sourcify_enabled else None,
                                   keccak256, clock.now,

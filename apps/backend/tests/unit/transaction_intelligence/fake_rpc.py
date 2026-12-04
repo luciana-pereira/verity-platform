@@ -16,6 +16,7 @@ SPENDER = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
 TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 APPROVAL_TOPIC = "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925"
 MAX_HEX = "f" * 64
+BLOCK_HASH = "0x" + "cd" * 32
 
 
 def word(address: str) -> str:
@@ -28,18 +29,29 @@ def approve_input(spender: str = SPENDER, amount_hex: str = MAX_HEX) -> str:
 
 def default_tx(**overrides: Any) -> dict[str, Any]:
     tx = {"hash": TX_HASH, "from": SENDER, "to": TOKEN, "value": "0x0",
-          "input": approve_input(), "nonce": "0x7", "blockNumber": "0x64"}
+          "input": approve_input(), "nonce": "0x7", "blockNumber": "0x64",
+          "blockHash": BLOCK_HASH, "gas": "0x186a0", "gasPrice": "0x3b9aca00",
+          "maxFeePerGas": "0x77359400", "maxPriorityFeePerGas": "0x3b9aca00", "type": "0x2"}
     tx.update(overrides)
     return tx
 
 
 def default_receipt(**overrides: Any) -> dict[str, Any]:
     receipt = {"transactionHash": TX_HASH, "status": "0x1", "blockNumber": "0x64",
-               "gasUsed": "0xb4c8", "logs": [{
+               "gasUsed": "0xb4c8", "blockHash": BLOCK_HASH,
+               "effectiveGasPrice": "0x3b9aca00", "logs": [{
                    "address": TOKEN, "topics": [APPROVAL_TOPIC, word(SENDER), word(SPENDER)],
                    "data": "0x" + MAX_HEX}]}
     receipt.update(overrides)
     return receipt
+
+
+def default_block(**overrides: Any) -> dict[str, Any]:
+    block = {"number": "0x64", "hash": BLOCK_HASH, "timestamp": "0x6553f100",
+             "gasUsed": "0x1c9c380", "gasLimit": "0x1c9c380",
+             "transactions": ["0x" + "01" * 32, TX_HASH]}
+    block.update(overrides)
+    return block
 
 
 class FakeNode:
@@ -53,6 +65,7 @@ class FakeNode:
         self.receipt = default_receipt() if receipt is None else receipt
         self.code = code
         self.latest = latest
+        self.block: dict[str, Any] | None = default_block()
         self.calls: list[str] = []
         self.fail: Callable[[str], tuple[int, bytes] | None] | None = None
         self.unknown_hash = False
@@ -82,6 +95,9 @@ class FakeNode:
             result = self.storage.get((address, slot), "0x" + "0" * 64)
         elif method == "eth_blockNumber":
             result = hex(self.latest)
+        elif method == "eth_getBlockByNumber":
+            assert request["params"][1] is False  # só o cabeçalho, nunca transações completas
+            result = self.block
         else:  # um nó real aceitaria; o adaptador nunca deve pedir
             raise AssertionError(f"unexpected method {method}")
         return 200, json.dumps({"jsonrpc": "2.0", "id": request["id"],
