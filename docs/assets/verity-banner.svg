@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
+  <title id="title">VERITY by OneMind</title>
+  <desc id="desc">Banner do projeto VERITY by OneMind: confiança verificável antes do clique, do compartilhamento e da assinatura.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1f3a"/>
+      <stop offset="0.55" stop-color="#123a6b"/>
+      <stop offset="1" stop-color="#0e6b73"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.05" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="320" fill="url(#bg)"/>
+  <rect width="1280" height="320" fill="url(#grid)"/>
+  <!-- trilha de verificação: nós ligados, como evidências encadeadas -->
+  <g stroke="#5eead4" stroke-opacity="0.35" stroke-width="2" fill="none">
+    <path d="M820 70 L930 120 L1040 80 L1150 140 L1230 100"/>
+    <path d="M860 250 L960 200 L1070 240 L1180 190"/>
+    <path d="M930 120 L960 200 M1040 80 L1070 240 M1150 140 L1180 190"/>
+  </g>
+  <g fill="#5eead4">
+    <circle cx="820" cy="70" r="5"/><circle cx="930" cy="120" r="6"/><circle cx="1040" cy="80" r="5"/>
+    <circle cx="1150" cy="140" r="6"/><circle cx="1230" cy="100" r="4"/><circle cx="860" cy="250" r="4"/>
+    <circle cx="960" cy="200" r="6"/><circle cx="1070" cy="240" r="5"/><circle cx="1180" cy="190" r="5"/>
+  </g>
+  <!-- escudo com marca de verificação -->
+  <g transform="translate(96 76)">
+    <path d="M84 0 L168 30 V92 C168 140 132 178 84 196 C36 178 0 140 0 92 V30 Z" fill="url(#shield)"/>
+    <path d="M84 16 L154 41 V92 C154 132 124 164 84 180 C44 164 14 132 14 92 V41 Z" fill="#0b1f3a" fill-opacity="0.85"/>
+    <path d="M50 98 L76 124 L122 74" fill="none" stroke="#5eead4" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g font-family="Inter, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+    <text x="312" y="146" font-size="76" font-weight="800" fill="#ffffff" letter-spacing="6">VERITY</text>
+    <text x="316" y="184" font-size="26" font-weight="600" fill="#5eead4" letter-spacing="3">by OneMind</text>
+    <text x="316" y="232" font-size="24" fill="#e2e8f0">Confiança verificável antes do clique, do compartilhamento e da assinatura.</text>
+    <text x="316" y="268" font-size="17" fill="#94a3b8" letter-spacing="1">REGISTRO ASSINADO · ANÁLISE DE TRANSAÇÕES · RESPOSTA A INCIDENTES · LINA</text>
+  </g>
+</svg>

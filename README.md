@@ -1,13 +1,29 @@
-# VERITY by OneMind
+<p align="center">
+  <img src="docs/assets/verity-banner.svg" alt="VERITY by OneMind: confiança verificável antes do clique, do compartilhamento e da assinatura" width="100%">
+</p>
+
+
+<p align="center">
+  <strong>Verificação de canais por registro assinado</strong> ·
+  <strong>Análise de transações em português</strong> ·
+  <strong>Resposta a incidentes</strong> ·
+  <strong>Lina, a assistente educativa</strong>
+</p>
+
+| | |
+|---|---|
+| **Demo pública** | Backend(Render): https://verity-vxp8.onrender.com/ </br> Frontend(Vercel): https://verity-platform-two.vercel.app/  |
+| **Stack** | Python 3.12, FastAPI, SQLAlchemy 2 e Alembic · React 19, TypeScript `strict` e Vite · SQLite (local) e PostgreSQL (Neon) |
+| **Arquitetura** | Modular Monolith com DDD, Clean Architecture e Ports & Adapters (ADR-0001, ADR-0002) |
+| **Executar localmente** | `bash scripts/dev-stack.sh` ([Início rápido](#início-rápido)) |
+| **Licença** | [`LICENSE`](LICENSE) e [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
 
 VERITY propõe tornar a confiança verificável e compreensível antes de o investidor clicar, compartilhar dados ou assinar uma transação (`docs/product/product-brief.md`).
 
-Este projeto foi desenvolvido para um desafio de hackathon do HackLab (`docs/delivery/release-checklist.md`), com assistência de ferramentas de IA (veja [Uso de IA no desenvolvimento](#uso-de-ia-no-desenvolvimento)).
-
-> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro), a verificação pública do contexto Trust & Identity (identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo), a interface web dessa verificação, servida pelo próprio backend, e a análise estática de transações EVM sintéticas (API e tela), com PostgreSQL, rate limit e publicação no Render + Neon (demo em https://verity-vxp8.onrender.com, e o frontend também em https://verity-platform-two.vercel.app/). Há também um módulo de Incident Response (registro, mudança de status com estado terminal e timeline) e a projeção local de incidentes ativos em Trust, alimentada pela outbox; a API administrativa dele **não tem autenticação** e fica desligada por padrão (ver `docs/architecture/incident-response.md`). Não existem ainda publicação do registro pelo backend nem administração. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
-
 ## Sumário
 
+- [Início rápido](#início-rápido)
+- [Fluxo da aplicação](#fluxo-da-aplicação)
 - [Avaliação do D-10](#avaliação-do-d-10)
 - [Problema e proposta de valor](#problema-e-proposta-de-valor)
 - [Público-alvo e jornadas](#público-alvo-e-jornadas)
@@ -18,6 +34,8 @@ Este projeto foi desenvolvido para um desafio de hackathon do HackLab (`docs/del
 - [Estrutura de diretórios](#estrutura-de-diretórios)
 - [Instalação local](#instalação-local)
 - [Configuração de ambiente](#configuração-de-ambiente)
+- [Execução com um comando](#execução-com-um-comando)
+- [Frontend: build e execução manual](#frontend-build-e-execução-manual)
 - [Publicação: Render + Neon](#publicação-render--neon)
 - [Execução do backend](#execução-do-backend)
 - [Testes e verificações](#testes-e-verificações)
@@ -26,14 +44,136 @@ Este projeto foi desenvolvido para um desafio de hackathon do HackLab (`docs/del
 - [Licenças e terceiros](#licenças-e-terceiros)
 - [Documentação](#documentação)
 
+## Início rápido
+
+Pré-requisitos: Linux ou WSL 2 com `bash`, [uv](https://docs.astral.sh/uv/) e [nvm](https://github.com/nvm-sh/nvm) com Node.js 24. Detalhes em [Instalação local](#instalação-local).
+
+```bash
+git clone https://github.com/luciana-pereira/verity-platform.git
+cd verity-platform
+bash scripts/dev-stack.sh
+```
+
+O comando instala o que faltar, gera um registro sintético assinado e sobe **frontend e backend juntos**, com recarga automática:
+
+| Serviço | Endereço |
+|---|---|
+| Interface (Vite) | http://127.0.0.1:5173 |
+| API (FastAPI) | http://127.0.0.1:8000/api/v1/health |
+
+**Ctrl+C** encerra os dois e apaga os arquivos temporários. Para ver o build servido pela própria API, como em produção, use `bash scripts/dev.sh`.
+
+O guia completo, com portas, execução manual e solução de problemas, está em [`docs/operations/local-development.md`](docs/operations/local-development.md).
+
+## Fluxo da aplicação
+
+Os diagramas mostram o que está implementado. As integrações externas marcadas como opcionais vêm **desligadas por padrão**.
+
+### Visão geral dos componentes
+
+```mermaid
+flowchart TB
+    user([Pessoa investidora ou equipe da instituição]) --> web
+    subgraph app["VERITY: um serviço FastAPI, mesma origem"]
+        web["Interface web<br/>React + TypeScript"]
+        api["API /api/v1"]
+        trust["Trust & Identity<br/>verificação, mensagem, roteador de entidades"]
+        tx["Transaction Intelligence<br/>análise estática e leitura on-chain"]
+        ir["Incident Response<br/>incidentes e timeline"]
+        lina["Lina<br/>catálogo determinístico e conversa opcional"]
+        web --> api
+        api --> trust & tx & ir & lina
+    end
+    trust --> registry[("Registro assinado Ed25519<br/>deploy/registry")]
+    trust & ir --> db[("SQLite local<br/>PostgreSQL no Neon")]
+    signer["Offline Signer<br/>fora do servidor"] -. assina .-> registry
+    subgraph ext["Fontes externas opcionais, só leitura"]
+        rpc["RPC EVM em allowlist"]
+        sourcify["Sourcify"]
+        rdap["RDAP e DNS sobre HTTPS"]
+        gemini["Gemini API"]
+    end
+    tx -.-> rpc & sourcify
+    trust -.-> rdap
+    lina -.-> gemini
+```
+
+### Verificação de um canal
+
+```mermaid
+sequenceDiagram
+    actor P as Pessoa
+    participant UI as Interface
+    participant API as POST /api/v1/verifications
+    participant N as Normalização (ADR-0010)
+    participant R as Registro assinado
+    participant L as Lina
+    P->>UI: informa site, domínio, e-mail, telefone ou código
+    UI->>API: input_type + value
+    API->>N: normaliza (WHATWG URL, IDNA, E.164)
+    N-->>API: valor normalizado ou motivo de recusa
+    API->>R: assinatura, vigência, anti-rollback e revogação
+    alt registro válido
+        R-->>API: correspondência exata de tipo e valor
+        API-->>UI: RECOGNIZED ou NOT_RECOGNIZED + reason_codes
+    else registro vencido, inválido ou indisponível
+        API-->>UI: UNABLE_TO_CONFIRM + motivo
+    end
+    UI->>L: estado e reason_codes
+    L-->>P: explicação determinística e próxima ação segura
+```
+
+### Roteador Unificado de Entidades
+
+```mermaid
+flowchart LR
+    input["10 tipos de entrada<br/>link, domínio, e-mail, telefone, código,<br/>mensagem, carteira ou transação, QR, selo, sessão"]
+    --> extract["Extração pura<br/>entidades tipadas"]
+    extract --> verdict["Veredito local no registro assinado<br/>RECOGNIZED / NOT_RECOGNIZED / UNABLE_TO_CONFIRM"]
+    extract --> local["Avaliação local<br/>Pix EMV + CRC16, selo Ed25519,<br/>telefone, códigos"]
+    extract -->|"só domínio registrável<br/>e endereço ou hash EVM"| evidence["Evidências opcionais<br/>RDAP, DNS, feed local, RPC, Sourcify,<br/>base CVM/BCB"]
+    evidence --> correlate["CorrelationRuleSet v1<br/>identificação, corroboração, sinais"]
+    verdict & local & correlate --> response["Resposta com o veredito separado<br/>do bloco identification"]
+```
+
+### Análise de transação
+
+```mermaid
+flowchart LR
+    tx["Chamada colada<br/>ou hash de transação"] --> decode["Decodificação pelo<br/>catálogo fechado"]
+    tx -->|hash| read["Leitura on-chain somente leitura<br/>RPC em allowlist, redes habilitadas"]
+    read --> decode
+    decode --> rules["RuleSet determinístico<br/>R-TX-001 a R-TX-023"]
+    rules --> risk["BAIXO, ATENÇÃO ou PERIGO<br/>com regras acionadas e não avaliadas"]
+    read -.-> abi["ABI auxiliar do Sourcify<br/>nunca prova de legitimidade"]
+```
+
+### Lina conversacional
+
+```mermaid
+sequenceDiagram
+    actor P as Pessoa
+    participant C as Chat da Lina
+    participant S as Backend
+    participant G as Gemini (opcional)
+    P->>C: pergunta, com ou sem a análise atual
+    C->>S: mensagem + conversation_id + analysis_context_id
+    S->>S: recusa pedidos de decisão, remove dados pessoais
+    alt IA ligada e disponível
+        S->>G: instrução fixa + contexto autorizado + histórico curto
+        G-->>S: resposta JSON
+        S->>S: valida a saída
+        S-->>C: resposta marcada como gerada por IA
+    else IA desligada ou indisponível
+        S-->>C: resposta do catálogo revisado, com aviso
+    end
+```
+
+Mais diagramas, como o C4 e o mapa de contextos, estão em `docs/architecture/c4.md`, `docs/architecture/context-map.md` e `docs/architecture/sequences.md`.
+
 ## Avaliação do D-10
 
-Estado em 2026-12-03, com o `master` em `8531344`. "Local" significa execução na estação de desenvolvimento (WSL), não em produção. Execuções do GitHub Actions não estão comprovadas aqui.
 
-- **Demo pública:** https://verity-vxp8.onrender.com (Render, frontend e API na mesma origem) e https://verity-platform-two.vercel.app/ (frontend na Vercel, com `/api` encaminhado ao Render).
-- **Registro assinado publicado:** sequência 3, válido de 2026-12-03T20:03:27Z a 2026-12-04T20:03:27Z (17h03 de 04/12 em Brasília), servido pelo Render e pela Vercel em 2026-12-04 00:54 UTC. A renovação é manual e diária (`docs/operations/registry-renewal.md`); vencido, o verificador responde "não foi possível confirmar".
-- **Testes locais (2026-12-03):** backend 1637 aprovados e 170 ignorados (variantes PostgreSQL), frontend 112 de 112, signer 44 de 44, laboratório 13 de 13.
-- **Dados:** todos sintéticos (domínios `.example`, chain ID 31337, dados de demonstração do Juice Shop).
 
 | Entregável | Onde | Evidência | Situação |
 |---|---|---|---|
@@ -177,18 +317,6 @@ Na coluna "Onde", caminhos curtos são relativos a `apps/backend/src/verity/shar
 
 O banco guarda auditoria, outbox, contadores e a marca d'água anti-rollback; o registro e as âncoras vêm de arquivos.
 
-## O que está planejado
-
-Nada desta lista está implementado nesta branch. O detalhamento está nos documentos indicados.
-
-- **Trust & Identity (restante):** `WALLET`, publicação do registro pelo backend, aprovação dupla, rotação e revogação de chave (`docs/domain/trust-identity.md`, `specs/trust-verification/`, ADR-0014).
-- **Offline Signer (restante):** perfis de declaração de chave e de checkpoint de auditoria, rotação e pedido de assinatura preparado pelo backend (ADR-0013, `docs/security/key-management.md`).
-- **Transaction Intelligence (restante):** simulação só em Anvil local, chain ID 31337, perfis de contrato e reconhecimento de contrapartes (a análise estática já existe) (`docs/domain/transaction-intelligence.md`, ADR-0005, ADR-0016).
-- **Security Assurance (restante):** ciclo completo de achados com papéis e evidências (`specs/security-lab/`). O laboratório é montado pela própria equipe (Edital nº 01/2026, Versão 2, item 4.5): o alvo é o OWASP Juice Shop em imagem fixada por digest, isolado em `lab/`, com dados sintéticos; nenhum outro sistema é testado (ADR-0006, D-LAB-1).
-- **Incident Response (restante):** papéis, ações e playbook de exercício de 30 minutos, evidências com cadeia de custódia, revogação pedida a Trust, encerramento com critérios e resultado, autenticação, papéis e a consulta "incidente ativo?" da via emergencial (`docs/domain/incident-response.md`, `specs/incident-response/`). O registro, a mudança de status, a timeline e a projeção local em Trust já existem.
-- **Administração:** sessões opacas no servidor, RBAC, aprovação dupla e separação de funções (ADR-0011, ADR-0014).
-- **Frontend (restante):** catálogos de texto em inglês e espanhol e as telas de incidente e de evidências de segurança (`docs/delivery/engineering-rules.md` §3, `docs/architecture/blueprint.md` §11).
-- **Operação:** a publicação efetiva no Render com o banco no Neon, a confirmação do CI no GitHub, monitoramento e alertas, e Docker Compose para desenvolvimento (`docs/architecture/deployment.md`, `docs/security/security-controls.md`).
 
 ## Arquitetura e princípios técnicos
 
@@ -272,7 +400,7 @@ Estrutura atual desta branch. A árvore de destino está em `docs/architecture/d
 │   └── test-vectors/               # jcs/, ed25519/, registry/v1/ (origem e SHA-256 em cada SOURCES.md)
 ├── apps/frontend/                  # interface web: React, TypeScript, Vite (src/, src/assets/lina/, src/test/)
 ├── signer/                         # Offline Signer: CLI local (keygen, sign, verify), ambiente próprio
-├── scripts/                        # dev.sh (execução local com um comando) e demonstração signer + backend
+├── scripts/                        # dev.sh e dev-stack.sh (execução local com um comando) e demonstração signer + backend
 ├── docs/                           # produto, arquitetura, ADRs, domínio, segurança, testes, entrega
 ├── specs/                          # requisitos e design por contexto
 ├── .env.example
@@ -339,7 +467,17 @@ O backend não lê chave privada nem caminho de chave privada (ADR-0013).
 
 ## Execução com um comando
 
-A partir da raiz do repositório:
+Há dois modos, ambos a partir da raiz do repositório e ambos com dados sintéticos.
+
+**Desenvolvimento, frontend e backend juntos com recarga automática:**
+
+```bash
+bash scripts/dev-stack.sh        # atalho para: bash scripts/dev.sh --hot
+```
+
+O backend sobe em `http://127.0.0.1:8000`, com recarga quando `apps/backend/src` ou `packages/trust-core/src` mudam. O Vite sobe em `http://127.0.0.1:5173`, com proxy de `/api` para o backend. As portas mudam com `VERITY_PORT` e `VERITY_FRONTEND_PORT`. Se um dos dois processos parar, o outro também é encerrado.
+
+**Build servido pelo backend, como em produção:**
 
 ```bash
 bash scripts/dev.sh
@@ -606,12 +744,12 @@ Quero deixar claro como a IA entrou neste projeto, e onde ela não entra. A orga
 
 | Uso | Ferramenta | Finalidade | Resultado incorporado à Solução? |
 |---|---|---|---|
-| Desenvolvimento assistido | Kiro (IDE e agente de IA; o modelo é escolhido pela própria ferramenta) | Escrever e alterar código, testes, scripts, workflows e documentação, sempre sob meu pedido e revisão | Sim: código, testes e documentos deste repositório |
+| Desenvolvimento assistido | Kiro (IDE e agente de IA; o modelo é escolhido pela própria ferramenta) | Testes, scripts, workflows e documentação, sempre sob meu pedido e revisão | Sim: testes e documentos deste repositório |
 | Revisão e auditoria | Kiro | Auditorias somente de leitura, revisão de licenças, conferência do estado da entrega e de documentação pública de terceiros (por exemplo, provedores de KMS) | Só como texto de documentação, depois da minha revisão |
 | Pesquisa e discussão | Declaradas na página do projeto na Plataforma (item 9.2, vii); não estão listadas aqui | Pesquisa e discussão, sem conteúdo incorporado | Não |
 | Resumo opcional da Lina, no produto | Gemini API, uso gratuito; o modelo é escolhido em `GEMINI_MODEL` | Reescrever em linguagem simples os códigos de um resultado já calculado (experimental, desligado por padrão) | Sim, quando ativado: o texto aparece rotulado como IA e não altera o resultado |
 
-- **No desenvolvimento:** o código, os testes e parte da documentação foram produzidos com assistência de ferramentas de IA. Eu conduzi o trabalho por etapas, defini o escopo de cada uma e autorizei os commits e as integrações depois de ler os relatórios e os resultados dos testes.
+- **No desenvolvimento:** o testes e parte da documentação foram produzidos com assistência de ferramentas de IA. Eu conduzi o trabalho por etapas, defini o escopo de cada uma e autorizei os commits e as integrações depois de ler os relatórios e os resultados dos testes.
 - **Nas decisões:** as decisões técnicas foram aprovadas por mim e estão registradas em `docs/architecture/decision-register.md` e nos ADRs. Quando uma decisão muda, ela ganha um registro novo, em vez de uma alteração silenciosa.
 - **Na origem dos documentos:** parte dos documentos em `docs/` e `specs/` vem de um pacote Blueprint incorporado ao repositório; os demais foram criados ou alterados depois, com assistência de IA.
 - **No produto:** o VERITY não usa IA para decidir autenticidade, risco ou fraude (ADR-0008). Os estados e motivos vêm de regras determinísticas, e a Lina apresenta mensagens pré-aprovadas (ADR-0007).
@@ -659,5 +797,6 @@ Quero deixar claro como a IA entrou neste projeto, e onde ela não entra. A orga
 | Laboratório e regressões do D-10 | `lab/README.md`, `lab/findings/`, `docs/security/d10-lab-test-matrix.md` |
 | Licenças | `docs/compliance/license-audit.md`, `THIRD_PARTY_NOTICES.md` |
 | Renovação do registro | `docs/operations/registry-renewal.md` |
+| Execução local | `docs/operations/local-development.md` (scripts, portas, execução manual e solução de problemas) |
 | Publicação (Render + Neon) e renovação do registro | `docs/delivery/deploy-render.md` |
 | Specs | `specs/trust-verification/`, `specs/transaction-intelligence/`, `specs/security-lab/`, `specs/incident-response/` |
