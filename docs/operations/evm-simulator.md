@@ -55,7 +55,7 @@ Cada execução retorna:
 ## Segurança e isolamento
 | Controle | Como | Teste |
 |---|---|---|
-| Anvil só no loopback | `--host 127.0.0.1`; o endereço é constante, sem variável | `test_anvil_listens_only_on_loopback` (lê `/proc/net/tcp`: só `127.0.0.1:8545`) |
+| Anvil só no loopback | `--host 127.0.0.1`; o endereço é constante, sem variável; o cliente RPC recusa qualquer destino fora do loopback (`require_loopback_rpc_url`), inclusive HTTPS remoto. O HTTP sem TLS fica restrito a esse tráfego interno, que não sai da interface `lo` | `test_anvil_listens_only_on_loopback` (lê `/proc/net/tcp`: só `127.0.0.1:8545`) |
 | Sem proxy RPC | só três rotas; o método RPC nunca vem do pedido | `test_there_is_no_rpc_proxy` |
 | Métodos administrativos bloqueados | allowlist em `rpc.py`; `anvil_*`, `hardhat_*`, `debug_*`, `personal_*` e `eth_sign*` recusados antes da rede | `test_admin_and_signing_methods_are_blocked_before_any_network` |
 | Catálogo fechado | remetente, destino e função conferidos antes de executar | `test_requests_outside_the_demo_catalog_are_rejected`, `test_invalid_payloads` |
@@ -73,6 +73,8 @@ Simulador (configuração no provedor; nenhuma é secreta):
 | Variável | Padrão | Uso |
 |---|---|---|
 | `PORT` | `7860` | porta pública da API (o Render define a sua) |
+| `SIMULATOR_BIND_HOST` | `127.0.0.1` (fora do container); a imagem define o endereço não especificado | endereço de escuta da API, só IP literal. Loopback sempre aceito; o endereço não especificado só com `SIMULATOR_IN_CONTAINER=true`, que só a imagem define, porque o container precisa receber o tráfego da porta publicada. Qualquer outro endereço é recusado na subida |
+| `SIMULATOR_IN_CONTAINER` | vazio; `true` na imagem | libera o endereço não especificado em `SIMULATOR_BIND_HOST`. Não use fora do container |
 | `SIMULATOR_ALLOWED_ORIGINS` | vazio (nenhuma origem) | origens https separadas por vírgula. Autorize só a origem da página que o navegador carrega **e** cujo build contém `VITE_EVM_SIMULATOR_API_URL`. Usando só a Vercel: `https://verity-platform-two.vercel.app`. A origem do Render (`https://verity-vxp8.onrender.com`) só entra se o frontend servido pelo Render também for construído com a variável |
 | `SIMULATOR_SIMULATIONS_PER_MINUTE` | `10` | execuções por cliente por minuto |
 | `SIMULATOR_READS_PER_MINUTE` | `60` | leituras por cliente por minuto |

@@ -12,6 +12,8 @@ from typing import Any
 
 import httpx
 
+from .config import require_loopback_rpc_url
+
 ALLOWED_METHODS = frozenset({
     "eth_chainId",
     "eth_blockNumber",
@@ -40,7 +42,7 @@ class MethodNotAllowedError(RpcError):
 class RpcClient:
     def __init__(self, url: str, timeout_s: float = 3.0,
                  transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self._url = url
+        self._url = require_loopback_rpc_url(url)
         self._client = httpx.AsyncClient(timeout=timeout_s, trust_env=False,
                                          follow_redirects=False, transport=transport)
         self._next_id = 0

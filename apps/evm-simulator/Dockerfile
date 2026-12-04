@@ -1,6 +1,9 @@
 # VERITY: simulador EVM isolado (ADR-0024). Contexto de build: apps/evm-simulator.
 # Uma única porta pública (a da API, padrão 7860). O Anvil escuta só em 127.0.0.1:8545 dentro do
 # container e nunca é publicado. Nenhuma chave, segredo ou RPC externo entra na imagem.
+# Só dentro do container a API escuta no endereço não especificado (SIMULATOR_BIND_HOST), para
+# receber o tráfego da porta publicada; fora dele o padrão é o loopback. A exposição real é
+# decidida pela publicação da porta (`-p 127.0.0.1:7860:7860` no uso local).
 
 # ---- 1. Contrato: compilado a partir do código-fonte, com solc fixado por digest -------------
 # O solc (GPL-3.0) é só ferramenta de build: fica neste estágio e não vai para a imagem final.
@@ -24,7 +27,8 @@ RUN uv sync --frozen --no-dev --no-install-project --no-build
 FROM python:3.12-slim AS runtime
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH=/opt/venv/bin:$PATH \
     PYTHONPATH=/app/src SIMULATOR_ANVIL_BIN=/usr/local/bin/anvil \
-    SIMULATOR_CONTRACT_BIN=/app/contracts/DemoToken.bin PORT=7860
+    SIMULATOR_CONTRACT_BIN=/app/contracts/DemoToken.bin PORT=7860 \
+    SIMULATOR_IN_CONTAINER=true SIMULATOR_BIND_HOST=0.0.0.0
 RUN useradd --system --uid 10001 --create-home --shell /usr/sbin/nologin simulator
 WORKDIR /app
 COPY --from=python-deps /opt/venv /opt/venv

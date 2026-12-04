@@ -16,7 +16,8 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = Settings.from_env()
     # access_log desligado: a URL e o cliente não são necessários e o corpo nunca é registrado.
-    uvicorn.run(create_app(settings), host="0.0.0.0", port=settings.port,  # noqa: S104
+    # Endereço de escuta validado em Settings: loopback por padrão (ver config.py).
+    uvicorn.run(create_app(settings), host=settings.bind_host, port=settings.port,
                 workers=1, access_log=False, proxy_headers=False, server_header=False)
 
 

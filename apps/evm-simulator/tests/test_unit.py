@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
 
 from verity_evm_simulator import abi
 from verity_evm_simulator.anvil import EXPECTED_TOKEN, INVESTOR, OPERATOR, RECIPIENT, Token
-from verity_evm_simulator.config import ANVIL_RPC_URL, ConfigError, Settings
+from verity_evm_simulator.config import (
+    ANVIL_HOST,
+    ANVIL_PORT,
+    ANVIL_RPC_URL,
+    ConfigError,
+    Settings,
+    require_loopback_rpc_url,
+)
 from verity_evm_simulator.http import RateLimiter, client_key
 from verity_evm_simulator.rpc import (
     ALLOWED_METHODS,
@@ -22,6 +31,8 @@ from verity_evm_simulator.simulation import SimulationRejectedError, TxRequest, 
 
 def test_rpc_endpoint_is_fixed_to_loopback() -> None:
     assert ANVIL_RPC_URL == "http://127.0.0.1:8545"
+    parts = urlsplit(ANVIL_RPC_URL)
+    assert (parts.hostname, parts.port) == (ANVIL_HOST, ANVIL_PORT)  # mesmo nó que o Anvil sobe
     # Nenhuma variável de ambiente muda o endpoint do nó.
     assert "rpc" not in " ".join(Settings.__dataclass_fields__).lower()
 
@@ -139,3 +150,52 @@ def test_requests_outside_the_demo_catalog_are_rejected(request_: TxRequest, cod
     with pytest.raises(SimulationRejectedError) as error:
         validate(request_, TOKEN)
     assert error.value.code == code
+
+
+# ------------------------------------------------- endpoint RPC e endereço de escuta (Sonar)
+
+@pytest.mark.parametrize("url", [
+    "http://127.0.0.1:8545", "http://localhost:8545", "http://[::1]:8545", "http://127.0.0.2:1",
+])
+def test_rpc_url_accepts_only_the_loopback(url: str) -> None:
+    assert require_loopback_rpc_url(url) == url
+
+
+@pytest.mark.parametrize("url", [
+    "http://example.com:8545", "http://10.0.0.5:8545", "http://192.168.0.10:8545",
+    "http://0.0.0.0:8545", "https://rpc.example.com", "https://127.0.0.1:8545",
+    "http://user:pw@127.0.0.1:8545", "http://127.0.0.1:8545/path", "http://127.0.0.1:8545?x=1",
+    "ws://127.0.0.1:8545", "file:///etc/passwd", "",
+])
+def test_rpc_url_rejects_remote_insecure_or_odd_destinations(url: str) -> None:
+    with pytest.raises(ConfigError):
+        require_loopback_rpc_url(url)
+    with pytest.raises(ConfigError):
+        RpcClient(url)
+
+
+def test_api_binds_to_loopback_by_default() -> None:
+    assert Settings.from_env({}).bind_host == "127.0.0.1"
+    assert Settings().bind_host == "127.0.0.1"
+
+
+@pytest.mark.parametrize(("value", "expected"), [("127.0.0.1", "127.0.0.1"), ("::1", "::1")])
+def test_api_accepts_an_explicit_loopback_bind(value: str, expected: str) -> None:
+    assert Settings.from_env({"SIMULATOR_BIND_HOST": value}).bind_host == expected
+
+
+def test_all_interfaces_only_inside_the_container() -> None:
+    unspecified = str(ipaddress.IPv4Address(0))
+    with pytest.raises(ConfigError):
+        Settings.from_env({"SIMULATOR_BIND_HOST": unspecified})
+    with pytest.raises(ConfigError):
+        Settings.from_env({"SIMULATOR_BIND_HOST": unspecified, "SIMULATOR_IN_CONTAINER": "1"})
+    inside = {"SIMULATOR_BIND_HOST": unspecified, "SIMULATOR_IN_CONTAINER": "true"}
+    assert Settings.from_env(inside).bind_host == unspecified
+
+
+@pytest.mark.parametrize("value", ["10.0.0.5", "192.168.1.2", "8.8.8.8", "example.com",
+                                   "localhost", "0.0.0.0/0", "127.0.0.1:80"])
+def test_api_rejects_other_bind_addresses(value: str) -> None:
+    with pytest.raises(ConfigError):
+        Settings.from_env({"SIMULATOR_BIND_HOST": value, "SIMULATOR_IN_CONTAINER": "true"})
