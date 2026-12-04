@@ -1,11 +1,14 @@
-"""Roteador Unificado de Entidades pela API (ADR-0028), com o registro publicado (sequência 3)
-e as âncoras reais, mais uma chave de teste só para selos. Rede sempre falsa: o GET do cliente
-de saída é substituído e registra cada URL pedida (zero chamadas reais)."""
+"""Roteador Unificado de Entidades pela API (ADR-0028).
+
+O registro é sintético e assinado no próprio teste (`tests/trust_support.py`), com as mesmas
+entradas da demonstração, para não depender do registro publicado em `deploy/registry/`, que é
+renovado todo dia. Uma segunda chave de teste assina só os selos. Rede sempre falsa: o GET do
+cliente de saída é substituído e registra cada URL pedida (zero chamadas reais)."""
 
 import json
 import threading
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +22,7 @@ from trust_core import b64url_encode, key_id
 from trust_core.jcs import canonicalize
 
 from tests.support import BACKEND_DIR, FixedClock
+from tests.trust_support import DocumentSigner, anchors, entry, write_json
 from verity.lina_chat.domain.analysis_context import project
 from verity.main import create_app
 from verity.shared.config import Settings
@@ -30,10 +34,10 @@ from verity.trust.infrastructure.regulatory.egress import (
     HttpResponse,
 )
 
-REGISTRY = BACKEND_DIR.parents[1] / "deploy" / "registry"
 FIXTURES = BACKEND_DIR / "tests" / "fixtures" / "identification"
 ENTITIES = "/api/v1/verifications/entities"
-INSIDE = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)  # vigência da sequência 3
+INSIDE = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)  # dentro da vigência do registro sintético
+REGISTRY_START = INSIDE - timedelta(hours=1)
 SEAL_KEY = Ed25519PrivateKey.generate()
 SEAL_PUBLIC = SEAL_KEY.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
 SEAL_KEY_ID = key_id(SEAL_PUBLIC)
@@ -77,13 +81,29 @@ def net(monkeypatch: pytest.MonkeyPatch) -> Net:
     return fake
 
 
+def demo_entries() -> list[dict[str, Any]]:
+    """As mesmas entradas do registro da demonstração (`glina.example`)."""
+    code = entry("c-ok", "INSTITUTION_REFERENCE_CODE", "GLN202611", start=REGISTRY_START)
+    code["bound_channels"] = ["e-site", "e-mail", "e-old"]
+    return [
+        entry("e-site", "URL_ORIGIN", "https://glina.example", start=REGISTRY_START),
+        entry("e-dom", "DOMAIN", "glina.example", start=REGISTRY_START),
+        entry("e-mail", "EMAIL", "atendimento@glina.example", start=REGISTRY_START),
+        entry("e-old", "EMAIL", "antigo@glina.example", status="REVOKED", start=REGISTRY_START),
+        entry("e-tel", "PHONE_TEST", "+5511999990000", start=REGISTRY_START),
+        code,
+    ]
+
+
 @pytest.fixture
 def make_client(tmp_path: Path) -> Iterator[Factory]:
-    anchors = json.loads((REGISTRY / "anchors.json").read_text())
-    anchors["keys"].append({"key_id": SEAL_KEY_ID, "public_key": b64url_encode(SEAL_PUBLIC),
-                            "status": "ACTIVE"})
-    anchors_path = tmp_path / "anchors.json"
-    anchors_path.write_text(json.dumps(anchors))
+    signer = DocumentSigner()
+    registry_path = write_json(tmp_path / "registry.json", signer.sign(signer.payload(
+        start=REGISTRY_START, entries=demo_entries(), code_prefixes=["GLN"])))
+    trust = anchors(signer)
+    trust["keys"].append({"key_id": SEAL_KEY_ID, "public_key": b64url_encode(SEAL_PUBLIC),
+                          "status": "ACTIVE"})
+    anchors_path = write_json(tmp_path / "anchors.json", trust)
     url = f"sqlite:///{tmp_path / 'entities.db'}"
     config = Config(str(BACKEND_DIR / "alembic.ini"))
     config.attributes["database_url"] = url
@@ -92,7 +112,7 @@ def make_client(tmp_path: Path) -> Iterator[Factory]:
     def factory(**overrides: Any) -> TestClient:
         overrides.setdefault("rate_limit_verification_per_minute", 1000)
         settings = Settings(app_env="test", database_url=url, trust_anchors_path=anchors_path,
-                            registry_document_path=REGISTRY / "registry.json", **overrides)
+                            registry_document_path=registry_path, **overrides)
         return TestClient(create_app(settings, FixedClock(INSIDE)),
                           raise_server_exceptions=False)
 
