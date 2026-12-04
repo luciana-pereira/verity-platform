@@ -34,6 +34,7 @@ from urllib.parse import urlsplit, urlunsplit
 from verity.transaction_intelligence.application.chain_types import (
     ChainRead,
     ChainReadError,
+    ContractState,
     EndpointRole,
     OnChainReceipt,
     OnChainTransaction,
@@ -48,7 +49,10 @@ log = logging.getLogger("verity.transaction_intelligence.evm_rpc")
 READ_METHODS = frozenset({
     "eth_chainId", "eth_blockNumber", "eth_getTransactionByHash", "eth_getTransactionReceipt",
     "eth_getCode",
+    # ADR-0021 (proxies EIP-1967): leitura de armazenamento, permitida pela emenda D3, item 4.
+    "eth_getStorageAt",
 })
+MAX_STORAGE_SLOTS = 3
 # Tempos em milissegundos inteiros (o contexto não usa ponto flutuante).
 REQUEST_TIMEOUT_MS = 2500  # ADR-0020: 2 a 3 s por fonte
 LOOKUP_DEADLINE_MS = 7500  # ADR-0020: prazo global da API
@@ -190,6 +194,30 @@ class PinnedHttpsTransport:
         finally:
             connection.close()
 
+    def get(self, host: str, path: str, headers: Mapping[str, str],
+            timeout_ms: int) -> tuple[int, str | None, bytes]:
+        """GET HTTPS com os mesmos controles do `post` (IP público fixado, TLS verificado, sem
+        redirecionamento, limite de resposta). Devolve (status, Retry-After, corpo). Usado pelo
+        adaptador do Sourcify (ADR-0021), que fixa o host; nada vindo da resposta escolhe destino.
+        """
+        addresses = self._resolver(host, 443)
+        if not addresses or not all(is_public_address(a) for a in addresses):
+            raise _Invalid("address not public")
+        connection = _PinnedHttpsConnection(host, addresses[0], timeout_ms, self._tls)
+        try:
+            connection.request("GET", path, headers={
+                "Host": host, "Accept": "application/json", "Accept-Encoding": "identity",
+                **headers})
+            response = connection.getresponse()
+            data = response.read(MAX_RESPONSE_BYTES + 1)
+            if len(data) > MAX_RESPONSE_BYTES:
+                raise _Invalid("too large")
+            return response.status, response.getheader("Retry-After"), data
+        except (OSError, http.client.HTTPException, ssl.SSLError) as error:
+            raise _Transient(type(error).__name__) from error
+        finally:
+            connection.close()
+
 
 # ---------------------------------------------------------------- circuit breaker
 
@@ -317,6 +345,20 @@ class EndpointClient:
                          latest_block=latest, role=self.endpoint.role, attempts=1,
                          duration_ms=max(0, self._clock() - started))
 
+    def read_state(self, address: bytes, slots: tuple[bytes, ...],
+                   deadline: int) -> ContractState:
+        self.ensure_chain(deadline)
+        hex_address = "0x" + address.hex()
+        code = _data(self.call("eth_getCode", [hex_address, "latest"], deadline))
+        values = []
+        for slot in slots:
+            value = _data(self.call("eth_getStorageAt", [hex_address, "0x" + slot.hex(),
+                                                         "latest"], deadline))
+            if len(value) != 32:  # o nó devolve sempre 32 bytes; outro tamanho é inválido
+                raise _Invalid("storage")
+            values.append((slot, value))
+        return ContractState(address, code, tuple(values), self.endpoint.role)
+
 
 def _transaction(raw: Any, expected_hash: str) -> OnChainTransaction:
     if not isinstance(raw, dict) or str(raw.get("hash", "")).lower() != expected_hash.lower():
@@ -413,6 +455,40 @@ class NetworkReader:
         raise ChainReadError(last)
 
 
+    def read_contract_state(self, address: bytes, slots: tuple[bytes, ...],
+                            budget_ms: int) -> ContractState:
+        if len(address) != 20 or len(slots) > MAX_STORAGE_SLOTS \
+                or any(len(slot) != 32 for slot in slots):
+            raise ChainReadError(ReadFailure.INVALID_RESPONSE)
+        if not self._clients:
+            raise ChainReadError(ReadFailure.NOT_CONFIGURED)
+        open_clients = [c for c in self._clients if c.breaker.allows()]
+        if not open_clients:
+            raise ChainReadError(ReadFailure.CIRCUIT_OPEN)
+        plan = [open_clients[0], open_clients[1] if len(open_clients) > 1 else open_clients[0]]
+        deadline = self._clock() + min(budget_ms, LOOKUP_DEADLINE_MS)
+        last = ReadFailure.UNAVAILABLE
+        for client in plan:
+            if self._clock() >= deadline:
+                break
+            try:
+                state = client.read_state(address, slots, deadline)
+            except _Transient:
+                client.breaker.failure()
+                last = ReadFailure.UNAVAILABLE
+            except _Invalid:
+                client.breaker.failure()
+                last = ReadFailure.INVALID_RESPONSE
+            except ChainReadError as error:
+                client.breaker.failure()
+                last = error.failure
+            else:
+                client.breaker.success()
+                return state
+        log.warning("evm_state network=%s outcome=%s", self.network.key, last.value)
+        raise ChainReadError(last)
+
+
 class MultiChainReader:
     """Implementa `ChainReaderPort`: um `NetworkReader` por rede pública da D3."""
 
@@ -428,6 +504,13 @@ class MultiChainReader:
         if reader is None:
             raise ChainReadError(ReadFailure.NOT_CONFIGURED)
         return reader.read_transaction(tx_hash)
+
+    def read_contract_state(self, chain_id: int, address: bytes, slots: tuple[bytes, ...],
+                            budget_ms: int) -> ContractState:
+        reader = self._readers.get(chain_id)
+        if reader is None:
+            raise ChainReadError(ReadFailure.NOT_CONFIGURED)
+        return reader.read_contract_state(address, slots, budget_ms)
 
 
 def build_chain_reader(urls: Mapping[str, tuple[str | None, str | None]],

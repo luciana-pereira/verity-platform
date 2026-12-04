@@ -56,9 +56,11 @@ from verity.shared.kernel.clock import ClockPort, SystemClock
 from verity.shared.kernel.ids import new_id
 from verity.transaction_intelligence.application.analysis import AnalyzeTransaction
 from verity.transaction_intelligence.application.chain_reading import LookupTransaction
+from verity.transaction_intelligence.application.external_abi import ExternalAbiDecoder
 from verity.transaction_intelligence.application.ports import ChainReaderPort
 from verity.transaction_intelligence.infrastructure.evm_rpc import build_chain_reader
 from verity.transaction_intelligence.infrastructure.keccak import keccak256
+from verity.transaction_intelligence.infrastructure.sourcify import SourcifyClient
 from verity.transaction_intelligence.presentation.api import TransactionApi
 from verity.transaction_intelligence.presentation.api import router as transactions_router
 from verity.trust.application.evidence_summary import (
@@ -351,8 +353,12 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
     # ADR-0020: um adaptador por rede pública da D3, configurado só por variáveis do backend.
     reader = chain_reader or build_chain_reader(settings.evm_rpc_urls(),
                                                 settings.evm_rpc_allowed_host_set())
+    # ADR-0021: ABI do Sourcify só como decodificação auxiliar; desligada sem SOURCIFY_ENABLED.
+    external = ExternalAbiDecoder(reader, SourcifyClient() if settings.sourcify_enabled else None,
+                                  keccak256, clock.now,
+                                  cache_ttl_s=settings.sourcify_cache_ttl_seconds)
     app.state.transactions = TransactionApi(analyze=analyze, keccak=keccak256, clock=clock.now,
-                                            lookup=LookupTransaction(reader, analyze),
+                                            lookup=LookupTransaction(reader, analyze, external),
                                             reader=reader)
     if settings.security_findings_path is not None:  # nunca em demo-public (Settings)
         app.state.security_assurance = SecurityAssuranceApi(

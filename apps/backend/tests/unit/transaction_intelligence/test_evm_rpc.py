@@ -92,8 +92,9 @@ def test_unconfigured_networks_are_reported_and_never_contacted() -> None:
 
 
 def test_only_read_methods_are_allowed() -> None:
+    # eth_getStorageAt: leitura de slots de proxy EIP-1967 (ADR-0021; emenda D3, item 4).
     expected = {"eth_chainId", "eth_blockNumber", "eth_getTransactionByHash",
-                "eth_getTransactionReceipt", "eth_getCode"}
+                "eth_getTransactionReceipt", "eth_getCode", "eth_getStorageAt"}
     assert expected == READ_METHODS
     writing = {"eth_sendRawTransaction", "eth_sendTransaction", "eth_sign",
                "eth_signTransaction", "personal_sign", "eth_call", "debug_traceTransaction"}
