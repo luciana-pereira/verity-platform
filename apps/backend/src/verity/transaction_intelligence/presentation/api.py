@@ -18,7 +18,7 @@ from verity.transaction_intelligence.application.chain_reading import (
     LookupOutcome,
     LookupTransaction,
 )
-from verity.transaction_intelligence.application.chain_types import ReadAvailability
+from verity.transaction_intelligence.application.chain_types import ChainRead, ReadAvailability
 from verity.transaction_intelligence.application.external_abi import ExternalDecoding
 from verity.transaction_intelligence.application.ports import ChainReaderPort
 from verity.transaction_intelligence.domain.catalog import (
@@ -286,6 +286,47 @@ def _external(ext: ExternalDecoding, keccak: Keccak256Port) -> dict[str, Any]:
     }
 
 
+def _wei(value: int | None) -> str | None:
+    return None if value is None else str(value)
+
+
+def _fees(read: ChainRead, network: Network) -> dict[str, Any]:
+    """ADR-0026: gás e taxas em inteiros (wei, em decimal). A taxa de execução só existe com
+    receipt e `effectiveGasPrice`; nada é estimado. `l1_fee` só aparece em rollups que a
+    informam."""
+    tx, receipt = read.transaction, read.receipt
+    price = None if receipt is None else receipt.effective_gas_price
+    fee = None if receipt is None or price is None else receipt.gas_used * price
+    return {
+        "tx_type": tx.tx_type,
+        "gas_limit": _wei(tx.gas_limit),
+        "gas_price": _wei(tx.gas_price),
+        "max_fee_per_gas": _wei(tx.max_fee_per_gas),
+        "max_priority_fee_per_gas": _wei(tx.max_priority_fee_per_gas),
+        "effective_gas_price": _wei(price),
+        "execution_fee": _wei(fee),
+        "execution_fee_display": None if fee is None
+        else format_units(fee, network.native_decimals),
+        "l1_fee": _wei(None if receipt is None else receipt.l1_fee),
+        "fee_unit": network.native_symbol,
+    }
+
+
+def _block(read: ChainRead) -> dict[str, Any] | None:
+    block = read.block
+    if block is None:
+        return None
+    return {
+        "number": str(block.number),
+        "hash": "0x" + block.hash.hex(),
+        "timestamp": str(block.timestamp),
+        "time": _timestamp(datetime.fromtimestamp(block.timestamp, UTC)),
+        "gas_used": str(block.gas_used),
+        "gas_limit": str(block.gas_limit),
+        "transaction_count": block.transaction_count,
+    }
+
+
 def _lookup(result: Lookup, api: TransactionApi) -> dict[str, Any]:
     body: dict[str, Any] = {
         "result": result.outcome.value,
@@ -321,6 +362,8 @@ def _lookup(result: Lookup, api: TransactionApi) -> dict[str, Any]:
         "rpc_role": read.role.value,
         "attempts": read.attempts,
         "duration_ms": read.duration_ms,
+        **_fees(read, result.network),
+        "block": _block(read),
     }
     body["events"] = [_event(event, api.keccak) for event in result.events]
     body["unknown_logs"] = result.unknown_logs
@@ -348,7 +391,14 @@ def networks(api: TransactionDep, response: Response) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
     items = []
     for network in NETWORKS:
-        read = (api.reader.availability(network.chain_id).value if network.public
-                else "LOCAL_ONLY")
-        items.append({**_network(network), "read": read, "analysis": "STATIC"})
+        if network.public:
+            # ADR-0026: habilitada (EVM_RPC_ENABLED_CHAINS) e configurada (RPC primário) são
+            # informações separadas; só as duas juntas permitem consulta.
+            config = api.reader.configuration(network.chain_id)
+            read = api.reader.availability(network.chain_id).value
+            enabled, configured = config.enabled, config.configured
+        else:
+            read, enabled, configured = "LOCAL_ONLY", None, None
+        items.append({**_network(network), "read": read, "enabled": enabled,
+                      "configured": configured, "analysis": "STATIC"})
     return {"networks": items, "read_values": [v.value for v in ReadAvailability] + ["LOCAL_ONLY"]}

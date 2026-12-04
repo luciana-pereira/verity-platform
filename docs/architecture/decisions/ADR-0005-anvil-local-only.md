@@ -119,3 +119,11 @@ Decisão da responsável pelo produto. Preserva integralmente a decisão origina
 ### Estado em 2026-12-04
 - **Implementado:** os itens 1 a 5.
 - **Ancoragem pública:** autorizada pela política acima, **mas não implementada nem configurada**. Não há código que publique em rede pública.
+
+## Emenda — 2026-12-04 (ADR-0026: redes habilitadas para leitura)
+Decisão da responsável pelo produto (opção A). Ajusta só a ativação da leitura da D3; as cinco redes continuam aceitas na análise estática e nenhum requisito da D3 é removido.
+1. Só os chain IDs de `EVM_RPC_ENABLED_CHAINS` recebem consultas. Ausente ou vazia, vale `1,137,8453` (Ethereum, Polygon PoS e Base).
+2. BNB Smart Chain (56) e Arbitrum One (42161) ficam desabilitadas até serem incluídas explicitamente, mesmo que tenham RPC configurado.
+3. A lista é validada na inicialização: formato inválido ou chain ID fora da D3 impede a aplicação de subir.
+4. `GET /api/v1/transactions/networks` informa `enabled` e `configured` de cada rede; a consulta numa rede desabilitada responde `UNAVAILABLE` com `RPC_NETWORK_DISABLED`, sem nenhuma chamada de saída.
+5. A allowlist de métodos ganha só `eth_getBlockByNumber` com `false` (cabeçalho do bloco). Continua sem método de escrita, assinatura ou simulação.

@@ -78,6 +78,11 @@ class Settings(BaseSettings):
     # nunca vão ao frontend nem ao log. Todo host precisa estar em EVM_RPC_ALLOWED_HOSTS
     # (lista separada por vírgula).
     evm_rpc_allowed_hosts: str = ""
+    # ADR-0026: chain IDs que podem receber consultas, separados por vírgula. Ausente ou vazia,
+    # vale o padrão (Ethereum, Polygon e Base). BNB Smart Chain (56) e Arbitrum One (42161) só
+    # leem quando listadas, mesmo com RPC definido. Formato inválido ou rede fora da D3 impede a
+    # aplicação de subir.
+    evm_rpc_enabled_chains: str = "1,137,8453"
     # Resumo explicativo opcional por IA (ADR-0008, emenda de 2026-12-04): Gemini API, só no
     # backend, desligado por padrão. A chave é segredo (variável de ambiente ou secret do
     # serviço), nunca vai ao frontend, ao log nem ao Git. Não há modelo padrão: o modelo precisa
@@ -138,6 +143,20 @@ class Settings(BaseSettings):
                           reveal(getattr(self, f"evm_rpc_{key}_secondary")))
             for key in ("ethereum", "polygon", "bsc", "arbitrum", "base")
         }
+
+    @field_validator("evm_rpc_enabled_chains")
+    @classmethod
+    def _enabled_chains(cls, value: str) -> str:
+        items = [item.strip() for item in value.split(",") if item.strip()]
+        if not items:
+            return "1,137,8453"
+        if not all(re.fullmatch(r"[1-9][0-9]{0,9}", item) for item in items):
+            # A pertinência à D3 é conferida ao montar os leitores (build_chain_reader).
+            raise ValueError("EVM_RPC_ENABLED_CHAINS must be a comma-separated list of chain IDs")
+        return ",".join(items)
+
+    def evm_rpc_enabled_chain_set(self) -> frozenset[int]:
+        return frozenset(int(item) for item in self.evm_rpc_enabled_chains.split(","))
 
     def evm_rpc_allowed_host_set(self) -> frozenset[str]:
         return frozenset(h.strip().lower() for h in self.evm_rpc_allowed_hosts.split(",")

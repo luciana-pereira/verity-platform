@@ -9,7 +9,9 @@ Um adaptador independente por rede, cada um com RPC primário e opcionalmente se
   total por consulta;
 - `eth_chainId` conferido antes de ler e de novo a cada `CHAIN_ID_TTL_SECONDS`;
 - no máximo uma nova tentativa (no secundário, se houver) e circuit breaker por endpoint;
-- só métodos de leitura em allowlist. Envio, assinatura e simulação não existem aqui.
+- só métodos de leitura em allowlist. Envio, assinatura e simulação não existem aqui;
+- Blockchain Reader (ADR-0026): taxas, cabeçalho do bloco e consistência entre transação, receipt
+  e bloco; limite de chamadas de saída por endpoint; só redes em `EVM_RPC_ENABLED_CHAINS` leem.
 
 A URL configurada pode conter chave do provedor: ela nunca é registrada, devolvida nem repetida em
 mensagem de erro. Só o papel (`PRIMARY` ou `SECONDARY`) aparece fora deste módulo.
@@ -36,13 +38,19 @@ from verity.transaction_intelligence.application.chain_types import (
     ChainReadError,
     ContractState,
     EndpointRole,
+    OnChainBlock,
     OnChainReceipt,
     OnChainTransaction,
     ReadAvailability,
+    ReadConfiguration,
     ReadFailure,
 )
 from verity.transaction_intelligence.domain.events import RawLog
-from verity.transaction_intelligence.domain.networks import PUBLIC_NETWORKS, Network
+from verity.transaction_intelligence.domain.networks import (
+    DEFAULT_ENABLED_CHAIN_IDS,
+    PUBLIC_NETWORKS,
+    Network,
+)
 
 log = logging.getLogger("verity.transaction_intelligence.evm_rpc")
 
@@ -51,6 +59,8 @@ READ_METHODS = frozenset({
     "eth_getCode",
     # ADR-0021 (proxies EIP-1967): leitura de armazenamento, permitida pela emenda D3, item 4.
     "eth_getStorageAt",
+    # ADR-0026: cabeçalho do bloco da transação, sempre com `false` (sem transações completas).
+    "eth_getBlockByNumber",
 })
 MAX_STORAGE_SLOTS = 3
 # Tempos em milissegundos inteiros (o contexto não usa ponto flutuante).
@@ -60,6 +70,13 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 CHAIN_ID_TTL_MS = 300_000
 BREAKER_THRESHOLD = 3
 BREAKER_COOLDOWN_MS = 30_000
+# ADR-0026: limite de saída por endpoint (token bucket). Uma consulta usa até 6 chamadas; a rajada
+# cobre 5 consultas seguidas e a reposição é de 10 chamadas por segundo. Protege a cota do
+# provedor; não substitui o limite por cliente da API.
+OUTBOUND_BURST = 30
+OUTBOUND_REFILL_MS = 100
+# Maior timestamp que cabe numa data (31/12/9999); acima disso o bloco é inválido.
+MAX_BLOCK_TIMESTAMP = 253_402_300_799
 
 Clock = Callable[[], int]  # milissegundos monotônicos
 
@@ -84,6 +101,10 @@ class _Transient(Exception):  # noqa: N818 - sinal interno de falha retentável
 
 class _Invalid(Exception):  # noqa: N818 - resposta fora do formato
     pass
+
+
+class _RateLimited(_Transient):
+    """Limite local de saída esgotado: nenhuma chamada saiu e o breaker não conta falha."""
 
 
 # ---------------------------------------------------------------- endpoints e transporte
@@ -258,6 +279,34 @@ class CircuitBreaker:
             self._opened_at = self._clock()
 
 
+# ---------------------------------------------------------------- limite de saída
+
+
+class OutboundRateLimiter:
+    """Token bucket em inteiros: `burst` fichas, uma reposta a cada `refill_ms`. Local ao processo
+    (instância única), como o limite da API."""
+
+    def __init__(self, clock: Clock, burst: int = OUTBOUND_BURST,
+                 refill_ms: int = OUTBOUND_REFILL_MS) -> None:
+        self._clock = clock
+        self._burst = burst
+        self._refill = refill_ms
+        self._tokens = burst
+        self._updated = clock()
+
+    def acquire(self) -> bool:
+        now = self._clock()
+        gained = (now - self._updated) // self._refill
+        if gained > 0:
+            self._tokens = min(self._burst, self._tokens + gained)
+            self._updated = now if self._tokens == self._burst else \
+                self._updated + gained * self._refill
+        if self._tokens <= 0:
+            return False
+        self._tokens -= 1
+        return True
+
+
 # ---------------------------------------------------------------- cliente por endpoint
 
 
@@ -287,6 +336,7 @@ class EndpointClient:
         self._transport = transport
         self._clock = clock
         self.breaker = CircuitBreaker(clock)
+        self.limiter = OutboundRateLimiter(clock)
         self._chain_checked_at: int | None = None
         self._next_id = 0
 
@@ -296,6 +346,8 @@ class EndpointClient:
         remaining = deadline - self._clock()
         if remaining <= 0:
             raise _Transient("deadline")
+        if not self.limiter.acquire():
+            raise _RateLimited("outbound")
         self._next_id += 1
         body = json.dumps({"jsonrpc": "2.0", "id": self._next_id, "method": method,
                            "params": params}).encode()
@@ -336,14 +388,36 @@ class EndpointClient:
         tx = _transaction(raw_tx, hex_hash)
         raw_receipt = self.call("eth_getTransactionReceipt", [hex_hash], deadline)
         receipt = None if raw_receipt is None else _receipt(raw_receipt, hex_hash)
+        _check_receipt(tx, receipt)
         code_size = None
         if tx.to is not None:
             code = _data(self.call("eth_getCode", ["0x" + tx.to.hex(), "latest"], deadline))
             code_size = len(code)
+        block = self._block(tx, receipt, hex_hash, deadline)
         latest = _quantity(self.call("eth_blockNumber", [], deadline))
         return ChainRead(transaction=tx, receipt=receipt, destination_code_size=code_size,
                          latest_block=latest, role=self.endpoint.role, attempts=1,
-                         duration_ms=max(0, self._clock() - started))
+                         duration_ms=max(0, self._clock() - started), block=block)
+
+    def _block(self, tx: OnChainTransaction, receipt: OnChainReceipt | None, hex_hash: str,
+               deadline: int) -> OnChainBlock | None:
+        """Cabeçalho do bloco. Indisponível (falha transitória ou bloco ainda não servido) não
+        impede a leitura; bloco divergente da transação ou do receipt invalida a resposta."""
+        if tx.block_number is None:
+            return None
+        try:
+            raw = self.call("eth_getBlockByNumber", [hex(tx.block_number), False], deadline)
+        except _RateLimited:
+            raise
+        except _Transient:
+            return None
+        if raw is None:
+            return None
+        block = _block_header(raw, hex_hash)
+        expected = {h for h in (tx.block_hash, receipt.block_hash if receipt else None) if h}
+        if block.number != tx.block_number or (expected and expected != {block.hash}):
+            raise _Invalid("block mismatch")
+        return block
 
     def read_state(self, address: bytes, slots: tuple[bytes, ...],
                    deadline: int) -> ContractState:
@@ -365,11 +439,59 @@ def _transaction(raw: Any, expected_hash: str) -> OnChainTransaction:
         raise _Invalid("tx hash")  # o provedor devolveu outra transação
     to = raw.get("to")
     block = raw.get("blockNumber")
+    block_hash = raw.get("blockHash")
     return OnChainTransaction(
         sender=_addr(raw.get("from")), to=None if to is None else _addr(to),
         value=_quantity(raw.get("value")), data=_data(raw.get("input")),
         nonce=_quantity(raw.get("nonce")), block_number=None if block is None
-        else _quantity(block))
+        else _quantity(block),
+        gas_limit=_quantity(raw.get("gas")),
+        gas_price=_optional_quantity(raw, "gasPrice"),
+        max_fee_per_gas=_optional_quantity(raw, "maxFeePerGas"),
+        max_priority_fee_per_gas=_optional_quantity(raw, "maxPriorityFeePerGas"),
+        tx_type=_optional_quantity(raw, "type"),
+        block_hash=None if block_hash is None or block is None else _hash(block_hash))
+
+
+def _optional_quantity(raw: dict[str, Any], key: str) -> int | None:
+    """Campo ausente ou nulo vira None; presente, precisa ser uma quantidade válida."""
+    value = raw.get(key)
+    return None if value is None else _quantity(value)
+
+
+def _hash(value: Any) -> bytes:
+    if not isinstance(value, str) or not _HASH.fullmatch(value.lower()):
+        raise _Invalid("hash")
+    return bytes.fromhex(value[2:])
+
+
+def _check_receipt(tx: OnChainTransaction, receipt: OnChainReceipt | None) -> None:
+    """Transação e receipt precisam descrever a mesma inclusão e o mesmo gás."""
+    if receipt is None:
+        return
+    if tx.block_number is None or receipt.block_number != tx.block_number:
+        raise _Invalid("receipt block")
+    if tx.block_hash and receipt.block_hash and tx.block_hash != receipt.block_hash:
+        raise _Invalid("receipt block hash")
+    if tx.gas_limit is not None and receipt.gas_used > tx.gas_limit:
+        raise _Invalid("gas used above limit")
+
+
+def _block_header(raw: Any, expected_tx: str) -> OnChainBlock:
+    if not isinstance(raw, dict) or not isinstance(raw.get("transactions"), list):
+        raise _Invalid("block")
+    hashes = raw["transactions"]
+    if not all(isinstance(h, str) and _HASH.fullmatch(h.lower()) for h in hashes):
+        raise _Invalid("block transactions")  # com `false`, só hashes
+    if expected_tx.lower() not in {h.lower() for h in hashes}:
+        raise _Invalid("transaction not in block")
+    timestamp = _quantity(raw.get("timestamp"))
+    gas_used, gas_limit = _quantity(raw.get("gasUsed")), _quantity(raw.get("gasLimit"))
+    if timestamp > MAX_BLOCK_TIMESTAMP or gas_used > gas_limit:
+        raise _Invalid("block header")
+    return OnChainBlock(number=_quantity(raw.get("number")), hash=_hash(raw.get("hash")),
+                        timestamp=timestamp, gas_used=gas_used, gas_limit=gas_limit,
+                        transaction_count=len(hashes))
 
 
 def _receipt(raw: Any, expected_hash: str) -> OnChainReceipt:
@@ -389,8 +511,12 @@ def _receipt(raw: Any, expected_hash: str) -> OnChainReceipt:
                 raise _Invalid("topic")
             topics.append(bytes.fromhex(topic[2:]))
         logs.append(RawLog(_addr(entry.get("address")), tuple(topics), _data(entry.get("data"))))
+    block_hash = raw.get("blockHash")
     return OnChainReceipt(succeeded=status == 1, block_number=_quantity(raw.get("blockNumber")),
-                          gas_used=_quantity(raw.get("gasUsed")), logs=tuple(logs))
+                          gas_used=_quantity(raw.get("gasUsed")), logs=tuple(logs),
+                          block_hash=None if block_hash is None else _hash(block_hash),
+                          effective_gas_price=_optional_quantity(raw, "effectiveGasPrice"),
+                          l1_fee=_optional_quantity(raw, "l1Fee"))
 
 
 # ---------------------------------------------------------------- adaptador por rede
@@ -400,12 +526,20 @@ class NetworkReader:
     """Adaptador independente de uma rede: falha aqui não afeta as outras."""
 
     def __init__(self, network: Network, clients: list[EndpointClient],
-                 clock: Clock) -> None:
+                 clock: Clock, *, enabled: bool = True, configured: bool | None = None) -> None:
         self.network = network
-        self._clients = clients
+        # Rede desabilitada (ADR-0026) não guarda cliente: nenhuma chamada pode sair.
+        self._clients = clients if enabled else []
         self._clock = clock
+        self.enabled = enabled
+        self.configured = bool(clients) if configured is None else configured
+
+    def configuration(self) -> ReadConfiguration:
+        return ReadConfiguration(enabled=self.enabled, configured=self.configured)
 
     def availability(self) -> ReadAvailability:
+        if not self.enabled:
+            return ReadAvailability.DISABLED
         if not self._clients:
             return ReadAvailability.NOT_CONFIGURED
         if not any(c.breaker.allows() for c in self._clients):
@@ -413,6 +547,8 @@ class NetworkReader:
         return ReadAvailability.AVAILABLE
 
     def read_transaction(self, tx_hash: bytes) -> ChainRead | None:
+        if not self.enabled:
+            raise ChainReadError(ReadFailure.NETWORK_DISABLED)
         if not self._clients:
             raise ChainReadError(ReadFailure.NOT_CONFIGURED)
         open_clients = [c for c in self._clients if c.breaker.allows()]
@@ -427,6 +563,9 @@ class NetworkReader:
             started = self._clock()
             try:
                 result = client.read(tx_hash, deadline)
+            except _RateLimited:  # nada saiu: o endpoint não é penalizado
+                last = ReadFailure.UNAVAILABLE
+                outcome = "RATE_LIMITED"
             except _Transient:
                 client.breaker.failure()
                 last = ReadFailure.UNAVAILABLE
@@ -460,6 +599,8 @@ class NetworkReader:
         if len(address) != 20 or len(slots) > MAX_STORAGE_SLOTS \
                 or any(len(slot) != 32 for slot in slots):
             raise ChainReadError(ReadFailure.INVALID_RESPONSE)
+        if not self.enabled:
+            raise ChainReadError(ReadFailure.NETWORK_DISABLED)
         if not self._clients:
             raise ChainReadError(ReadFailure.NOT_CONFIGURED)
         open_clients = [c for c in self._clients if c.breaker.allows()]
@@ -473,6 +614,8 @@ class NetworkReader:
                 break
             try:
                 state = client.read_state(address, slots, deadline)
+            except _RateLimited:
+                last = ReadFailure.UNAVAILABLE
             except _Transient:
                 client.breaker.failure()
                 last = ReadFailure.UNAVAILABLE
@@ -499,6 +642,10 @@ class MultiChainReader:
         reader = self._readers.get(chain_id)
         return ReadAvailability.NOT_CONFIGURED if reader is None else reader.availability()
 
+    def configuration(self, chain_id: int) -> ReadConfiguration:
+        reader = self._readers.get(chain_id)
+        return ReadConfiguration(False, False) if reader is None else reader.configuration()
+
     def read_transaction(self, chain_id: int, tx_hash: bytes) -> ChainRead | None:
         reader = self._readers.get(chain_id)
         if reader is None:
@@ -516,9 +663,18 @@ class MultiChainReader:
 def build_chain_reader(urls: Mapping[str, tuple[str | None, str | None]],
                        allowed_hosts: frozenset[str],
                        transport: PostTransport | None = None,
-                       clock: Clock = monotonic_ms) -> MultiChainReader:
+                       clock: Clock = monotonic_ms,
+                       enabled_chains: frozenset[int] = DEFAULT_ENABLED_CHAIN_IDS,
+                       ) -> MultiChainReader:
     """`urls`: chave da rede (`ETHEREUM`, ...) para (primário, secundário). Rede sem primário
-    fica `NOT_CONFIGURED`; secundário sem primário é erro de configuração."""
+    fica `NOT_CONFIGURED`; secundário sem primário é erro de configuração.
+
+    `enabled_chains` (ADR-0026, `EVM_RPC_ENABLED_CHAINS`): só essas redes leem. As URLs das demais
+    continuam validadas na inicialização, mas nenhum cliente é criado para elas."""
+    public_ids = {network.chain_id for network in PUBLIC_NETWORKS}
+    if not enabled_chains <= public_ids:
+        raise EndpointConfigError(
+            "EVM_RPC_ENABLED_CHAINS must list only public chain IDs accepted by decision D3")
     transport = transport or PinnedHttpsTransport().post
     readers: dict[int, NetworkReader] = {}
     for network in PUBLIC_NETWORKS:
@@ -532,5 +688,6 @@ def build_chain_reader(urls: Mapping[str, tuple[str | None, str | None]],
                 endpoint = parse_endpoint(value, allowed_hosts, role,
                                           f"EVM_RPC_{network.key}_{role.value}")
                 clients.append(EndpointClient(network, endpoint, transport, clock))
-        readers[network.chain_id] = NetworkReader(network, clients, clock)
+        readers[network.chain_id] = NetworkReader(
+            network, clients, clock, enabled=network.chain_id in enabled_chains)
     return MultiChainReader(readers)

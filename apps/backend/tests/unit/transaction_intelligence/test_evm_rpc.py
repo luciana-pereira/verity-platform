@@ -81,7 +81,7 @@ def test_secondary_without_primary_is_a_configuration_error() -> None:
 def test_unconfigured_networks_are_reported_and_never_contacted() -> None:
     router = Router({})
     multi = build_chain_reader({}, ALLOWED, router)
-    for chain_id in (1, 137, 56, 42161, 8453):
+    for chain_id in (1, 137, 8453):  # 56 e 42161: desabilitadas por padrão (ADR-0026)
         assert multi.availability(chain_id) is ReadAvailability.NOT_CONFIGURED
         with pytest.raises(ChainReadError) as error:
             multi.read_transaction(chain_id, HASH)
@@ -93,8 +93,10 @@ def test_unconfigured_networks_are_reported_and_never_contacted() -> None:
 
 def test_only_read_methods_are_allowed() -> None:
     # eth_getStorageAt: leitura de slots de proxy EIP-1967 (ADR-0021; emenda D3, item 4).
+    # eth_getBlockByNumber: cabeçalho do bloco da transação (ADR-0026).
     expected = {"eth_chainId", "eth_blockNumber", "eth_getTransactionByHash",
-                "eth_getTransactionReceipt", "eth_getCode", "eth_getStorageAt"}
+                "eth_getTransactionReceipt", "eth_getCode", "eth_getStorageAt",
+                "eth_getBlockByNumber"}
     assert expected == READ_METHODS
     writing = {"eth_sendRawTransaction", "eth_sendTransaction", "eth_sign",
                "eth_signTransaction", "personal_sign", "eth_call", "debug_traceTransaction"}
@@ -125,7 +127,8 @@ def test_reads_transaction_receipt_code_and_block_from_the_primary() -> None:
     assert read.destination_code_size == 2 and read.latest_block == 0x70
     assert (read.role, read.attempts) == (EndpointRole.PRIMARY, 1)
     assert primary.calls == ["eth_chainId", "eth_getTransactionByHash",
-                             "eth_getTransactionReceipt", "eth_getCode", "eth_blockNumber"]
+                             "eth_getTransactionReceipt", "eth_getCode",
+                             "eth_getBlockByNumber", "eth_blockNumber"]
     assert secondary.calls == []
     assert all(t <= evm_rpc.REQUEST_TIMEOUT_MS for t in router.timeouts)
 

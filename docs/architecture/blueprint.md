@@ -103,6 +103,8 @@ Uma assinatura válida não impede replay de versão antiga. Verificadores devem
 
 EVM é complementar. A raiz de confiança para o registro continua sendo assinatura Ed25519 e política de frescor; blockchain não substitui controle de acesso, aprovação ou gestão de chaves.
 
+**Atualização de 2026-12-04 (ADR-0026, Blockchain Reader):** a consulta de transações publicadas informa também gás, taxas e o cabeçalho do bloco, conferidos contra a transação e o receipt. Só as redes de `EVM_RPC_ENABLED_CHAINS` leem (padrão Ethereum, Polygon e Base). São fatos exibidos; o risco continua só no RuleSet determinístico.
+
 **Atualização de 2026-12-04 (ADR-0021):** na consulta de transações publicadas, uma ABI verificada no Sourcify v2 pode nomear os parâmetros como **decodificação auxiliar**, rotulada como fonte externa e desligada por padrão.
 - **Validação:** rede, endereço, correspondência do runtime e hash do bytecode.
 - **Proxies:** só EIP-1967 de implementação.
