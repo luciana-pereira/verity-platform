@@ -1,6 +1,7 @@
 // Cliente de POST /api/v1/transactions/analyses
 // (apps/backend/src/verity/transaction_intelligence/presentation/api.py). Inteiros chegam como texto.
 import { getJson, isRecordValue as isRecord, postJson } from "../../api";
+import { publishAnalysisContext } from "../lina-chat/analysisContext";
 
 export type Outcome = "TRIGGERED" | "NOT_TRIGGERED" | "NOT_EVALUATED";
 export type Level = "INFO" | "CAUTION" | "HIGH" | "UNDETERMINED";
@@ -124,8 +125,11 @@ export function isAnalysisResponse(value: unknown): value is AnalysisResponse {
     && (value.movements === undefined || Array.isArray(value.movements));
 }
 
-export function analyzeTransaction(request: AnalysisRequest): Promise<AnalysisResponse> {
-  return postJson("/api/v1/transactions/analyses", request, isAnalysisResponse);
+export async function analyzeTransaction(request: AnalysisRequest): Promise<AnalysisResponse> {
+  const result = await postJson("/api/v1/transactions/analyses", request, isAnalysisResponse);
+  // ADR-0027, Fase 4: só existe com a Lina conversacional ligada no servidor.
+  publishAnalysisContext(result, "TRANSACTION_ANALYSIS");
+  return result;
 }
 
 // ---- Redes e consulta on-chain somente leitura (ADR-0005 emenda D3, ADR-0020) ----
@@ -254,6 +258,8 @@ export function isLookupResponse(value: unknown): value is LookupResponse {
     && (value.analysis === null || isAnalysisResponse(value.analysis));
 }
 
-export function lookupTransaction(chainId: number, txHash: string): Promise<LookupResponse> {
-  return postJson("/api/v1/transactions/lookups", { chain_id: chainId, tx_hash: txHash }, isLookupResponse);
+export async function lookupTransaction(chainId: number, txHash: string): Promise<LookupResponse> {
+  const result = await postJson("/api/v1/transactions/lookups", { chain_id: chainId, tx_hash: txHash }, isLookupResponse);
+  publishAnalysisContext(result, "TRANSACTION_LOOKUP");
+  return result;
 }

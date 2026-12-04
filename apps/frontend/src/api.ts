@@ -1,6 +1,8 @@
 // Cliente HTTP dos endpoints existentes do backend (apps/backend/src/verity/trust/presentation/api.py).
 // Os tipos espelham os modelos de resposta do backend; nenhum campo é inventado.
 
+import { publishAnalysisContext } from "./features/lina-chat/analysisContext";
+
 export type VerificationState = "RECOGNIZED" | "NOT_RECOGNIZED" | "UNABLE_TO_CONFIRM";
 
 export type InputType =
@@ -193,8 +195,11 @@ export async function getJson<T>(path: string, isValid: (value: unknown) => valu
   return parsed;
 }
 
-export function verifyIdentifier(inputType: InputType, value: string): Promise<VerificationResponse> {
-  return postJson("/api/v1/verifications", { input_type: inputType, value }, isVerification);
+export async function verifyIdentifier(inputType: InputType, value: string): Promise<VerificationResponse> {
+  const result = await postJson("/api/v1/verifications", { input_type: inputType, value }, isVerification);
+  // ADR-0027, Fase 4: só existe com a Lina conversacional ligada no servidor.
+  publishAnalysisContext(result, "VERIFICATION", `estado ${result.state}`);
+  return result;
 }
 
 // A análise é um complemento: se vier fora do contrato, é descartada e a verificação continua valendo.
@@ -207,6 +212,7 @@ function isAnalysis(value: unknown): value is PhishingAnalysis {
 }
 export async function verifyMessage(text: string): Promise<MessageResponse> {
   const result = await postJson("/api/v1/verifications/message", { text }, isMessage);
+  publishAnalysisContext(result, "MESSAGE_VERIFICATION", result.state ? `estado ${result.state}` : null);
   const { analysis, ...rest } = result;
   return isAnalysis(analysis) ? { ...rest, analysis } : rest;
 }

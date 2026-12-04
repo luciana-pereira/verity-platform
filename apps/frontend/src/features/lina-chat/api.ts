@@ -16,6 +16,9 @@ export interface ChatResponse {
   conversation_reset?: boolean;
   redacted?: string[];
   clarifying_question?: boolean;
+  // Fase 4: NONE, ATTACHED, UNAVAILABLE ou DISABLED.
+  context_status?: string;
+  context_kind?: string | null;
 }
 
 const CONVERSATION_ID = /^[A-Za-z0-9_-]{16,64}$/;
@@ -32,7 +35,10 @@ function isChatResponse(value: unknown): value is ChatResponse {
   return value.redacted === undefined || (Array.isArray(value.redacted) && value.redacted.every((r) => typeof r === "string"));
 }
 
-export function sendChatMessage(message: string, conversationId?: string | null): Promise<ChatResponse> {
-  const body = conversationId ? { message, conversation_id: conversationId } : { message };
+export function sendChatMessage(message: string, conversationId?: string | null,
+  analysisContextId?: string | null): Promise<ChatResponse> {
+  const body: Record<string, string> = { message };
+  if (conversationId) body.conversation_id = conversationId;
+  if (analysisContextId) body.analysis_context_id = analysisContextId;
   return postJson("/api/v1/lina-chat/messages", body, isChatResponse);
 }

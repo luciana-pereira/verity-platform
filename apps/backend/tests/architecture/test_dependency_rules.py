@@ -373,3 +373,12 @@ def test_lina_chat_reaches_the_provider_only_through_the_existing_port() -> None
         assert external <= LINA_ALLOWED_EXTERNAL, module.name
         assert _hits(module, NETWORK + LLM_AND_RESOLVERS + ("ssl", "sqlalchemy")) == [], \
             module.name
+
+
+def test_analysis_routes_never_import_the_lina() -> None:
+    # Fase 4 (ADR-0027): as rotas de análise só recebem um publicador injetado pela raiz de
+    # composição; Trust e Transaction Intelligence não conhecem a Lina.
+    importers = {m.name for m in SOURCE if any(i.startswith("verity.lina_chat")
+                                               for i in m.imports)}
+    assert {name for name in importers if not name.startswith("verity.lina_chat")} == {
+        COMPOSITION_ROOT}

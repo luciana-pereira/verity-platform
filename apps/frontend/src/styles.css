@@ -587,6 +587,9 @@ textarea { resize: vertical; min-height: 7rem; }
 .chat-suggestion { min-height: 2rem; padding: 0.3rem 0.7rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: inherit; font-size: var(--text-xs); cursor: pointer; }
 .chat-suggestion:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .chat-suggestion:disabled { opacity: 0.55; cursor: not-allowed; }
+.chat-context { padding: 0.5rem 0.75rem 0; background: var(--surface-2); border-top: 1px solid var(--border); font-size: var(--text-xs); }
+.chat-context .chat-suggestions { padding: 0.4rem 0 0; }
+.chat-context-toggle { display: flex; gap: 0.4rem; align-items: center; }
 .chat-privacy { margin: 0; padding: 0.4rem 0.75rem 0; font-size: var(--text-xs); color: var(--muted); background: var(--surface-2); }
 .chat-form { display: flex; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--border); background: var(--surface-2); }
 .chat-form input { flex: 1; min-width: 0; }
