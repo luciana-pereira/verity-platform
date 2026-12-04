@@ -31,3 +31,13 @@ Acrescenta detalhes sem alterar a decisão acima. Especificação em `specs/secu
 - A submissão da assinatura de checkpoint é feita exclusivamente pelo papel `AUDIT_CUSTODIAN`. `AUDITOR` permanece somente leitura.
 - `AUDIT_CUSTODIAN` não pode ser acumulado com `KEY_CUSTODIAN` nem com `ADMIN`; a restrição é validada no backend, na atribuição de papel e no caso de uso.
 - O Offline Signer usado para checkpoints roda com perfil de chave de auditoria, que só assina documentos com prefixo `VERITY-AUDIT-CHECKPOINT-v1` (ADR-0013, nota do Lote 7).
+
+## Nota — 2026-12-04 (checkpoint assinado implementado localmente)
+- O backend exporta o pedido do checkpoint da cabeça da cadeia (`scripts/audit-checkpoint.py export`), sem a chave.
+- O Offline Signer assina com o perfil `AUDIT_CHECKPOINT` (chave própria, `VERITY-AUDIT-CHECKPOINT-v1`, encadeada ao checkpoint anterior).
+- O backend verifica a assinatura e o hash contra a cadeia gravada (`scripts/audit-checkpoint.py verify`).
+- O checkpoint assinado fica fora do banco, porque `shared_audit_checkpoints` é somente inserção.
+- **Pendente:**
+  - armazenamento independente e somente acrescentável dos checkpoints assinados em produção;
+  - o agendamento no host isolado.
+- A ancoragem pública do hash do checkpoint está autorizada pela emenda de 2026-12-04 do ADR-0005, mas não foi implementada.

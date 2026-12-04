@@ -195,7 +195,9 @@ def test_canonicalization_lives_only_in_trust_core() -> None:
 def test_third_party_crypto_and_url_parsing_stay_in_infrastructure() -> None:
     allowed = {
         "cryptography": set(),
-        "trust_core.ed25519": {"verity.trust.infrastructure.adapters"},
+        # ADR-0012/ADR-0013 (emenda de 2026-12-04): verificação dos checkpoints assinados.
+        "trust_core.ed25519": {"verity.trust.infrastructure.adapters",
+                               "verity.shared.infrastructure.audit_checkpoints"},
         "ada_url": {"verity.trust.infrastructure.url_parser"},
         # D-TX-DEP-1: Keccak-256 só no adaptador; o domínio recebe a função por porta.
         "Crypto": {"verity.transaction_intelligence.infrastructure.keccak"},

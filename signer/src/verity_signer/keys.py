@@ -93,6 +93,36 @@ def generate(private_path: Path, public_path: Path, passphrase: str,
     return public
 
 
+MAX_PASSPHRASE_FILE_BYTES: Final = 1024
+
+
+def read_passphrase_file(path: Path) -> str:
+    """Senha da operação automática (renovação e checkpoint), num arquivo do host isolado.
+
+    Exige arquivo regular (não link), do próprio usuário, sem acesso de grupo ou outros (0600) e
+    pequeno. Nunca variável de ambiente nem argumento. A chave continua cifrada; o arquivo é o
+    que separa a credencial automática da cerimônia interativa.
+    """
+    try:
+        info = path.lstat()
+    except OSError as error:
+        raise KeyFileError(f"arquivo de senha não encontrado: {path}") from error
+    if not stat.S_ISREG(info.st_mode):
+        raise KeyFileError("o arquivo de senha precisa ser um arquivo regular (sem link)")
+    if POSIX:
+        if info.st_uid != os.geteuid():
+            raise KeyFileError("o arquivo de senha precisa pertencer ao usuário do signer")
+        if stat.S_IMODE(info.st_mode) & 0o077:
+            raise KeyFileError("o arquivo de senha precisa ter permissão 0600")
+    if info.st_size > MAX_PASSPHRASE_FILE_BYTES:
+        raise KeyFileError("arquivo de senha grande demais")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise KeyFileError("não foi possível ler o arquivo de senha") from error
+    return text.splitlines()[0] if text else ""
+
+
 def load_private(path: Path, passphrase: str) -> Ed25519PrivateKey:
     if not path.is_file():
         raise KeyFileError(f"chave privada não encontrada: {path}")

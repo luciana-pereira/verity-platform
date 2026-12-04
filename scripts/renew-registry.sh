@@ -14,6 +14,12 @@
 #   --deploy-dir DIR  onde estão registry-template.json, anchors.json e registry.json
 #                     (padrão deploy/registry)
 #   --passphrase-stdin  lê a senha da primeira linha da entrada padrão (só para testes)
+#   --unattended --passphrase-file ARQ
+#                     renovação operacional automática (ADR-0013, emenda de 2026-12-04): perfil
+#                     REGISTRY_RENEWAL do signer, a partir do registry.json atual. Só muda a
+#                     vigência e a sequência; entradas e chave ficam iguais. ARQ é um arquivo
+#                     0600 do host isolado, fora do repositório. Não gera chave, não publica e
+#                     não faz commit: grava o registry.json conferido.
 #
 # O registro vale no máximo 24 h. Renove pouco antes da apresentação e, depois, a cada 24 h.
 # Depois de renovar: commit e push de deploy/registry/registry.json. O push dispara o deploy.
@@ -27,6 +33,8 @@ DEPLOY_DIR="$REPO/deploy/registry"
 HOURS=24
 MODE="renew"
 STDIN_PASS=0
+UNATTENDED=0
+PASS_FILE=""
 WORK=""
 
 die() { printf 'ERRO: %s\n' "$1" >&2; exit 1; }
@@ -40,7 +48,9 @@ while [[ "$#" -gt 0 ]]; do
     --key-dir) [[ "$#" -ge 2 ]] || die "--key-dir exige um valor"; KEY_DIR="$2"; shift ;;
     --deploy-dir) [[ "$#" -ge 2 ]] || die "--deploy-dir exige um valor"; DEPLOY_DIR="$2"; shift ;;
     --passphrase-stdin) STDIN_PASS=1 ;;
-    -h | --help) sed -n '2,24p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --unattended) UNATTENDED=1 ;;
+    --passphrase-file) [[ "$#" -ge 2 ]] || die "--passphrase-file exige um valor"; PASS_FILE="$2"; shift ;;
+    -h | --help) sed -n '2,31p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "argumento desconhecido: $1 (use --help)" ;;
   esac
   shift
@@ -49,6 +59,15 @@ case "$HOURS" in '' | *[!0-9]*) die "--hours deve ser um inteiro" ;; esac
 if [[ "$HOURS" -lt 1 ]] || [[ "$HOURS" -gt 24 ]]; then die "--hours deve estar entre 1 e 24 (P-TR-01)"; fi
 
 [[ -x "$SIGNER_PY" ]] || die "ambiente do signer ausente. Execute: (cd signer && uv sync --frozen)"
+if [[ "$UNATTENDED" = "1" ]]; then
+  [[ -n "$PASS_FILE" ]] || die "--unattended exige --passphrase-file"
+  [[ "$MODE" = "renew" ]] || die "--unattended só renova; --init e cerimônias são interativas"
+  [[ "$STDIN_PASS" = "0" ]] || die "--unattended não usa --passphrase-stdin"
+  PASS_REAL="$(realpath -m "$PASS_FILE")"
+  case "$PASS_REAL/" in "$REPO"/*) die "--passphrase-file não pode ficar dentro do repositório" ;; esac
+elif [[ -n "$PASS_FILE" ]]; then
+  die "--passphrase-file só existe com --unattended"
+fi
 TEMPLATE="$DEPLOY_DIR/registry-template.json"
 ANCHORS="$DEPLOY_DIR/anchors.json"
 CURRENT="$DEPLOY_DIR/registry.json"
@@ -79,6 +98,23 @@ KEY_REAL="$(realpath -m "$KEY_DIR")"
 case "$KEY_REAL/" in "$REPO"/*) die "--key-dir não pode ficar dentro do repositório ($KEY_REAL)" ;; esac
 mkdir -p "$KEY_DIR"
 chmod 700 "$KEY_DIR"
+if [[ "$UNATTENDED" = "1" ]]; then
+  [[ -f "$PRIVATE" ]] || die "chave não encontrada em $KEY_DIR; a operação automática nunca gera chave"
+  if [[ ! -f "$CURRENT" ]] || [[ ! -f "$ANCHORS" ]]; then die "renovação automática exige $CURRENT e $ANCHORS"; fi
+  WORK="$(mktemp -d "${TMPDIR:-/tmp}/verity-registry.XXXXXX")"
+  trap 'rm -rf -- "$WORK"' EXIT
+  info "== Renovação operacional automática (perfil REGISTRY_RENEWAL, $HOURS h)"
+  "$SIGNER" renew --current "$CURRENT" --anchors "$ANCHORS" --key "$PRIVATE" \
+    --output "$WORK/registry.json" --hours "$HOURS" --log "$KEY_DIR/signatures.jsonl" \
+    --unattended --passphrase-file "$PASS_FILE" || die "renovação recusada; nada foi alterado"
+  "$SIGNER" verify --input "$WORK/registry.json" --public-key "$PUBLIC" >/dev/null \
+    || die "a assinatura renovada não confere com a chave pública; nada foi alterado"
+  cp "$WORK/registry.json" "$CURRENT.new"
+  mv -f "$CURRENT.new" "$CURRENT"
+  SEQ="$(py -c 'import json,sys; print(json.load(open(sys.argv[1]))["payload"]["sequence"])' "$CURRENT")"
+  info "Registro renovado em $CURRENT (sequência $SEQ). A publicação (commit e deploy) é outra etapa."
+  exit 0
+fi
 [[ -f "$TEMPLATE" ]] || die "modelo ausente: $TEMPLATE"
 
 PASS=""

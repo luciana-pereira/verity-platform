@@ -201,8 +201,10 @@ def test_signature_log_has_no_secrets(signer: Signer) -> None:
     log = signer.root / "signatures.jsonl"
     assert signer.sign(payload(signer.key_id()), "signed.json", "--log", str(log)).code == 0
     entry = json.loads(log.read_text().splitlines()[0])
+    # Emenda de 2026-12-04 do ADR-0013: o registro também diz o perfil e se houve custodiante.
     assert set(entry) == {"signed_at", "registry_id", "trust_epoch", "sequence", "key_id",
-                          "document_hash"}
+                          "document_hash", "profile", "unattended"}
+    assert (entry["profile"], entry["unattended"]) == ("REGISTRY_PUBLICATION", False)
     assert stat.S_IMODE(log.stat().st_mode) == 0o600
 
 

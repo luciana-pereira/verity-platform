@@ -69,6 +69,11 @@ jobs:
       - run: uv lock --check
       - run: uv run --frozen ruff check . ../../packages/trust-core
       - run: uv run --frozen mypy
+      # Ambiente do Offline Signer: o teste ponta a ponta do checkpoint de auditoria usa a CLI
+      # real do signer com chave efêmera (exportar no backend, assinar, verificar no backend).
+      - name: Ambiente do Offline Signer para o teste de checkpoint
+        run: uv sync --frozen --no-build
+        working-directory: signer
       - run: uv run --frozen pytest
       - name: Vulnerabilidades conhecidas nas dependências
         run: |

@@ -115,7 +115,24 @@ A chave que assina checkpoints de auditoria (ADR-0012) é separada da chave do r
 
 **Decisão Q-KM-1 (2026-11-28, Lote 5; registrada aqui na revisão integrada):** a chave de checkpoint é independente da chave do registro e fica no Offline Signer de um custodiante de auditoria, que não é o custodiante do registro (SoD-05). O backend nunca a recebe. Checkpoints são assinados no mínimo em cada cerimônia de publicação e em cada encerramento de incidente (P-SEC-15); entre eles, o hash da cabeça da cadeia é exportado para fora do banco. Detalhes em `specs/security-lab/design.md` §E.2 e na nota de 2026-11-28 do ADR-0012. O papel do sistema que submete essa assinatura (`AUDITOR`) depende de Q-SEC-5.
 
-## 12. Limites
+**Atualização de 2026-12-04 (ADR-0013, emenda):** implementado o perfil `AUDIT_CHECKPOINT`.
+- O backend exporta o pedido (`scripts/audit-checkpoint.py export`).
+- O signer assina com a chave de auditoria (`verity-signer checkpoint`). Ele recusa uma chave que esteja nas âncoras do registro (SoD-05) e pode rodar sem custodiante presente.
+- O backend verifica a assinatura e o hash contra a cadeia (`scripts/audit-checkpoint.py verify`).
+
+## 12. Assinatura automatizada isolada (ADR-0013, emenda de 2026-12-04)
+- **O que roda sem custodiante:** a renovação operacional (`REGISTRY_RENEWAL`, conteúdo idêntico) e o checkpoint de auditoria (`AUDIT_CHECKPOINT`).
+- **Credencial:** um arquivo de senha `0600` no host isolado, fora do repositório; a chave continua cifrada.
+- **Não automatizáveis:** a publicação com conteúdo novo e a custódia raiz (transição, rotação e revogação).
+- **Infraestrutura necessária para rodar continuamente** (não provisionada):
+  - um host dedicado, ou a estação do custodiante, sem serviço exposto, com disco cifrado e atualizações;
+  - o usuário do signer sem privilégios;
+  - um agendamento (systemd timer ou cron) de `scripts/renew-registry.sh --unattended` com antecedência de 6 h do vencimento.
+- **Publicação do registro renovado:** hoje o `registry.json` vai na imagem e o Render publica cada commit em `master`. Automatizar a publicação exige uma credencial de escrita no repositório restrita a `deploy/registry/registry.json` (por exemplo, uma deploy key num branch protegido com PR e checks). Isso não foi configurado e é decisão separada.
+- **Checkpoint:** o pedido precisa ser exportado numa máquina de operação com acesso ao banco (o script não está na imagem publicada) e levado ao host do signer. O checkpoint assinado volta para um armazenamento independente e somente acrescentável.
+- **Contingência:** sem a automação, o registro vence em até 24 h e as verificações falham de forma segura. A renovação manual continua disponível. Em caso de comprometimento do host, remova o arquivo de senha e siga a revogação de chave (§9 e ADR-0014).
+
+## 13. Limites
 - Não há HSM ou KMS. A proteção depende da segurança da estação do custodiante e da senha.
 - A cerimônia manual é no mínimo diária por causa da validade de 24 horas; se ela não acontecer, as verificações falham de forma segura para `UNABLE_TO_CONFIRM`.
 - Estes procedimentos são planejados e não foram exercitados. Só podem ser descritos como efetivos após teste registrado.
