@@ -67,6 +67,7 @@ export const CLOSE_WARNING =
   "incidente. Ele deixa de contar como crítico ativo.";
 
 export const ERROR_TEXT = {
+  writeRestricted: "Nesta publicação os incidentes podem ser consultados, mas criar e alterar exige a credencial administrativa da equipe, verificada pelo servidor. Não há login para investidores.",
   adminDisabled:
     "A API administrativa de incidentes está desligada neste ambiente. Ela não tem autenticação e só deve " +
     "ser ligada em ambiente local, com dados sintéticos.",

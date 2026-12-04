@@ -93,6 +93,23 @@ test("erros do servidor são classificados sem expor o corpo da resposta", async
   await expect(transitionIncident(ID, "INVESTIGATING", 1, "")).rejects.toBeInstanceOf(RateLimitedError);
 });
 
+test("modo público (ADR-0025): escrita sem credencial é recusada e a indisponível é distinguida", async () => {
+  const input = { title: "t", description: "", severity: "LOW", priority: "P4", category: "OTHER", source: "OPERATOR" } as const;
+  routeFetch({
+    "POST /api/v1/admin/incidents": () => jsonResponse({ detail: "x", code: "ADMIN_CREDENTIAL_INVALID" }, 403),
+  });
+  const forbidden = await createIncident(input).catch((error: unknown) => error);
+  expect(forbidden).toBeInstanceOf(IncidentApiError);
+  expect((forbidden as IncidentApiError).status).toBe(403);
+  routeFetch({
+    "POST /api/v1/admin/incidents": () => jsonResponse({ detail: "x", code: "ADMIN_WRITE_DISABLED" }, 503),
+  });
+  const disabled = await createIncident(input).catch((error: unknown) => error);
+  expect((disabled as IncidentApiError).code).toBe("ADMIN_WRITE_DISABLED");
+  routeFetch({ "POST /api/v1/admin/incidents": () => jsonResponse({ detail: "x", code: "STORE_UNAVAILABLE" }, 503) });
+  await expect(createIncident(input)).rejects.toBeInstanceOf(ServiceUnavailableError);
+});
+
 test("transitionIncident envia a versão lida e só inclui o motivo quando existe", async () => {
   const fetchMock = routeFetch({
     [`POST /api/v1/admin/incidents/${ID}/transitions`]: () => jsonResponse({ ...incident, status: "INVESTIGATING", version: 2 }),

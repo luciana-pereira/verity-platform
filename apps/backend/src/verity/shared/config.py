@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     # autenticação, sessões nem papéis (ADR-0011 planejado), então a API só é montada quando este
     # campo é ligado de propósito, e nunca em `demo-public`. Ligá-lo NÃO a torna protegida.
     incident_admin_api_enabled: bool = False
+    # ADR-0025 (Proposed): modo público de Incident Response. As consultas (GET) ficam abertas
+    # e as escritas (POST) exigem `Authorization: Bearer <token>` cujo SHA-256 seja
+    # INCIDENT_ADMIN_TOKEN_SHA256. Sem o hash, a escrita responde 503; token ausente ou errado, 403.
+    # Isto NÃO implementa o ADR-0011 (sem sessão, CSRF, MFA nem papéis).
+    incident_public_read_enabled: bool = False
+    incident_admin_token_sha256: str | None = None
     # Despachante da outbox em processo (ADR-0015). Desligado por padrão: com ele ligado, os
     # eventos `IncidentDeclared` e `IncidentClosed` alimentam a projeção de Trust (ADR-0017).
     # Instância única; o intervalo é em segundos.
@@ -108,6 +114,16 @@ class Settings(BaseSettings):
     def evm_rpc_allowed_host_set(self) -> frozenset[str]:
         return frozenset(h.strip().lower() for h in self.evm_rpc_allowed_hosts.split(",")
                          if h.strip())
+
+    @field_validator("incident_admin_token_sha256")
+    @classmethod
+    def _token_digest(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", value.strip()):
+            # A mensagem nunca repete o valor recebido.
+            raise ValueError("INCIDENT_ADMIN_TOKEN_SHA256 must be a 64-character hex SHA-256")
+        return value.strip().lower()
 
     @field_validator("evm_simulator_origin")
     @classmethod

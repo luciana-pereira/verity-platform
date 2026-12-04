@@ -4,13 +4,14 @@ Execução local, em `apps/backend`:
 `PYTHONPATH=src:../../packages/trust-core/src uv run uvicorn verity.main:create_app --factory`.
 """
 
+import logging
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -38,6 +39,7 @@ from verity.security_assurance.infrastructure.markdown_findings import MarkdownF
 from verity.security_assurance.presentation.api import SecurityAssuranceApi
 from verity.security_assurance.presentation.api import router as security_assurance_router
 from verity.shared.config import Settings
+from verity.shared.infrastructure.admin_credential import AdminCredential, CredentialCheck
 from verity.shared.infrastructure.db import create_db_engine, session_factory
 from verity.shared.infrastructure.http_security import (
     BodySizeLimitMiddleware,
@@ -243,6 +245,39 @@ class FrontendFiles(StaticFiles):
             # index.html aponta para arquivos com hash; precisa ser revalidado a cada carga.
             response.headers["Cache-Control"] = "no-cache"
         return response
+_incident_log = logging.getLogger("verity.incident_response.admin")
+
+
+class AdminWriteDeniedError(Exception):
+    def __init__(self, status_code: int, code: str) -> None:
+        super().__init__(code)
+        self.status_code = status_code
+        self.code = code
+
+
+async def _admin_write_denied(_request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, AdminWriteDeniedError):  # pragma: no cover - registrado só para ele
+        raise exc
+    detail = ("Incident writes are disabled." if exc.status_code == 503
+              else "Valid administrative credential required.")
+    return JSONResponse({"detail": detail, "code": exc.code}, status_code=exc.status_code,
+                        headers={"Cache-Control": "no-store"})
+
+
+def _incident_write_guard(credential: AdminCredential) -> Callable[[Request], None]:
+    """Consultas passam; escritas exigem a credencial (ADR-0025). Roda depois do rate limit."""
+    def guard(request: Request) -> None:
+        if request.method in {"GET", "HEAD"}:
+            return
+        outcome = credential.check(request.headers.get("authorization"))
+        # Log só com o resultado: nunca o token, o cabeçalho ou o corpo.
+        _incident_log.info("incident_admin_write outcome=%s method=%s", outcome.value,
+                           request.method)
+        if outcome is CredentialCheck.NOT_CONFIGURED:
+            raise AdminWriteDeniedError(503, "ADMIN_WRITE_DISABLED")
+        if outcome is not CredentialCheck.OK:
+            raise AdminWriteDeniedError(403, "ADMIN_CREDENTIAL_INVALID")
+    return guard
 
 
 def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
@@ -276,6 +311,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
     hsts = settings.app_env == "demo-public"  # HTTPS só no ambiente publicado
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     register_incident_error_handlers(app)
+    app.add_exception_handler(AdminWriteDeniedError, _admin_write_denied)
     app.add_exception_handler(Exception, unhandled_error_handler_for(hsts))
 
     # Middlewares: o último registrado é o mais externo (ver shared/infrastructure/http_security).
@@ -322,8 +358,13 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
         # Achados do laboratório: só em ambiente local ou de teste, por opção explícita.
         app.include_router(security_assurance_router)
     app.include_router(lina_chat_router)
-    if settings.incident_admin_api_enabled:
-        # Sem autenticação (ADR-0011 ainda não implementado): só montada por opção explícita.
+    if settings.incident_public_read_enabled:
+        # ADR-0025: consulta pública; escrita só com a credencial administrativa.
+        guard = _incident_write_guard(AdminCredential(settings.incident_admin_token_sha256))
+        app.include_router(incident_router, dependencies=[Depends(guard)])
+    elif settings.incident_admin_api_enabled:
+        # Sem autenticação (ADR-0011 ainda não implementado): só montada por opção explícita,
+        # nunca em demo-public.
         app.include_router(incident_router)
     if settings.frontend_dist_path is not None:
         # Montado depois das rotas da API, que continuam com precedência.

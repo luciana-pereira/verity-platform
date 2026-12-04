@@ -177,6 +177,12 @@ async function call<T>(path: string, guard: (value: unknown) => value is T, init
     clearTimeout(timer);
   }
   if (response.status === 429) throw new RateLimitedError(retryAfter(response));
+  if (response.status === 503) {
+    // ADR-0025: escrita desligada nesta publicação (sem credencial configurada no backend).
+    const code = await errorCode(response);
+    if (code === "ADMIN_WRITE_DISABLED") throw new IncidentApiError(503, code);
+    throw new ServiceUnavailableError(response.status);
+  }
   if (response.status >= 500) throw new ServiceUnavailableError(response.status);
   if (!response.ok) throw new IncidentApiError(response.status, await errorCode(response));
   let parsed: unknown;
