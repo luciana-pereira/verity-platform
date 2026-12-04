@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from trust_core import b64url_encode
 
+from verity.trust.application.entity_router import VerifyEntities
 from verity.trust.application.message import VerifyMessage
 from verity.trust.application.regulatory import LookupRegulatory
 from verity.trust.application.verification import PublicRegistry, VerifyIdentifier
@@ -40,6 +41,8 @@ class TrustApi:
     registry: PublicRegistry
     regulatory: LookupRegulatory
     publish_context: ContextPublisher | None = None
+    # Roteador Unificado de Entidades (ADR-0028); rota em `entity_api.py`.
+    entities: VerifyEntities | None = None
 
 
 def _api(request: Request) -> TrustApi:

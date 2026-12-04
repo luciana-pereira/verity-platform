@@ -14,6 +14,7 @@ from verity.trust.application.regulatory_model import (
     RunSummary,
 )
 from verity.trust.domain.cadastral_evidence import RegulatoryMatch
+from verity.trust.domain.correlation import EvidenceItem
 from verity.trust.domain.incident_projection import ActiveIncident
 from verity.trust.domain.model import SignedDocument, TrustAnchors, Watermark
 from verity.trust.domain.reason_codes import ReasonCode, VerificationState
@@ -158,3 +159,35 @@ class EvidenceSummaryPort(Protocol):
     """Gera o texto bruto do resumo. Deve respeitar `timeout_s` e nunca tentar de novo."""
 
     def generate(self, prompt: SummaryPrompt, timeout_s: float) -> str: ...
+
+
+# ------------------------------------------- Roteador Unificado de Entidades (ADR-0028/0029/0030)
+# Só domínio registrável, endereço e hash EVM chegam a estas portas (D-D7). Cada chamada devolve
+# a evidência já classificada, com fonte, horário e resultado; nunca lança para o caso de uso.
+
+class DomainRegistrationPort(Protocol):
+    """RDAP pelo bootstrap da IANA. Dados de pessoa física já descartados pelo adaptador."""
+
+    def lookup(self, registrable: str, timeout_s: float) -> EvidenceItem: ...
+
+
+class DnsEvidencePort(Protocol):
+    """DNS sobre HTTPS em resolvedor fixo. Devolve só fatos (existência, NS, MX, SPF, DMARC)."""
+
+    def inspect(self, registrable: str, timeout_s: float) -> EvidenceItem: ...
+
+
+class ThreatFeedPort(Protocol):
+    """Feed comunitário baixado e consultado localmente; nada sai da VERITY."""
+
+    def check(self, registrable: str) -> EvidenceItem: ...
+
+
+class EvmEvidencePort(Protocol):
+    """Leitura pública por RPC em allowlist e Sourcify (ADR-0020, ADR-0021)."""
+
+    def address(self, chain_id: int, address: str, timeout_s: float
+                ) -> tuple[EvidenceItem, ...]: ...
+
+    def transaction(self, chain_id: int, tx_hash: str, timeout_s: float
+                    ) -> tuple[EvidenceItem, ...]: ...

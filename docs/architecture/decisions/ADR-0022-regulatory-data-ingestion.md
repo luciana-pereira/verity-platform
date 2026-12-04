@@ -73,3 +73,7 @@ Os conjuntos são ODbL. A base local é uma base derivada: exige atribuição e,
 
 ## Pendências
 BCBase como fonte de "entidades autorizadas" (Q-ETL-4); fundos e agentes autônomos; uso de `SITE_WEB` e contatos (Q-ETL-5); papel de banco com privilégio mínimo; revisão jurídica ODbL.
+
+## Emenda — 2026-12-04 (ADR-0028: Roteador Unificado de Entidades)
+- O CNPJ do titular informado pelo RDAP, ou de uma chave Pix CNPJ, é conferido na base local CVM/BCB. O CNPJ nunca sai da VERITY.
+- Base vazia ou com falha vira `CORROBORATION_UNAVAILABLE`, nunca "não consta".

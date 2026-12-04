@@ -1,0 +1,32 @@
+{
+ "_recorded": "data.iana.org/rdap/dns.json em 2026-12-04, reduzido a br, com e net",
+ "description": "RDAP bootstrap file for Domain Name System registrations",
+ "publication": "2026-12-02T20:00:03Z",
+ "version": "1.0",
+ "services": [
+  [
+   [
+    "br"
+   ],
+   [
+    "https://rdap.registro.br/"
+   ]
+  ],
+  [
+   [
+    "com"
+   ],
+   [
+    "https://rdap.verisign.com/com/v1/"
+   ]
+  ],
+  [
+   [
+    "net"
+   ],
+   [
+    "https://rdap.verisign.com/net/v1/"
+   ]
+  ]
+ ]
+}

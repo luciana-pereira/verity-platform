@@ -169,7 +169,10 @@ def test_only_the_egress_client_is_imported_by_the_regulatory_composition() -> N
     # Domínio e aplicação nunca importam o cliente de saída (DR-02 já impede `infrastructure`).
     importers = {m.name for m in SOURCE
                  if any(i.endswith("regulatory.egress") for i in m.imports)}
+    # ADR-0029/0030: RDAP e DNS sobre HTTPS usam o mesmo cliente de saída restrito.
     assert importers == {"verity.trust.infrastructure.regulatory.cvm",
+                         "verity.trust.infrastructure.identification.rdap",
+                         "verity.trust.infrastructure.identification.doh",
                          "verity.trust.infrastructure.regulatory.bcb",
                          "verity.trust.infrastructure.regulatory.cli"}
 
