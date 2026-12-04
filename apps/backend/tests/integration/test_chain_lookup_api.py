@@ -103,8 +103,9 @@ def test_lookup_payload_is_strict_and_has_no_rpc_parameter(make_client: Factory,
 def test_networks_report_read_availability_without_endpoints(make_client: Factory) -> None:
     body = make_client(fake_reader(FakeNode())).get("/api/v1/transactions/networks").json()
     reads = {n["chain_id"]: n["read"] for n in body["networks"]}
+    # ADR-0026: BNB Smart Chain e Arbitrum One ficam desabilitadas por padrão.
     assert reads == {31337: "LOCAL_ONLY", 1: "AVAILABLE", 137: "NOT_CONFIGURED",
-                     56: "NOT_CONFIGURED", 42161: "NOT_CONFIGURED", 8453: "NOT_CONFIGURED"}
+                     56: "DISABLED", 42161: "DISABLED", 8453: "NOT_CONFIGURED"}
     assert SECRET not in json.dumps(body) and "rpc.example" not in json.dumps(body)
 
 
@@ -172,6 +173,15 @@ def test_reads_a_real_transaction_from_anvil_through_the_adapter(make_client: Fa
     assert body["on_chain"]["destination_has_code"] is False  # destino é uma conta, não contrato
     assert body["analysis"]["call"]["signature"] == "approve(address,uint256)"
     assert body["analysis"]["call"]["params"][1]["value"] == str(2**256 - 1)
+    # ADR-0026: cabeçalho do bloco e taxas lidos do nó real e conferidos contra a transação.
+    chain = body["on_chain"]
+    block = chain["block"]
+    assert block is not None and block["number"] == chain["block_number"]
+    assert block["hash"] == _anvil("eth_getTransactionByHash", [tx_hash])["blockHash"]
+    assert block["transaction_count"] >= 1 and block["time"].endswith("Z")
+    assert chain["gas_limit"] == str(0x30000)
+    assert int(chain["execution_fee"]) == int(chain["gas_used"]) * int(
+        chain["effective_gas_price"])
 
 
 @needs_anvil
@@ -189,5 +199,72 @@ def test_the_read_port_has_no_write_sign_or_simulate_operation() -> None:
 
     operations = {name for name in vars(ChainReaderPort) if not name.startswith("_")}
     # read_contract_state: código e slots, só leitura (ADR-0021). Nada de envio ou assinatura.
-    assert operations == {"availability", "read_transaction", "read_contract_state"}
+    # configuration: só indica habilitada e configurada (ADR-0026), sem endpoint.
+    assert operations == {"availability", "configuration", "read_transaction",
+                          "read_contract_state"}
 
+
+# ---------------------------------------------------------------- Blockchain Reader (ADR-0026)
+
+
+def test_lookup_exposes_fees_and_block_header_as_integers(make_client: Factory) -> None:
+    chain = make_client(fake_reader(FakeNode())).post(
+        LOOKUPS, json={"chain_id": 1, "tx_hash": TX_HASH}).json()["on_chain"]
+    assert chain["gas_limit"] == "100000" and chain["gas_price"] == str(10**9)
+    assert chain["max_fee_per_gas"] == str(2 * 10**9) and chain["tx_type"] == 2
+    assert chain["effective_gas_price"] == str(10**9)
+    assert chain["execution_fee"] == str(0xB4C8 * 10**9) and chain["fee_unit"] == "ETH"
+    assert chain["execution_fee_display"] == "0.00004628" and chain["l1_fee"] is None
+    assert chain["block"] == {
+        "number": "100", "hash": "0x" + "cd" * 32, "timestamp": str(0x6553F100),
+        "time": "2023-11-14T22:13:20Z", "gas_used": "30000000", "gas_limit": "30000000",
+        "transaction_count": 2}
+
+
+def test_block_unavailable_does_not_change_the_deterministic_analysis(
+        make_client: Factory) -> None:
+    complete = make_client(fake_reader(FakeNode())).post(
+        LOOKUPS, json={"chain_id": 1, "tx_hash": TX_HASH}).json()
+    node = FakeNode()
+    node.fail = lambda method: (503, b"") if method == "eth_getBlockByNumber" else None
+    partial = make_client(fake_reader(node)).post(
+        LOOKUPS, json={"chain_id": 1, "tx_hash": TX_HASH}).json()
+    assert partial["result"] == "FOUND" and partial["on_chain"]["block"] is None
+    assert partial["analysis"] == complete["analysis"]
+    assert partial["events"] == complete["events"]
+
+
+def test_disabled_network_is_reported_and_never_queried(make_client: Factory) -> None:
+    client = make_client(evm_rpc_allowed_hosts="rpc.example",
+                         evm_rpc_bsc_primary=f"https://rpc.example/{SECRET}",
+                         evm_rpc_base_primary=f"https://rpc.example/{SECRET}")
+    body = client.get("/api/v1/transactions/networks").json()
+    items = {n["chain_id"]: n for n in body["networks"]}
+    assert (items[56]["read"], items[56]["enabled"], items[56]["configured"]) == (
+        "DISABLED", False, True)
+    assert (items[42161]["read"], items[42161]["enabled"], items[42161]["configured"]) == (
+        "DISABLED", False, False)
+    assert (items[8453]["read"], items[8453]["enabled"], items[8453]["configured"]) == (
+        "AVAILABLE", True, True)
+    assert (items[1]["enabled"], items[1]["configured"]) == (True, False)
+    assert items[31337]["enabled"] is None and "DISABLED" in body["read_values"]
+    lookup = client.post(LOOKUPS, json={"chain_id": 56, "tx_hash": TX_HASH}).json()
+    assert lookup["result"] == "UNAVAILABLE"
+    assert lookup["reason_codes"] == [ReadFailure.NETWORK_DISABLED.value]
+    assert SECRET not in json.dumps(body) + json.dumps(lookup)
+
+
+def test_explicit_enabled_chains_turn_bnb_on(make_client: Factory) -> None:
+    client = make_client(evm_rpc_allowed_hosts="rpc.example",
+                         evm_rpc_bsc_primary=f"https://rpc.example/{SECRET}",
+                         evm_rpc_enabled_chains="1,137,8453,56")
+    items = {n["chain_id"]: n for n in
+             client.get("/api/v1/transactions/networks").json()["networks"]}
+    assert (items[56]["read"], items[56]["enabled"]) == ("AVAILABLE", True)
+    assert items[42161]["read"] == "DISABLED"
+
+
+def test_enabled_chains_outside_d3_stop_the_application(make_client: Factory) -> None:
+    with pytest.raises(ValueError) as error:
+        make_client(evm_rpc_enabled_chains="1,10")
+    assert "EVM_RPC_ENABLED_CHAINS" in str(error.value)

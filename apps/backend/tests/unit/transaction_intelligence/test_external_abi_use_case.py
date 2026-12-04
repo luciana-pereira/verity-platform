@@ -64,6 +64,9 @@ class FakeReader:
     def availability(self, chain_id: int) -> Any:
         raise AssertionError
 
+    def configuration(self, chain_id: int) -> Any:
+        raise AssertionError
+
     def read_transaction(self, chain_id: int, tx_hash: bytes) -> Any:
         raise AssertionError
 

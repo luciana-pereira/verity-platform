@@ -47,6 +47,9 @@ NETWORKS: Final[tuple[Network, ...]] = (
 )
 BY_CHAIN_ID: Final[dict[int, Network]] = {network.chain_id: network for network in NETWORKS}
 PUBLIC_NETWORKS: Final[tuple[Network, ...]] = tuple(n for n in NETWORKS if n.public)
+# ADR-0026: redes habilitadas quando EVM_RPC_ENABLED_CHAINS não é definida. BNB Smart Chain (56) e
+# Arbitrum One (42161) continuam aceitas pela D3, mas só leem com autorização explícita na lista.
+DEFAULT_ENABLED_CHAIN_IDS: Final[frozenset[int]] = frozenset({1, 137, 8453})
 
 
 def network_for(chain_id: int) -> Network | None:

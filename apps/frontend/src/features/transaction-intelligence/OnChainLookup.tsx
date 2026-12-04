@@ -1,9 +1,10 @@
 // Consulta somente leitura de uma transação publicada numa rede pública da decisão D3
 // (Ethereum, Polygon, BNB Chain, Arbitrum One, Base). A VERITY lê pelo backend, que guarda os
 // provedores RPC; o navegador nunca recebe endpoint nem chave. Nada é assinado nem enviado.
+// ADR-0026: só redes habilitadas (EVM_RPC_ENABLED_CHAINS) podem ser escolhidas.
 import { type FormEvent, useState } from "react";
 import { RateLimitedError } from "../../api";
-import { type LookupResponse, type NetworkInfo, type OnChainEvent, lookupTransaction } from "./api";
+import { type LookupFound, type LookupResponse, type NetworkInfo, type OnChainEvent, lookupTransaction } from "./api";
 import { formatAmount } from "./content";
 import { ExternalAbiPanel } from "./ExternalAbiPanel";
 import { classifyRisk } from "./risk";
@@ -14,6 +15,7 @@ const READ_TEXT: Record<string, string> = {
   AVAILABLE: "leitura disponível",
   NOT_CONFIGURED: "leitura não configurada nesta publicação",
   TEMPORARILY_UNAVAILABLE: "leitura temporariamente indisponível",
+  DISABLED: "rede desabilitada nesta publicação",
 };
 
 const UNAVAILABLE_TEXT: Record<string, string> = {
@@ -22,6 +24,7 @@ const UNAVAILABLE_TEXT: Record<string, string> = {
   RPC_TEMPORARILY_DISABLED: "A leitura dessa rede foi suspensa por alguns segundos depois de falhas seguidas. Tente de novo em instantes.",
   RPC_CHAIN_ID_MISMATCH: "O provedor configurado respondeu com outra rede e foi recusado. Nenhum dado foi usado.",
   RPC_INVALID_RESPONSE: "O provedor respondeu fora do formato esperado. O resultado foi descartado.",
+  RPC_NETWORK_DISABLED: "Esta rede não está habilitada nesta publicação. Nenhuma leitura foi feita.",
 };
 
 const LIMITATION_TEXT: Record<string, string> = {
@@ -47,11 +50,47 @@ function eventText(event: OnChainEvent): string {
     : `Autorização de ${amount} (unidade mínima) de ${String(event.owner)} para ${String(event.spender)}`;
 }
 
+const MISSING = "não informado pela rede";
+
+function wei(value: string | null | undefined): string {
+  return value === null || value === undefined ? MISSING : `${value} wei`;
+}
+
+// Gás, taxas e bloco (ADR-0026). Só exibe o que a rede informou; nada é estimado no navegador.
+function FeesAndBlock({ chain }: { chain: LookupFound["on_chain"] }) {
+  const block = chain.block;
+  const unit = chain.fee_unit ?? chain.value_unit;
+  return (
+    <>
+      <div><dt>Limite de gás</dt><dd>{chain.gas_limit ?? MISSING}</dd></div>
+      <div><dt>Preço do gás efetivo</dt><dd>{wei(chain.effective_gas_price ?? chain.gas_price)}</dd></div>
+      {(chain.max_fee_per_gas ?? null) !== null && (
+        <div><dt>Taxa máxima / prioridade (EIP-1559)</dt><dd>{wei(chain.max_fee_per_gas)} / {wei(chain.max_priority_fee_per_gas)}</dd></div>
+      )}
+      <div><dt>Taxa de execução paga</dt><dd>{chain.execution_fee && chain.execution_fee_display
+        ? formatAmount({ raw: chain.execution_fee, display: chain.execution_fee_display, unit })
+        : chain.status === "PENDING" ? "ainda não cobrada (pendente)" : MISSING}</dd></div>
+      {(chain.l1_fee ?? null) !== null && <div><dt>Taxa de dados na L1</dt><dd>{wei(chain.l1_fee)}</dd></div>}
+      {block ? (
+        <>
+          <div><dt>Hash do bloco</dt><dd className="tx-mono">{block.hash}</dd></div>
+          <div><dt>Horário do bloco (UTC)</dt><dd>{block.time}</dd></div>
+          <div><dt>Transações no bloco</dt><dd>{block.transaction_count}</dd></div>
+          <div><dt>Gás do bloco (usado / limite)</dt><dd>{block.gas_used} / {block.gas_limit}</dd></div>
+        </>
+      ) : chain.status !== "PENDING" && (
+        <div><dt>Cabeçalho do bloco</dt><dd>indisponível nesta consulta; os demais dados não dependem dele</dd></div>
+      )}
+    </>
+  );
+}
+
 type State = { kind: "idle" } | { kind: "loading" } | { kind: "error"; text: string } | { kind: "done"; response: LookupResponse };
 
 export function OnChainLookup({ networks }: { networks: NetworkInfo[] }) {
   const publicNetworks = networks.filter((n) => n.environment === "PUBLIC_MAINNET");
-  const [chainId, setChainId] = useState<number>(publicNetworks[0]?.chain_id ?? 1);
+  const firstEnabled = publicNetworks.find((n) => n.read !== "DISABLED") ?? publicNetworks[0];
+  const [chainId, setChainId] = useState<number>(firstEnabled?.chain_id ?? 1);
   const [txHash, setTxHash] = useState("");
   const [state, setState] = useState<State>({ kind: "idle" });
   const valid = HASH.test(txHash.trim());
@@ -83,7 +122,7 @@ export function OnChainLookup({ networks }: { networks: NetworkInfo[] }) {
         <label htmlFor="onchain-network">Rede</label>
         <select id="onchain-network" value={chainId} onChange={(e) => setChainId(Number(e.target.value))}>
           {publicNetworks.map((n) => (
-            <option key={n.chain_id} value={n.chain_id}>
+            <option key={n.chain_id} value={n.chain_id} disabled={n.read === "DISABLED"}>
               {n.name} (chain ID {n.chain_id}) — {READ_TEXT[n.read] ?? n.read}
             </option>
           ))}
@@ -131,7 +170,9 @@ export function OnChainLookup({ networks }: { networks: NetworkInfo[] }) {
               <div><dt>Destino tem código agora</dt><dd>{response.on_chain.destination_has_code === null ? "—" : response.on_chain.destination_has_code ? "Sim (contrato)" : "Não (conta)"}</dd></div>
               <div><dt>Valor nativo</dt><dd>{formatAmount({ raw: response.on_chain.value, display: response.on_chain.value_display, unit: response.on_chain.value_unit })}</dd></div>
               <div><dt>Gás usado</dt><dd>{response.on_chain.gas_used ?? "—"}</dd></div>
+              <FeesAndBlock chain={response.on_chain} />
               <div><dt>Provedor usado</dt><dd>{response.on_chain.rpc_role === "PRIMARY" ? "primário" : "secundário"} ({response.on_chain.attempts} tentativa(s), {response.on_chain.duration_ms} ms)</dd></div>
+              <div><dt>Consultado em (UTC)</dt><dd>{response.checked_at}</dd></div>
             </dl>
             <h4>Eventos do receipt ({response.events.length}{response.unknown_logs ? `, mais ${response.unknown_logs} não reconhecidos` : ""})</h4>
             <ul className="reason-list">{response.events.map((e, i) => <li key={`e-${i}`}>{eventText(e)}</li>)}</ul>
