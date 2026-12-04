@@ -188,5 +188,6 @@ def test_the_read_port_has_no_write_sign_or_simulate_operation() -> None:
     from verity.transaction_intelligence.application.ports import ChainReaderPort
 
     operations = {name for name in vars(ChainReaderPort) if not name.startswith("_")}
-    assert operations == {"availability", "read_transaction"}
+    # read_contract_state: código e slots, só leitura (ADR-0021). Nada de envio ou assinatura.
+    assert operations == {"availability", "read_transaction", "read_contract_state"}
 

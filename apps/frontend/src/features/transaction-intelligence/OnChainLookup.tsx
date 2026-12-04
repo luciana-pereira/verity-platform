@@ -5,6 +5,7 @@ import { type FormEvent, useState } from "react";
 import { RateLimitedError } from "../../api";
 import { type LookupResponse, type NetworkInfo, type OnChainEvent, lookupTransaction } from "./api";
 import { formatAmount } from "./content";
+import { ExternalAbiPanel } from "./ExternalAbiPanel";
 import { classifyRisk } from "./risk";
 
 const HASH = /^0x[0-9a-fA-F]{64}$/;
@@ -121,6 +122,7 @@ export function OnChainLookup({ networks }: { networks: NetworkInfo[] }) {
                 </section>
               );
             })()}
+            <ExternalAbiPanel value={response.external_decoding} networkName={response.network.name} />
             <dl className="result-meta">
               <div><dt>Hash</dt><dd className="tx-mono">{response.tx_hash}</dd></div>
               <div><dt>Bloco / confirmações</dt><dd>{response.on_chain.block_number ?? "pendente"} / {response.on_chain.confirmations ?? "—"}</dd></div>

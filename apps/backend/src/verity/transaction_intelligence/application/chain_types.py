@@ -50,6 +50,18 @@ class OnChainReceipt:
 
 
 @dataclass(frozen=True)
+class ContractState:
+    """Código e slots de armazenamento lidos no bloco mais recente (somente leitura)."""
+    address: bytes
+    code: bytes
+    slots: tuple[tuple[bytes, bytes], ...]  # (slot, valor de 32 bytes)
+    role: EndpointRole
+
+    def slot(self, key: bytes) -> bytes | None:
+        return next((value for slot, value in self.slots if slot == key), None)
+
+
+@dataclass(frozen=True)
 class ChainRead:
     transaction: OnChainTransaction
     receipt: OnChainReceipt | None

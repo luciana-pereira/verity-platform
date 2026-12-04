@@ -13,6 +13,7 @@ Explicar em linguagem simples o efeito de uma transação EVM sintética antes d
 - FR-TX-05: Classificar risco por regras determinísticas e apresentar justificativas.
 - FR-TX-06: Executar simulação apenas em Anvil local com chain ID 31337.
 - FR-TX-06A (2026-12-04, ADR-0005 emenda D3, ADR-0020): Ler, somente leitura, transações publicadas em Ethereum (1), Polygon PoS (137), BNB Smart Chain (56), Arbitrum One (42161) e Base (8453) por adaptadores independentes, com `eth_chainId` conferido, RPC primário e secundário em allowlist, timeout, no máximo uma nova tentativa e circuit breaker. MUST NOT assinar, transmitir ou simular transações nessas redes. Rede sem provedor responde `RPC_NOT_CONFIGURED`.
+- FR-TX-06B (2026-12-04, ADR-0021): Na consulta de transação publicada, MAY mostrar decodificação auxiliar com ABI verificada do Sourcify v2, rotulada "Fonte externa: Sourcify" com rede, endereço, nível de correspondência e horário. MUST validar rede, endereço, correspondência do runtime e hash do bytecode; MUST NOT alterar risco, nível, `reason_codes` nem a decodificação do catálogo; seletor sem ABI confiável continua `UNKNOWN_FUNCTION`.
 - FR-TX-07: Informar claramente se o resultado é decodificação estática ou simulação EVM.
 - FR-TX-08: Se Anvil estiver indisponível, retornar `SIMULATION_UNAVAILABLE`.
 

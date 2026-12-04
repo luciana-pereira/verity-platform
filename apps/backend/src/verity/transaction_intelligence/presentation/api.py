@@ -19,6 +19,7 @@ from verity.transaction_intelligence.application.chain_reading import (
     LookupTransaction,
 )
 from verity.transaction_intelligence.application.chain_types import ReadAvailability
+from verity.transaction_intelligence.application.external_abi import ExternalDecoding
 from verity.transaction_intelligence.application.ports import ChainReaderPort
 from verity.transaction_intelligence.domain.catalog import (
     ABI_CATALOG_VERSION,
@@ -28,6 +29,7 @@ from verity.transaction_intelligence.domain.catalog import (
 )
 from verity.transaction_intelligence.domain.effects import Amount, Effects
 from verity.transaction_intelligence.domain.events import DecodedEvent
+from verity.transaction_intelligence.domain.external_abi import AuxParam
 from verity.transaction_intelligence.domain.model import ALLOWED_CHAIN_ID, Analysis, DecodedCall
 from verity.transaction_intelligence.domain.networks import NETWORKS, Network
 from verity.transaction_intelligence.domain.ports import Keccak256Port
@@ -224,6 +226,49 @@ def _event(event: DecodedEvent, keccak: Keccak256Port) -> dict[str, Any]:
     }
 
 
+def _external(ext: ExternalDecoding, keccak: Keccak256Port) -> dict[str, Any]:
+    """Decodificação auxiliar (ADR-0021): sempre rotulada como fonte externa e nunca como prova
+    de legitimidade. Não muda nada em `analysis`."""
+    def address(value: bytes | None) -> str | None:
+        return None if value is None else to_checksum(value, keccak)
+
+    def param(p: AuxParam) -> dict[str, Any]:
+        value: Any
+        if p.abi_type == "address" and isinstance(p.value, bytes):
+            value = to_checksum(p.value, keccak)
+        elif isinstance(p.value, bool):
+            value = p.value
+        elif isinstance(p.value, bytes):
+            value = "0x" + p.value.hex()
+        else:
+            value = str(p.value)  # inteiros em decimal, sem float
+        return {"name": p.name, "type": p.abi_type, "value": value}
+
+    return {
+        "status": ext.status.value,
+        "source": ext.source,
+        "label": "EXTERNAL_SOURCE_SOURCIFY",
+        "auxiliary": True,
+        "chain_id": ext.chain_id,
+        "contract": address(ext.contract),
+        "abi_address": address(ext.abi_address),
+        "match": None if ext.match is None else ext.match.value,
+        "runtime_match": None if ext.runtime_match is None else ext.runtime_match.value,
+        "creation_match": None if ext.creation_match is None else ext.creation_match.value,
+        "bytecode_hash": None if ext.bytecode_hash is None else "0x" + ext.bytecode_hash.hex(),
+        "checked_at": _timestamp(ext.checked_at),
+        "function": None if ext.function is None else {
+            "name": ext.function.name, "signature": ext.function.signature,
+            "selector": "0x" + ext.function.selector.hex()},
+        "params": [param(p) for p in ext.params],
+        "proxy": None if ext.proxy is None else {
+            "standard": ext.proxy.standard,
+            "implementation": address(ext.proxy.implementation),
+            "beacon": address(ext.proxy.beacon), "admin": address(ext.proxy.admin)},
+        "reasons": list(ext.reasons),
+    }
+
+
 def _lookup(result: Lookup, api: TransactionApi) -> dict[str, Any]:
     body: dict[str, Any] = {
         "result": result.outcome.value,
@@ -263,6 +308,8 @@ def _lookup(result: Lookup, api: TransactionApi) -> dict[str, Any]:
     body["events"] = [_event(event, api.keccak) for event in result.events]
     body["unknown_logs"] = result.unknown_logs
     body["analysis"] = None if result.analysis is None else _analysis(result.analysis, api)
+    body["external_decoding"] = (None if result.external is None
+                                 else _external(result.external, api.keccak))
     return body
 
 

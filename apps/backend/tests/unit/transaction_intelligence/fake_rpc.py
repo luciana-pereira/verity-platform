@@ -56,6 +56,9 @@ class FakeNode:
         self.calls: list[str] = []
         self.fail: Callable[[str], tuple[int, bytes] | None] | None = None
         self.unknown_hash = False
+        # ADR-0021: código por endereço (implementações de proxy) e slots de armazenamento.
+        self.codes: dict[str, str] = {}
+        self.storage: dict[tuple[str, str], str] = {}
 
     def __call__(self, endpoint: Endpoint, body: bytes, timeout_ms: int) -> tuple[int, bytes]:
         request = json.loads(body)
@@ -73,7 +76,10 @@ class FakeNode:
         elif method == "eth_getTransactionReceipt":
             result = self.receipt
         elif method == "eth_getCode":
-            result = self.code
+            result = self.codes.get(request["params"][0].lower(), self.code)
+        elif method == "eth_getStorageAt":
+            address, slot = request["params"][0].lower(), request["params"][1].lower()
+            result = self.storage.get((address, slot), "0x" + "0" * 64)
         elif method == "eth_blockNumber":
             result = hex(self.latest)
         else:  # um nó real aceitaria; o adaptador nunca deve pedir

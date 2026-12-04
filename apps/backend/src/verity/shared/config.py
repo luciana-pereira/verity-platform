@@ -83,6 +83,11 @@ class Settings(BaseSettings):
     # serviço), nunca vai ao frontend, ao log nem ao Git. Não há modelo padrão: o modelo precisa
     # ser informado e ter acesso efetivo na conta. Valores inválidos ou incompletos nunca impedem
     # a aplicação de subir: o resumo fica indisponível (MISCONFIGURED) e a verificação segue igual.
+    # ABI complementar do Sourcify v2 (ADR-0021): só para decodificação auxiliar das transações
+    # consultadas em redes públicas. Desligado por padrão: sem SOURCIFY_ENABLED=true, nenhuma
+    # consulta sai para o Sourcify. Envia só rede e endereço públicos; não há segredo.
+    sourcify_enabled: bool = False
+    sourcify_cache_ttl_seconds: int = Field(default=21_600, ge=60, le=604_800)
     gemini_api_enabled: bool = False
     gemini_api_key: SecretStr | None = None
     gemini_model: str | None = None

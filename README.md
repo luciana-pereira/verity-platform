@@ -404,6 +404,14 @@ O registro assinado vale no máximo 24 h; vencido, tudo responde `UNABLE_TO_CONF
 
 **Mais detalhes:** provedores verificados, limites, custos e variáveis em `docs/operations/evm-rpc.md`.
 
+**ABI complementar do Sourcify v2 (ADR-0021, desligada por padrão):** com `SOURCIFY_ENABLED=true`, a consulta de uma transação publicada pode nomear os parâmetros da chamada com a ABI verificada no Sourcify.
+- **Rótulo:** a informação aparece em bloco próprio, "Fonte externa: Sourcify", com a rede, o endereço, o nível de correspondência (`exact_match` ou `match`) e o horário.
+- **Validação:** a ABI só é usada se a rede, o endereço e o hash do bytecode baterem com a cadeia.
+- **Proxies:** EIP-1967 de implementação são resolvidos; beacon, não.
+- **Não é prova de legitimidade:** código verificado não indica contrato seguro nem legítimo. A classificação de risco continua vindo só do catálogo e das regras da VERITY.
+- **Dados enviados:** só rede e endereço públicos. Não há chave.
+- **Detalhes:** `docs/operations/evm-rpc.md`.
+
 ### Simulador EVM isolado (ADR-0024, proposto; não publicado)
 
 `apps/evm-simulator/` é um serviço separado: uma API FastAPI na porta pública e um Anvil só em `127.0.0.1:8545`, chain ID 31337.

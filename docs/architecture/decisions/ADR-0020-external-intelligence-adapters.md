@@ -61,7 +61,7 @@ A interface avisa, de forma clara, que o domínio informado é consultado em fon
 - **Resposta.** O hash devolvido pelo provedor precisa ser o pedido, e todos os campos são validados antes do uso.
 - **Segredo.** A URL configurada é segredo: não aparece em log, erro nem resposta. Só o papel do endpoint (primário ou secundário) é exposto.
 - **Limite.** A VERITY confia no provedor configurado; ela confere a rede e o formato, não o consenso. Isso é declarado em toda resposta (`RPC_PROVIDER_IS_TRUSTED`).
-- **Pendente:** os adaptadores RDAP, DNS, listas de ameaças e ABI pública deste ADR.
+- **Pendente:** os adaptadores RDAP, DNS e listas de ameaças deste ADR. A ABI pública foi implementada em 2026-12-04 (nota abaixo). Texto anterior: "os adaptadores RDAP, DNS, listas de ameaças e ABI pública deste ADR".
 
 ## Emenda proposta — 2026-12-04 (provedor de IA como adaptador de saída)
 **Situação:** aceita em 2026-12-04, junto com a emenda do ADR-0008. A decisão acima continua valendo. Texto anterior: "proposta, depende da emenda do ADR-0008 da mesma data."
@@ -100,3 +100,14 @@ A interface avisa, de forma clara, que o domínio informado é consultado em fon
 
   O corpo do erro nunca é registrado.
 - **Duplicação aceita:** o cliente HTTPS fixado repete o padrão do cliente EVM em vez de criar um módulo de rede compartilhado. Assim a autorização de rede continua restrita ao adaptador responsável.
+
+### Nota — 2026-12-04 (ABI pública: Sourcify v2, ADR-0021)
+- **Rede:** o adaptador `transaction_intelligence/infrastructure/sourcify.py` não abre conexão. Ele usa o `GET` do transporte fixado de `evm_rpc.py`, o mesmo módulo já autorizado, com os mesmos controles:
+  - IP público validado e fixado;
+  - TLS com certificado e hostname verificados;
+  - sem redirecionamento nem proxy;
+  - resposta limitada a 2 MiB.
+- **Destino:** host fixo `sourcify.dev`. O caminho é montado só com o chain ID e o endereço validados.
+- **Proteção da fonte:** timeout de 2,5 s, circuit breaker, no máximo 30 pedidos por minuto e 2 simultâneos, e espera depois de 429 ou 5xx, respeitando `Retry-After`.
+- **Leitura de proxies:** a allowlist de métodos RPC ganhou só `eth_getStorageAt`, que é leitura de armazenamento (emenda D3, item 4).
+- **Dados enviados:** só rede e endereço públicos.

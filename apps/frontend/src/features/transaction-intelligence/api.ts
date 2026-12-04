@@ -185,6 +185,8 @@ export interface LookupFound extends LookupBase {
   events: OnChainEvent[];
   unknown_logs: number;
   analysis: AnalysisResult | null;
+  // ADR-0021: decodificação auxiliar; validada à parte por `isExternalDecoding`.
+  external_decoding?: unknown;
 }
 export interface LookupNotFound extends LookupBase { result: "NOT_FOUND" }
 export interface LookupUnavailable extends LookupBase { result: "UNAVAILABLE"; reason_codes: string[] }

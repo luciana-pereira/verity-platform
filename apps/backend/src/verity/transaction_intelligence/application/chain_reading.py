@@ -4,6 +4,7 @@ Somente leitura (ADR-0005, emenda D3): a porta não tem operação de envio, ass
 simulação. A rede local 31337 nunca passa por aqui; ela pertence ao simulador isolado (ADR-0024).
 """
 
+import logging
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -13,6 +14,11 @@ from verity.transaction_intelligence.application.chain_types import (
     ChainRead,
     ChainReadError,
     ReadFailure,
+)
+from verity.transaction_intelligence.application.external_abi import (
+    DEFAULT_BUDGET_MS,
+    ExternalAbiDecoder,
+    ExternalDecoding,
 )
 from verity.transaction_intelligence.application.ports import ChainReaderPort
 from verity.transaction_intelligence.domain.events import DecodedEvent, decode_events
@@ -26,6 +32,9 @@ from verity.transaction_intelligence.domain.networks import Network, network_for
 from verity.transaction_intelligence.domain.validation import TransactionRejectedError
 
 _TX_HASH = re.compile(r"0x[0-9a-fA-F]{64}")
+# ADR-0020: prazo global de 7,5 s por consulta; a decodificação auxiliar usa só o que sobra.
+_LOOKUP_BUDGET_MS = 7000
+_log = logging.getLogger("verity.transaction_intelligence.lookup")
 
 
 class LookupOutcome(StrEnum):
@@ -56,12 +65,16 @@ class Lookup:
     unknown_logs: int = 0
     limitations: tuple[LookupLimitation, ...] = ()
     failure: ReadFailure | None = None
+    # ADR-0021: decodificação auxiliar por ABI externa. Nunca altera `analysis`.
+    external: ExternalDecoding | None = None
 
 
 class LookupTransaction:
-    def __init__(self, reader: ChainReaderPort, analyze: AnalyzeTransaction) -> None:
+    def __init__(self, reader: ChainReaderPort, analyze: AnalyzeTransaction,
+                 external: ExternalAbiDecoder | None = None) -> None:
         self._reader = reader
         self._analyze = analyze
+        self._external = external
 
     def execute(self, *, chain_id: int, tx_hash: str) -> Lookup:
         """Lança `TransactionRejectedError` para rede fora da D3 ou hash malformado."""
@@ -93,5 +106,22 @@ class LookupTransaction:
         if read.receipt is None:
             base.append(LookupLimitation.PENDING_TRANSACTION)
         events, unknown = decode_events(read.receipt.logs if read.receipt else ())
+        external = None
+        if analysis is not None and tx.to is not None and self._external is not None:
+            external = self._enrich(chain_id, tx.to, tx.data, analysis, read.duration_ms)
         return Lookup(LookupOutcome.FOUND, network, digest, read=read, analysis=analysis,
-                      events=events, unknown_logs=unknown, limitations=tuple(base))
+                      events=events, unknown_logs=unknown, limitations=tuple(base),
+                      external=external)
+
+    def _enrich(self, chain_id: int, to: bytes, data: bytes, analysis: Analysis,
+                spent_ms: int) -> ExternalDecoding | None:
+        """Etapa complementar: falha aqui nunca afeta a análise determinística já pronta."""
+        if self._external is None:
+            return None
+        budget = max(1, min(DEFAULT_BUDGET_MS, _LOOKUP_BUDGET_MS - spent_ms))
+        try:
+            return self._external.execute(chain_id=chain_id, to=to, data=data,
+                                          call=analysis.call, budget_ms=budget)
+        except Exception:  # defesa em profundidade: o caso de uso já trata as falhas previstas
+            _log.warning("external_abi outcome=UNEXPECTED_ERROR")
+            return None
