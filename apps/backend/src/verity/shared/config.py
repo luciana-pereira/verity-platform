@@ -78,6 +78,16 @@ class Settings(BaseSettings):
     # nunca vão ao frontend nem ao log. Todo host precisa estar em EVM_RPC_ALLOWED_HOSTS
     # (lista separada por vírgula).
     evm_rpc_allowed_hosts: str = ""
+    # Resumo explicativo opcional por IA (ADR-0008, emenda de 2026-12-04): Gemini API, só no
+    # backend, desligado por padrão. A chave é segredo (variável de ambiente ou secret do
+    # serviço), nunca vai ao frontend, ao log nem ao Git. Não há modelo padrão: o modelo precisa
+    # ser informado e ter acesso efetivo na conta. Valores inválidos ou incompletos nunca impedem
+    # a aplicação de subir: o resumo fica indisponível (MISCONFIGURED) e a verificação segue igual.
+    gemini_api_enabled: bool = False
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str | None = None
+    gemini_timeout_seconds: str = "2"
+    gemini_cache_ttl_seconds: str = "600"
     evm_rpc_ethereum_primary: SecretStr | None = None
     evm_rpc_ethereum_secondary: SecretStr | None = None
     evm_rpc_polygon_primary: SecretStr | None = None
@@ -100,6 +110,15 @@ class Settings(BaseSettings):
             raise ValueError("security lab findings are not part of the published product and "
                              "cannot be served when APP_ENV=demo-public")
         return self
+
+    @field_validator("gemini_api_enabled", mode="before")
+    @classmethod
+    def _gemini_flag(cls, value: object) -> bool:
+        # Só "true" (ou True/1) liga; qualquer outro valor, inclusive inválido, deixa desligado
+        # em vez de impedir a aplicação de subir.
+        if isinstance(value, bool):
+            return value
+        return str(value).strip().lower() in {"true", "1"}
 
     def evm_rpc_urls(self) -> dict[str, tuple[str | None, str | None]]:
         """Chave da rede -> (primário, secundário), com os valores revelados só aqui."""

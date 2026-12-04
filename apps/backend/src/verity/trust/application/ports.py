@@ -1,6 +1,8 @@
 """Portas da aplicação Trust (DR-02). Implementações em `verity.trust.infrastructure`."""
 
+from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from typing import Protocol
 
 from verity.trust.application.regulatory_model import (
@@ -124,3 +126,35 @@ class RegulatoryReadStore(Protocol):
     def datasets(self) -> tuple[DatasetRow, ...]:
         """(conjunto, fonte, referência, atualização da fonte, publicação, último sucesso)."""
         ...
+
+
+# ------------------------------------------------ resumo opcional por IA (ADR-0008, emenda)
+
+class ProviderFailure(StrEnum):
+    AUTH_FAILED = "AUTH_FAILED"
+    MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
+    QUOTA_EXCEEDED = "QUOTA_EXCEEDED"
+    PROVIDER_UNAVAILABLE = "PROVIDER_UNAVAILABLE"
+    TIMEOUT = "TIMEOUT"
+    INVALID_RESPONSE = "INVALID_RESPONSE"
+
+
+class SummaryProviderError(Exception):
+    """Falha do provedor, já classificada. Nunca carrega corpo, chave nem mensagem externa."""
+
+    def __init__(self, failure: ProviderFailure) -> None:
+        super().__init__(failure.value)
+        self.failure = failure
+
+
+@dataclass(frozen=True)
+class SummaryPrompt:
+    system_instruction: str
+    payload_json: str  # só os códigos permitidos (EvidenceCodes.payload)
+    prompt_version: str
+
+
+class EvidenceSummaryPort(Protocol):
+    """Gera o texto bruto do resumo. Deve respeitar `timeout_s` e nunca tentar de novo."""
+
+    def generate(self, prompt: SummaryPrompt, timeout_s: float) -> str: ...

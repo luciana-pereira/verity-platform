@@ -12,6 +12,8 @@ import { Icon } from "../components/Icon";
 import { Lina } from "../components/Lina";
 import { ShieldMark } from "../components/Logo";
 import { MessageResult, ResultCard } from "../components/ResultCard";
+import { AiSummary } from "../features/lina-summary/AiSummary";
+import { type EvidenceInput, evidenceFrom, evidenceFromVerification } from "../features/lina-summary/api";
 import { DISCLAIMER, INPUT_TYPES, UNAVAILABLE_TEXT, rateLimitedText } from "../content";
 import { type LinaContext, linaGuide } from "../linaContext";
 
@@ -50,6 +52,19 @@ function outcomeContext(outcome: Outcome): LinaContext {
       return { kind: "message", state: outcome.message?.state ?? null, reasons };
     }
   }
+}
+
+// Resumo opcional por IA: só os códigos do resultado já exibido (nunca o texto ou o valor digitado).
+function outcomeEvidence(outcome: Outcome): EvidenceInput | null {
+  if (outcome.kind === "channel") return evidenceFromVerification(outcome.result);
+  if (outcome.kind !== "message") return null;
+  const reasons = [
+    ...(outcome.message?.items.flatMap((item) => item.reason_codes) ?? []),
+    ...(outcome.message?.notices ?? []),
+    ...(outcome.code?.reason_codes ?? []),
+  ];
+  const state = outcome.message?.state ?? outcome.code?.state ?? null;
+  return evidenceFrom(state, reasons, outcome.message?.analysis ?? null);
 }
 
 export function VerificationPage() {
@@ -173,6 +188,7 @@ export function VerificationPage() {
           <Lina pose={guide.pose} width={120} />
           <p className="speech"><strong>Lina:</strong> {guide.speech}</p>
         </div>
+        <AiSummary evidence={outcomeEvidence(outcome)} />
         {outcome.kind !== "idle" && outcome.kind !== "loading" && (
           <h2 ref={resultHeading} tabIndex={-1} className="results-title">Resultado</h2>
         )}

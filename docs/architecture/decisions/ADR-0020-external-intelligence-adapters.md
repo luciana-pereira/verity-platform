@@ -62,3 +62,41 @@ A interface avisa, de forma clara, que o domínio informado é consultado em fon
 - **Segredo.** A URL configurada é segredo: não aparece em log, erro nem resposta. Só o papel do endpoint (primário ou secundário) é exposto.
 - **Limite.** A VERITY confia no provedor configurado; ela confere a rede e o formato, não o consenso. Isso é declarado em toda resposta (`RPC_PROVIDER_IS_TRUSTED`).
 - **Pendente:** os adaptadores RDAP, DNS, listas de ameaças e ABI pública deste ADR.
+
+## Emenda proposta — 2026-12-04 (provedor de IA como adaptador de saída)
+**Situação:** aceita em 2026-12-04, junto com a emenda do ADR-0008. A decisão acima continua valendo. Texto anterior: "proposta, depende da emenda do ADR-0008 da mesma data."
+- **Correção de coerência.** Em "Alternativas descartadas", o item "LLM para resumir ou decidir: vedado pelo ADR-0008" é mais restritivo que o próprio ADR-0008, que admite resumir evidências já calculadas. Com a emenda aprovada, a leitura passa a ser a seguinte: LLM para **decidir** continua vedado; LLM para **resumir** resultados já calculados é permitido só nos termos da emenda do ADR-0008. O texto original fica como está, como histórico.
+- **Fronteira.** O provedor de IA é tratado como mais uma fonte de saída deste ADR, com adaptador próprio em `infrastructure/` atrás de uma porta. Ele precisa ser incluído na lista de módulos autorizados a usar rede no teste de arquitetura, com revisão. Domínio e aplicação continuam sem bibliotecas de LLM. O teste `test_no_llm_dns_or_network_anywhere_in_backend` muda de propósito, só para esse adaptador.
+- **Transporte.** O provedor segue as regras do item 3:
+  - host fixo em allowlist;
+  - HTTPS com certificado verificado;
+  - sem redirecionamento e sem proxy do ambiente;
+  - limite de tamanho da resposta.
+- **Tempo.** O provedor de IA **não** entra no deadline de 7500 ms das evidências, porque roda depois do resultado e fora dele. Ele tem timeout de 2 s e prazo absoluto de 2,5 s, sem nova tentativa (emenda do ADR-0008). Circuit breaker e limite de taxa de saída valem para ele como para as demais fontes.
+- **Dados.** O provedor de IA recebe só códigos enumerados já calculados. Na tabela "Dados que podem sair da VERITY", todos os dados listados ficam **proibidos** para esse destino, inclusive os permitidos para outras fontes, como domínio e dados de cadeia.
+- **Logs e métricas.** Registram só o resultado da etapa (`OK`, `TIMEOUT`, `UNAVAILABLE`, `REJECTED_OUTPUT`, `DISABLED`) e a duração. Nunca registram prompt, resposta ou chave.
+- **Inalterado.** Os adaptadores RDAP, DNS, listas de ameaças e ABI pública continuam pendentes e não fazem parte desta emenda.
+
+### Implementação do adaptador de IA (2026-12-04)
+- **Módulo:** `apps/backend/src/verity/trust/infrastructure/gemini_summary.py`. É o único módulo novo autorizado a abrir conexão no teste de arquitetura (`NETWORK_ALLOWED_MODULES`).
+- **Testes de arquitetura:**
+  - só esse módulo conhece o host do provedor e o cabeçalho da credencial;
+  - só a raiz de composição o importa;
+  - domínio, aplicação e apresentação do resumo não importam rede nem LLM.
+- **Sem SDK:** `http.client` da biblioteca padrão, sem dependência nova. Os SDKs de LLM continuam proibidos em todo o backend, agora incluindo `google` e `vertexai`.
+- **Controles do item 3:**
+  - host fixo `generativelanguage.googleapis.com` na porta 443;
+  - todos os endereços resolvidos precisam ser públicos, e a conexão vai ao endereço validado, com SNI;
+  - certificado e hostname sempre verificados (TLS 1.2+);
+  - sem redirecionamento nem proxy;
+  - resposta de no máximo 64 KiB;
+  - prazo total do pedido de 2 s, sem nova tentativa.
+- **Erros mapeados para resultado fixo:**
+  - credencial: 401, 403 ou 400 com `API_KEY_INVALID`;
+  - modelo inexistente ou sem acesso: 404;
+  - cota: 429;
+  - indisponibilidade: 5xx;
+  - resposta bloqueada, com chamada de função, código ou formato inválido.
+
+  O corpo do erro nunca é registrado.
+- **Duplicação aceita:** o cliente HTTPS fixado repete o padrão do cliente EVM em vez de criar um módulo de rede compartilhado. Assim a autorização de rede continua restrita ao adaptador responsável.

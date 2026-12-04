@@ -61,6 +61,11 @@ from verity.transaction_intelligence.infrastructure.evm_rpc import build_chain_r
 from verity.transaction_intelligence.infrastructure.keccak import keccak256
 from verity.transaction_intelligence.presentation.api import TransactionApi
 from verity.transaction_intelligence.presentation.api import router as transactions_router
+from verity.trust.application.evidence_summary import (
+    PROVIDER_TIMEOUT_S,
+    SummarizeEvidence,
+    SummaryOutcome,
+)
 from verity.trust.application.message import VerifyMessage
 from verity.trust.application.registry_state import TrustRegistryState
 from verity.trust.application.regulatory import LookupRegulatory
@@ -76,6 +81,11 @@ from verity.trust.infrastructure.file_sources import (
     FileRegistryDocumentSource,
     FileTrustAnchorSource,
 )
+from verity.trust.infrastructure.gemini_summary import (
+    GeminiSummaryAdapter,
+    valid_api_key,
+    valid_model_name,
+)
 from verity.trust.infrastructure.incident_events import (
     REQUIRED_EVENT_TYPES,
     incident_lifecycle_handlers,
@@ -86,6 +96,8 @@ from verity.trust.infrastructure.unicode_security import shared_unicode_security
 from verity.trust.infrastructure.url_parser import AdaUrlParser
 from verity.trust.presentation.api import TrustApi
 from verity.trust.presentation.api import router as trust_router
+from verity.trust.presentation.summary_api import EvidenceSummaryApi
+from verity.trust.presentation.summary_api import router as evidence_summary_router
 
 REQUEST_ID_HEADER = "X-Request-ID"
 _VALID_REQUEST_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
@@ -130,6 +142,10 @@ INCIDENT_RATE_RULES = (
 )
 # Chat da Lina: balde próprio, mesmo limite por cliente das demais rotas públicas.
 LINA_CHAT_RATE_RULES = (RateLimitRule("POST", "/api/v1/lina-chat/messages", "lina_chat"),)
+# Resumo opcional por IA: balde próprio por cliente; o limite global de chamadas ao provedor
+# fica no caso de uso (PROVIDER_CALLS_PER_MINUTE).
+EVIDENCE_SUMMARY_RATE_RULES = (
+    RateLimitRule("POST", "/api/v1/lina/evidence-summaries", "evidence_summary"),)
 health_router = APIRouter(prefix="/api/v1", tags=["health"])
 
 
@@ -200,6 +216,40 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         if runner is not None:
             runner.stop()
+        app.state.evidence_summary.summarize.close()
+
+
+_summary_log = logging.getLogger("verity.trust.evidence_summary")
+
+
+def _gemini_number(raw: str, low: float, high: float) -> float | None:
+    try:
+        value = float(raw.strip())
+    except ValueError:
+        return None
+    return value if low <= value <= high else None
+
+
+def build_evidence_summary(settings: Settings) -> SummarizeEvidence:
+    """Resumo opcional por IA (ADR-0008, emenda). Desligado por padrão; configuração inválida
+    deixa o resumo indisponível sem impedir a aplicação de subir. Nada de chave em log."""
+    if not settings.gemini_api_enabled:
+        return SummarizeEvidence(None, unavailable=SummaryOutcome.DISABLED)
+    key = "" if settings.gemini_api_key is None else settings.gemini_api_key.get_secret_value()
+    model = (settings.gemini_model or "").strip()
+    timeout = _gemini_number(settings.gemini_timeout_seconds, 0.1, PROVIDER_TIMEOUT_S)
+    ttl = _gemini_number(settings.gemini_cache_ttl_seconds, 0, 86_400)
+    problems = [name for name, bad in (
+        ("GEMINI_API_KEY", not valid_api_key(key.strip())),
+        ("GEMINI_MODEL", not valid_model_name(model)),
+        ("GEMINI_TIMEOUT_SECONDS", timeout is None),
+        ("GEMINI_CACHE_TTL_SECONDS", ttl is None)) if bad]
+    if problems or timeout is None or ttl is None:
+        # Só os nomes das variáveis com problema; nunca os valores.
+        _summary_log.warning("evidence_summary misconfigured: %s", ", ".join(problems))
+        return SummarizeEvidence(None, unavailable=SummaryOutcome.MISCONFIGURED)
+    return SummarizeEvidence(GeminiSummaryAdapter(key.strip(), model), model=model,
+                             cache_ttl_s=ttl, provider_timeout_s=timeout)
 
 
 def _build_trust(
@@ -308,6 +358,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
         app.state.security_assurance = SecurityAssuranceApi(
             findings=ListFindings(MarkdownFindingSource(settings.security_findings_path)))
     app.state.lina_chat = LinaChatApi(answer=AnswerChatMessage())
+    app.state.evidence_summary = EvidenceSummaryApi(summarize=build_evidence_summary(settings))
     hsts = settings.app_env == "demo-public"  # HTTPS só no ambiente publicado
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     register_incident_error_handlers(app)
@@ -325,11 +376,13 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
                 clock, settings.rate_limit_verification_per_minute),
             "lina_chat": SlidingWindowRateLimiter(
                 clock, settings.rate_limit_verification_per_minute),
+            "evidence_summary": SlidingWindowRateLimiter(
+                clock, settings.rate_limit_verification_per_minute),
             "incident": SlidingWindowRateLimiter(
                 clock, settings.rate_limit_verification_per_minute),
         },
         rules=(VERIFICATION_RATE_RULES + TRANSACTION_RATE_RULES + LINA_CHAT_RATE_RULES
-               + INCIDENT_RATE_RULES),
+               + EVIDENCE_SUMMARY_RATE_RULES + INCIDENT_RATE_RULES),
         trusted_proxy_hops=settings.trusted_proxy_hops,
         client_ip_header=settings.client_ip_header,
     )
@@ -358,6 +411,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
         # Achados do laboratório: só em ambiente local ou de teste, por opção explícita.
         app.include_router(security_assurance_router)
     app.include_router(lina_chat_router)
+    app.include_router(evidence_summary_router)
     if settings.incident_public_read_enabled:
         # ADR-0025: consulta pública; escrita só com a credencial administrativa.
         guard = _incident_write_guard(AdminCredential(settings.incident_admin_token_sha256))

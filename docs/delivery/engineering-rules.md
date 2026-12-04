@@ -18,6 +18,11 @@ Origem: regras centrais aprovadas no Lote 0; ADR-0001 a ADR-0009.
 
 **Regras invioláveis**
 - Decisões de autenticidade e risco são determinísticas; nenhum LLM decide (ADR-0008). Lina usa templates por `reason_codes` (ADR-0007) e não recomenda investimentos.
+- Exceção única (ADR-0008, emenda de 2026-12-04): resumo explicativo opcional por IA (Gemini), desligado por padrão, que só reescreve o resultado já calculado.
+  - Recebe apenas códigos enumerados.
+  - É validado antes de exibir e rotulado como IA.
+  - Nunca substitui a explicação determinística nem é usado em transações, risco ou segurança.
+  - Rede e LLM só no adaptador `trust/infrastructure/gemini_summary.py`.
 - Chave privada Ed25519 nunca chega ao frontend, bundle, log ou Git.
 - EVM somente Anvil local, chain ID 31337, contas e contratos sintéticos (ADR-0005).
 - Laboratório (Edital nº 01/2026, Versão 2, item 4.5; ADR-0006): A equipe é responsável por montar e executar seu próprio laboratório isolado, utilizando aplicação fictícia própria ou aplicação de treinamento open source. Toda massa de teste será sintética. Nenhum sistema real da GLINA, da Plataforma, de outras equipes ou de terceiros poderá ser testado. Não procurar nem solicitar laboratório da organização.
