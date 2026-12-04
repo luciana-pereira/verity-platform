@@ -453,3 +453,135 @@ def test_the_admin_write_path_is_rate_limited(
     assert client.post(INCIDENTS, json=VALID).status_code == 201
 
     assert client.post(INCIDENTS, json=VALID).status_code == 429
+
+
+# ------------------------------------------------- referência a incidente anterior (ADR-0019)
+# Estes testes usam a fixture `database_url` (SQLite e PostgreSQL), então a migration 0007 e os
+# triggers de `related_incident_id` são exercitados pela API nos dois bancos.
+
+RELATED_REJECTION = {
+    "detail": "Related incident must be another existing closed incident.",
+    "code": "INVALID_INCIDENT",
+}
+
+
+@pytest.fixture
+def related_api(database_url: str) -> tuple[TestClient, FixedClock]:
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.attributes["database_url"] = database_url
+    command.upgrade(config, "head")
+    clock = FixedClock()
+    settings = Settings(app_env="test", database_url=database_url,
+                        incident_admin_api_enabled=True, rate_limit_verification_per_minute=200)
+    return TestClient(create_app(settings, clock), raise_server_exceptions=False), clock
+
+
+def _closed_incident(client: TestClient, clock: FixedClock) -> dict[str, Any]:
+    created = _create(client)
+    for status in ("INVESTIGATING", "RESOLVED", "CLOSED"):
+        clock.advance(60)
+        assert _transition(client, created["id"], status).status_code == 200
+    body: dict[str, Any] = client.get(f"{INCIDENTS}/{created['id']}").json()
+    assert body["status"] == "CLOSED"
+    return body
+
+
+def test_a_new_incident_can_reference_a_closed_one_through_the_api(
+    related_api: tuple[TestClient, FixedClock],
+) -> None:
+    client, clock = related_api
+    original = _closed_incident(client, clock)
+    timeline_before = client.get(f"{INCIDENTS}/{original['id']}/timeline").json()
+    clock.advance(60)
+
+    response = client.post(INCIDENTS, json={**VALID, "related_incident_id": original["id"]})
+
+    assert response.status_code == 201, response.text
+    created = response.json()
+    assert created["related_incident_id"] == original["id"]
+    assert created["status"] == "OPEN" and created["id"] != original["id"]
+    assert client.get(f"{INCIDENTS}/{created['id']}").json() == created
+    # O original não é reaberto nem alterado, e a timeline dele não ganha entradas.
+    assert client.get(f"{INCIDENTS}/{original['id']}").json() == original
+    assert client.get(f"{INCIDENTS}/{original['id']}/timeline").json() == timeline_before
+    # Sem referência, o campo vem nulo.
+    assert _create(client)["related_incident_id"] is None
+
+
+@pytest.mark.parametrize("target", ["open", "unknown", "malformed", "not-a-uuid", "empty"])
+def test_invalid_references_get_one_generic_422_that_reveals_nothing(
+    related_api: tuple[TestClient, FixedClock], target: str,
+) -> None:
+    client, _clock = related_api
+    open_incident = _create(client)
+    reference = {"open": open_incident["id"], "unknown": new_id(), "malformed": "x",
+                 "not-a-uuid": "0f6c1d4e-5b7a-4c2d-8e3f-ZZZZZZZZZZZZ", "empty": ""}[target]
+    total = client.get(INCIDENTS).json()["total"]
+
+    response = client.post(INCIDENTS, json={**VALID, "related_incident_id": reference})
+
+    assert response.status_code == 422
+    # Mesma resposta para alvo aberto e inexistente: a API não diz se o incidente existe.
+    assert response.json() == RELATED_REJECTION
+    assert response.headers["cache-control"] == "no-store"
+    assert len(reference) < 8 or reference not in response.text  # sem eco do valor enviado
+    assert client.get(INCIDENTS).json()["total"] == total
+
+
+def test_open_and_unknown_targets_are_indistinguishable(
+    related_api: tuple[TestClient, FixedClock],
+) -> None:
+    client, _clock = related_api
+    open_incident = _create(client)
+    existing = client.post(INCIDENTS, json={**VALID, "related_incident_id": open_incident["id"]})
+    missing = client.post(INCIDENTS, json={**VALID, "related_incident_id": new_id()})
+    assert (existing.status_code, existing.json()) == (missing.status_code, missing.json())
+
+
+@pytest.mark.parametrize("value", ["a" * 37, 5, ["x"], {"id": "x"}])
+def test_references_with_the_wrong_shape_are_schema_errors_without_echo(
+    related_api: tuple[TestClient, FixedClock], value: Any,
+) -> None:
+    client, _clock = related_api
+    response = client.post(INCIDENTS, json={**VALID, "related_incident_id": value})
+    assert response.status_code == 422
+    assert [error["loc"] for error in response.json()["detail"]] == [
+        ["body", "related_incident_id"]]
+    assert "a" * 37 not in response.text
+
+
+def test_a_client_cannot_choose_the_id_so_self_reference_is_impossible_through_the_api(
+    related_api: tuple[TestClient, FixedClock],
+) -> None:
+    # O id é gerado no servidor; mandar `id` é recusado pelo schema. A autorreferência também é
+    # recusada no domínio e no banco (testes de domínio e de repositório).
+    client, _clock = related_api
+    own = new_id()
+    response = client.post(INCIDENTS, json={**VALID, "id": own, "related_incident_id": own})
+    assert response.status_code == 422
+    assert client.get(INCIDENTS).json()["total"] == 0
+
+
+def test_the_reference_cannot_be_changed_after_creation_through_the_api(
+    related_api: tuple[TestClient, FixedClock],
+) -> None:
+    client, clock = related_api
+    first, second = _closed_incident(client, clock), _closed_incident(client, clock)
+    clock.advance(60)
+    created = _create(client, related_incident_id=first["id"])
+    path = f"{INCIDENTS}/{created['id']}"
+
+    for method in ("PUT", "PATCH"):
+        response = client.request(method, path, json={"related_incident_id": second["id"]})
+        assert response.status_code == 405, method
+    for value in (second["id"], None):
+        response = _transition(client, created["id"], "INVESTIGATING", related_incident_id=value)
+        assert response.status_code == 422
+    assert client.get(path).json() == created
+
+    # As transições normais seguem e preservam a referência até o encerramento.
+    for status in ("INVESTIGATING", "RESOLVED", "CLOSED"):
+        clock.advance(60)
+        moved = _transition(client, created["id"], status)
+        assert moved.status_code == 200
+        assert moved.json()["related_incident_id"] == first["id"]

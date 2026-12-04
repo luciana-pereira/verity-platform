@@ -11,7 +11,7 @@ from verity.incident_response.domain.errors import (
     InvalidIncidentError,
     InvalidIncidentTransitionError,
 )
-from verity.shared.kernel.ids import new_id
+from verity.shared.kernel.ids import is_valid_id, new_id
 
 ALLOWED_TRANSITIONS = {
     IncidentStatus.OPEN: {
@@ -36,6 +36,8 @@ ALLOWED_TRANSITIONS = {
 
 
 MAX_TEXT_CODE_LENGTH = 64
+# Mesma mensagem para alvo inexistente, aberto ou inválido: não revela quais incidentes existem.
+RELATED_INCIDENT_MESSAGE = "Related incident must be another existing closed incident."
 MAX_REASON_LENGTH = 500
 
 
@@ -77,6 +79,10 @@ class Incident:
     updated_at: datetime
     closed_at: datetime | None = None
     version: int = 1
+    # ADR-0019: referência opcional a um incidente anterior encerrado. Só na criação; nunca
+    # muda e nunca altera o incidente referenciado. Existência e encerramento do alvo são
+    # conferidos pelo caso de uso, pelo repositório e pelo banco.
+    related_incident_id: str | None = None
 
     def __post_init__(self) -> None:
         self._validate()
@@ -92,6 +98,7 @@ class Incident:
         category: str,
         source: str,
         occurred_at: datetime,
+        related_incident_id: str | None = None,
     ) -> "Incident":
         incident = cls(
             id=new_id(),
@@ -104,6 +111,7 @@ class Incident:
             source=source,
             created_at=occurred_at,
             updated_at=occurred_at,
+            related_incident_id=related_incident_id,
         )
         return incident
 
@@ -198,3 +206,8 @@ class Incident:
 
         if self.version < 1:
             raise InvalidIncidentError("Incident version must be positive.")
+
+        if self.related_incident_id is not None and (
+            not is_valid_id(self.related_incident_id) or self.related_incident_id == self.id
+        ):
+            raise InvalidIncidentError(RELATED_INCIDENT_MESSAGE)

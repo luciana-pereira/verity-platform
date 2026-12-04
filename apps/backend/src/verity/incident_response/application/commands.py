@@ -7,8 +7,12 @@ from verity.incident_response.domain.enums import (
     IncidentSeverity,
     IncidentStatus,
 )
-from verity.incident_response.domain.errors import IncidentConcurrencyError
-from verity.incident_response.domain.model import Incident, IncidentEvent
+from verity.incident_response.domain.errors import IncidentConcurrencyError, InvalidIncidentError
+from verity.incident_response.domain.model import (
+    RELATED_INCIDENT_MESSAGE,
+    Incident,
+    IncidentEvent,
+)
 from verity.shared.kernel.clock import ClockPort
 from verity.shared.kernel.ids import new_id
 
@@ -35,6 +39,7 @@ class CreateIncident:
         priority: IncidentPriority,
         category: str,
         source: str,
+        related_incident_id: str | None = None,
     ) -> Incident:
         now = self._clock.now()
         incident = Incident.open(
@@ -45,7 +50,14 @@ class CreateIncident:
             category=category,
             source=source,
             occurred_at=now,
+            related_incident_id=related_incident_id,
         )
+        if related_incident_id is not None:
+            # Só um incidente anterior já encerrado pode ser referenciado (ADR-0019). O
+            # repositório e o banco conferem de novo na mesma transação da gravação.
+            related = self._repository.get(related_incident_id)
+            if related is None or related.status is not IncidentStatus.CLOSED:
+                raise InvalidIncidentError(RELATED_INCIDENT_MESSAGE)
         event = IncidentEvent(
             id=new_id(),
             incident_id=incident.id,

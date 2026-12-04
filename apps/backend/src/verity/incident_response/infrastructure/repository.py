@@ -27,6 +27,7 @@ from verity.incident_response.domain.errors import (
     InvalidIncidentError,
 )
 from verity.incident_response.domain.model import (
+    RELATED_INCIDENT_MESSAGE,
     Incident,
     IncidentEvent,
     IncidentSummary,
@@ -95,6 +96,7 @@ def _to_incident(row: IncidentRow) -> Incident:
             updated_at=_parse(row.updated_at),
             closed_at=None if row.closed_at is None else _parse(row.closed_at),
             version=row.version,
+            related_incident_id=row.related_incident_id,
         )
     except (ValueError, InvalidIncidentError) as error:
         # Linha fora do contrato do domínio: não é tratada como incidente válido.
@@ -181,6 +183,10 @@ class SqlIncidentRepository:
     @_retry_on_conflict
     def create(self, incident: Incident, event: IncidentEvent) -> None:
         with self._sessions.begin() as session:
+            if incident.related_incident_id is not None:
+                related = session.get(IncidentRow, incident.related_incident_id)
+                if related is None or related.status != IncidentStatus.CLOSED.value:
+                    raise InvalidIncidentError(RELATED_INCIDENT_MESSAGE)
             session.add(IncidentRow(
                 id=incident.id, title=incident.title, description=incident.description,
                 severity=incident.severity.value, priority=incident.priority.value,
@@ -190,6 +196,7 @@ class SqlIncidentRepository:
                 closed_at=None if incident.closed_at is None
                 else to_rfc3339(incident.closed_at),
                 version=incident.version,
+                related_incident_id=incident.related_incident_id,
             ))
             session.flush()  # o incidente existe antes do evento que o referencia
             session.add(_event_row(event, position=1))

@@ -1,6 +1,6 @@
 # Contratos de integração: Incident Response → Trust
 
-**Status:** `IMPLEMENTED_PENDING_VALIDATION` no produtor e no consumidor (os testes passaram em 2026-12-02; ver `docs/delivery/validation-run-2026-12-02.md`). Fontes: ADR-0015 (e nota do Lote 7), ADR-0017, `docs/domain/incident-response.md` §9. A distinção entre `aggregate_version` e `event_version` e o estado terminal de `CLOSED` dependem do ADR-0019, que continua `Proposed`.
+**Status:** `IMPLEMENTED_PENDING_VALIDATION` no produtor e no consumidor (os testes passaram em 2026-12-02; ver `docs/delivery/validation-run-2026-12-02.md`). Fontes: ADR-0015 (e nota do Lote 7), ADR-0017, `docs/domain/incident-response.md` §9. A distinção entre `aggregate_version` e `event_version` e o estado terminal de `CLOSED` seguem o ADR-0019, `Accepted` em 2026-12-04. Em 2026-12-04 os testes de contrato, da projeção e das migrations passaram em SQLite e em PostgreSQL 17 (`implementation-status.md`).
 
 Os eventos alimentam a projeção local de incidentes ativos em Trust (`specs/incident-response/trust-projection.md`). Trust não consulta Incident Response de forma síncrona e não importa o código dele; a única ligação é este contrato.
 
@@ -34,10 +34,10 @@ Publicado na mesma transação que cria o incidente, junto com o registro de aud
 | `incident_id` | string, UUID v4 minúsculo | sim | Identifica a ocorrência. |
 | `aggregate_version` | inteiro `>= 1` | sim | Sempre `1` na declaração. |
 | `declared_at` | string RFC 3339 UTC com fuso | sim | Instante da declaração; igual a `occurred_at` do envelope. |
-| `severity` | string `[A-Z][A-Z0-9_]{0,15}` | sim | Código de severidade. Hoje `LOW`, `MEDIUM`, `HIGH` ou `CRITICAL`; o vocabulário final está pendente (ver Pendências). Trust só guarda o código, não o interpreta. |
+| `severity` | string `[A-Z][A-Z0-9_]{0,15}` | sim | Código de severidade. `LOW`, `MEDIUM`, `HIGH` ou `CRITICAL`, vocabulário canônico desde 2026-12-04 (ADR-0019, D-IR-4). Trust só guarda o código, não o interpreta. |
 | `priority`, `category`, `source` | string (códigos) | sim, no produtor | Informativos. **Trust os ignora.** |
 
-Não transporta título, descrição, motivos, dados pessoais nem texto livre.
+Não transporta título, descrição, motivos, dados pessoais nem texto livre. Também não transporta `related_incident_id` (vínculo com ocorrência anterior): o campo existe só na API administrativa e no banco de Incident Response.
 
 ## `IncidentClosed` (`event_version` 1)
 
@@ -51,19 +51,19 @@ Publicado na mesma transação que grava a transição para `CLOSED`.
 | `closed_at` | string RFC 3339 UTC | sim | Instante do encerramento; não anterior a `declared_at`; igual a `occurred_at`. |
 | `duration_seconds` | inteiro `>= 0` | sim | `closed_at - declared_at`, em segundos inteiros (sem `float`). |
 
-**Resultado do encerramento (`RESOLVED`, `CLOSED_WITH_ACCEPTED_RISK`, `FALSE_ALARM`) não está no contrato.** O domínio atual não tem esse conceito: `RESOLVED` é um status intermediário e o encerramento não tem resultado (ver `implementation-status.md`). Acrescentá-lo depois como campo opcional é compatível com este contrato.
+**Resultado do encerramento (`RESOLVED`, `CLOSED_WITH_ACCEPTED_RISK`, `FALSE_ALARM`) não está no contrato.** O vocabulário foi aprovado em 2026-12-04 (D-IR-5), mas o domínio ainda não determina o resultado: `RESOLVED` é um status intermediário e o encerramento não tem resultado. Antes de transportar `closure_outcome` é preciso: o resultado existir no domínio; definir o contrato, inclusive o que um consumidor que ignora o campo deixa de saber; e comprovar a compatibilidade entre produtor e consumidor. O teste `test_unknown_optional_fields_are_ignored_and_do_not_change_the_projection` mostra que o consumidor atual aceita e ignora o campo com `event_version` 1; isso prova só a aceitação sintática e não basta para declarar a mudança retrocompatível. Se o significado do encerramento mudar para o consumidor, o evento passa a `event_version` 2.
 
 ## Regras de compatibilidade
 
 - O consumidor **recusa** `event_version` diferente de `1`, payload que não seja objeto, `incident_id` que não seja UUID v4, `aggregate_version` que não seja inteiro positivo (booleano, texto e decimal são recusados), timestamps sem fuso, `duration_seconds` negativo ou não inteiro e `closed_at` anterior a `declared_at`. Evento recusado **permanece pendente** na outbox, com a tentativa contada e o erro no log; nunca é descartado em silêncio.
-- O consumidor **ignora campos desconhecidos**. Acrescentar campos opcionais não muda `event_version`.
+- O consumidor **ignora campos desconhecidos** (testado). Um campo opcional novo só mantém `event_version` quando a compatibilidade de significado é analisada e testada; não é presumida.
 - Remover, renomear ou mudar o tipo ou o significado de um campo exige `event_version` novo e um consumidor que aceite as duas versões durante a transição.
 - Eventos publicados antes de `aggregate_version` existir (apenas ambientes locais, o módulo ainda não foi publicado) são recusados pelo consumidor; é preciso limpá-los da outbox local.
 
 ## Ciclo de vida
 
-- Um `incident_id` identifica uma ocorrência. **`CLOSED` é terminal** (ADR-0019, proposto): nenhuma transição parte dele, o domínio recusa, o repositório não grava e um trigger do banco (`0004_incident_closed_terminal`) impede o UPDATE. Não há `IncidentReopened`.
-- Nova ocorrência recebe novo `incident_id`. A relação com a ocorrência anterior seria uma referência explícita; ela **não está modelada** (`PLANNED`, ver Pendências).
+- Um `incident_id` identifica uma ocorrência. **`CLOSED` é terminal** (ADR-0019, aceito): nenhuma transição parte dele, o domínio recusa, o repositório não grava e um trigger do banco (`0004_incident_closed_terminal`) impede o UPDATE. Não há `IncidentReopened`.
+- Nova ocorrência recebe novo `incident_id`. A relação com a ocorrência anterior é a referência opcional `related_incident_id` (migration `0007_incident_related_ref`): o alvo precisa existir, ser outro e estar `CLOSED`, a referência é imutável e o original não muda nem gera evento. Ela não entra nos eventos de integração.
 - `IncidentClosed` só é publicado quando o `CLOSED` é gravado. Os critérios de encerramento CL-01 a CL-09 **não estão implementados**, então hoje o encerramento não verifica papéis, evidências nem checkpoint (`blocked`).
 
 ## Ordenação e idempotência
@@ -80,6 +80,6 @@ Publicado na mesma transação que grava a transição para `CLOSED`.
 
 ## Pendências
 
-- Vocabulário de severidade e origem (`SEV1` a `SEV3` na spec, `LOW` a `CRITICAL` no código) e do resultado de encerramento: decisão de negócio.
-- Modelo de correlação entre ocorrências (`related_incident_id` ou equivalente): `PLANNED`, sem decisão.
-- Política de lacunas além da tolerância descrita aqui: `PLANNED` (ADR-0019 `Proposed`).
+- Severidade: decidida (`LOW` a `CRITICAL`). `design.md` §3.1 ainda usa `SEV1` a `SEV3`; a correspondência depende de decisão de negócio. Vocabulário de origem: decisão de negócio em aberto.
+- Transporte de `closure_outcome`: `BLOCKED` até o domínio determinar o resultado (D-IR-5).
+- Política de lacunas: decidida no ADR-0019 (lacunas aceitas, versão só ordena).

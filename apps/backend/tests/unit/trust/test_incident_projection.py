@@ -279,3 +279,28 @@ def test_use_case_does_not_touch_the_store_for_an_invalid_event() -> None:
 
     assert store.saves == []
     assert store.rows == {}
+
+
+# ------------------------------------------------- compatibilidade de campos novos (ADR-0019)
+
+@pytest.mark.parametrize("extra", [
+    {"closure_outcome": "RESOLVED"}, {"closure_outcome": "FALSE_ALARM"},
+    {"related_incident_id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"},
+])
+def test_unknown_optional_fields_are_ignored_and_do_not_change_the_projection(
+        extra: dict[str, Any]) -> None:
+    # Verificação de compatibilidade antes de transportar `closure_outcome` ou o vínculo: o
+    # consumidor atual aceita e ignora campos desconhecidos com `event_version` 1, e o envelope
+    # do Shared Kernel aceita a chave. O produtor ainda NÃO publica esses campos.
+    for kind, payload in (("IncidentClosed", closed_payload(**extra)),
+                          ("IncidentDeclared", declared_payload(**extra))):
+        envelope = integration_event(event_id="11111111-2222-4333-8444-555555555555",
+                                     event_type=kind, event_version=1,
+                                     occurred_at=CLOSED_STAMP, payload=payload)
+        with_extra = parse_lifecycle_event(
+            event_id="e", event_type=kind, event_version=1, occurred_at=CLOSED_STAMP,
+            payload=dict(envelope.payload))
+        without = parse_lifecycle_event(
+            event_id="e", event_type=kind, event_version=1, occurred_at=CLOSED_STAMP,
+            payload={k: v for k, v in payload.items() if k not in extra})
+        assert with_extra == without

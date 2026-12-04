@@ -37,6 +37,8 @@ class IncidentRow(Base):
     updated_at: Mapped[str] = mapped_column(String(40))
     closed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
     version: Mapped[int] = mapped_column(Integer)
+    # ADR-0019 (migration 0007): incidente anterior encerrado; imutável e conferido por trigger.
+    related_incident_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     # `lazy="raise"`: o repositório consulta eventos explicitamente, sem carga implícita.
     events: Mapped[list["IncidentEventRow"]] = relationship(
