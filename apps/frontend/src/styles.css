@@ -581,6 +581,13 @@ textarea { resize: vertical; min-height: 7rem; }
 .chat-bubble-error { border-color: var(--danger-text); }
 .chat-sources { list-style: none; margin: 0.5rem 0 0; padding: 0; font-size: var(--text-xs); }
 .chat-sources a { word-break: break-all; }
+.chat-notice { margin: 0 0 0.4rem; font-size: var(--text-xs); color: var(--muted); }
+.chat-ai-label { margin: 0.4rem 0 0; font-size: var(--text-xs); color: var(--muted); font-style: italic; }
+.chat-suggestions { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.5rem 0.75rem 0; background: var(--surface-2); }
+.chat-suggestion { min-height: 2rem; padding: 0.3rem 0.7rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: inherit; font-size: var(--text-xs); cursor: pointer; }
+.chat-suggestion:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.chat-suggestion:disabled { opacity: 0.55; cursor: not-allowed; }
+.chat-privacy { margin: 0; padding: 0.4rem 0.75rem 0; font-size: var(--text-xs); color: var(--muted); background: var(--surface-2); }
 .chat-form { display: flex; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--border); background: var(--surface-2); }
 .chat-form input { flex: 1; min-width: 0; }
 .chat-form .primary-button { width: auto; margin-top: 0; min-height: var(--control-h); padding: 0.5rem 1rem; font-size: var(--text-sm); }

@@ -94,6 +94,10 @@ class Settings(BaseSettings):
     sourcify_enabled: bool = False
     sourcify_cache_ttl_seconds: int = Field(default=21_600, ge=60, le=604_800)
     gemini_api_enabled: bool = False
+    # Lina conversacional (ADR-0027): além do Gemini configurado, exige esta opção, porque a
+    # conversa envia texto livre (sem os dados pessoais detectados) ao provedor. Desligada por
+    # padrão; valor inválido também deixa desligada.
+    lina_chat_ai_enabled: bool = False
     gemini_api_key: SecretStr | None = None
     gemini_model: str | None = None
     gemini_timeout_seconds: str = "2"
@@ -121,7 +125,7 @@ class Settings(BaseSettings):
                              "cannot be served when APP_ENV=demo-public")
         return self
 
-    @field_validator("gemini_api_enabled", mode="before")
+    @field_validator("gemini_api_enabled", "lina_chat_ai_enabled", mode="before")
     @classmethod
     def _gemini_flag(cls, value: object) -> bool:
         # Só "true" (ou True/1) liga; qualquer outro valor, inclusive inválido, deixa desligado

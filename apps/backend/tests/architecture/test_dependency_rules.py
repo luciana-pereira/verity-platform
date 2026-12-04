@@ -354,3 +354,22 @@ def test_the_summary_domain_and_application_never_touch_network_or_llm_libraries
 def test_only_the_composition_root_wires_the_gemini_adapter() -> None:
     importers = {m.name for m in SOURCE if any(i.startswith(GEMINI_ADAPTER) for i in m.imports)}
     assert importers == {COMPOSITION_ROOT}
+
+
+# ------------------------------------------------- Lina conversacional (ADR-0027)
+
+LINA_ALLOWED_EXTERNAL = frozenset({"verity.trust.application.ports",
+                                   "verity.trust.application.evidence_summary"})
+
+
+def test_lina_chat_reaches_the_provider_only_through_the_existing_port() -> None:
+    # Reaproveita a porta e os controles do resumo (ADR-0008); nunca o adaptador, outro
+    # contexto, rede, banco ou bibliotecas de LLM. Não lê verificação, risco nem incidentes.
+    modules = [m for m in SOURCE if m.name.startswith("verity.lina_chat")]
+    assert any(m.name == "verity.lina_chat.application.conversation" for m in modules)
+    for module in modules:
+        external = {i for i in module.imports if i.startswith("verity.")
+                    and not i.startswith(("verity.lina_chat", "verity.shared"))}
+        assert external <= LINA_ALLOWED_EXTERNAL, module.name
+        assert _hits(module, NETWORK + LLM_AND_RESOLVERS + ("ssl", "sqlalchemy")) == [], \
+            module.name

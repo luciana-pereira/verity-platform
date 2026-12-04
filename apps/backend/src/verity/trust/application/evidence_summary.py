@@ -190,6 +190,12 @@ class _CallBudget:
             return True
 
 
+# ADR-0027: a Lina conversacional reaproveita os mesmos controles do provedor (breaker e
+# orçamento de chamadas), com instâncias próprias, pelo caso de uso público desta camada.
+ProviderBreaker = _Breaker
+ProviderCallBudget = _CallBudget
+
+
 _FAILURE_OUTCOME: Final = {
     ProviderFailure.AUTH_FAILED: SummaryOutcome.AUTH_FAILED,
     ProviderFailure.MODEL_UNAVAILABLE: SummaryOutcome.MODEL_UNAVAILABLE,
@@ -198,6 +204,8 @@ _FAILURE_OUTCOME: Final = {
     ProviderFailure.TIMEOUT: SummaryOutcome.TIMEOUT,
     ProviderFailure.INVALID_RESPONSE: SummaryOutcome.INVALID_RESPONSE,
 }
+
+FAILURE_OUTCOME: Final = _FAILURE_OUTCOME
 
 _log = logging.getLogger("verity.trust.evidence_summary")
 

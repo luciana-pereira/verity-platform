@@ -8,6 +8,7 @@ import logging
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
@@ -31,7 +32,7 @@ from verity.incident_response.presentation.api import (
     register_incident_error_handlers,
 )
 from verity.incident_response.presentation.api import router as incident_router
-from verity.lina_chat.application.chat import AnswerChatMessage
+from verity.lina_chat.application.conversation import ConverseWithLina
 from verity.lina_chat.presentation.api import LinaChatApi
 from verity.lina_chat.presentation.api import router as lina_chat_router
 from verity.security_assurance.application.findings import ListFindings
@@ -219,6 +220,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         if runner is not None:
             runner.stop()
         app.state.evidence_summary.summarize.close()
+        app.state.lina_chat.converse.close()
 
 
 _summary_log = logging.getLogger("verity.trust.evidence_summary")
@@ -232,11 +234,21 @@ def _gemini_number(raw: str, low: float, high: float) -> float | None:
     return value if low <= value <= high else None
 
 
-def build_evidence_summary(settings: Settings) -> SummarizeEvidence:
-    """Resumo opcional por IA (ADR-0008, emenda). Desligado por padrão; configuração inválida
-    deixa o resumo indisponível sem impedir a aplicação de subir. Nada de chave em log."""
+@dataclass(frozen=True)
+class _GeminiSetup:
+    adapter: GeminiSummaryAdapter | None
+    unavailable: SummaryOutcome
+    model: str = ""
+    timeout_s: float = PROVIDER_TIMEOUT_S
+    cache_ttl_s: float = 600
+
+
+def _gemini_setup(settings: Settings, feature: str) -> _GeminiSetup:
+    """Um único adaptador Gemini por recurso, com a mesma configuração (`GEMINI_*`). Desligado
+    por padrão; configuração inválida deixa o recurso indisponível sem impedir a aplicação de
+    subir. Nada de chave em log."""
     if not settings.gemini_api_enabled:
-        return SummarizeEvidence(None, unavailable=SummaryOutcome.DISABLED)
+        return _GeminiSetup(None, SummaryOutcome.DISABLED)
     key = "" if settings.gemini_api_key is None else settings.gemini_api_key.get_secret_value()
     model = (settings.gemini_model or "").strip()
     timeout = _gemini_number(settings.gemini_timeout_seconds, 0.1, PROVIDER_TIMEOUT_S)
@@ -248,10 +260,29 @@ def build_evidence_summary(settings: Settings) -> SummarizeEvidence:
         ("GEMINI_CACHE_TTL_SECONDS", ttl is None)) if bad]
     if problems or timeout is None or ttl is None:
         # Só os nomes das variáveis com problema; nunca os valores.
-        _summary_log.warning("evidence_summary misconfigured: %s", ", ".join(problems))
-        return SummarizeEvidence(None, unavailable=SummaryOutcome.MISCONFIGURED)
-    return SummarizeEvidence(GeminiSummaryAdapter(key.strip(), model), model=model,
-                             cache_ttl_s=ttl, provider_timeout_s=timeout)
+        _summary_log.warning("%s misconfigured: %s", feature, ", ".join(problems))
+        return _GeminiSetup(None, SummaryOutcome.MISCONFIGURED)
+    return _GeminiSetup(GeminiSummaryAdapter(key.strip(), model), SummaryOutcome.OK, model,
+                        timeout, ttl)
+
+
+def build_evidence_summary(settings: Settings) -> SummarizeEvidence:
+    """Resumo opcional por IA (ADR-0008, emenda)."""
+    setup = _gemini_setup(settings, "evidence_summary")
+    if setup.adapter is None:
+        return SummarizeEvidence(None, unavailable=setup.unavailable)
+    return SummarizeEvidence(setup.adapter, model=setup.model, cache_ttl_s=setup.cache_ttl_s,
+                             provider_timeout_s=setup.timeout_s)
+
+
+def build_lina_conversation(settings: Settings) -> ConverseWithLina:
+    """Lina conversacional (ADR-0027). Exige `LINA_CHAT_AI_ENABLED=true` além do Gemini
+    configurado, porque envia texto livre da pessoa (já sem dados pessoais) ao provedor; o
+    resumo do ADR-0008 só envia códigos. Sem isso, o chat responde pelo catálogo."""
+    if not settings.lina_chat_ai_enabled:
+        return ConverseWithLina(None, unavailable=SummaryOutcome.DISABLED)
+    setup = _gemini_setup(settings, "lina_chat")
+    return ConverseWithLina(setup.adapter, unavailable=setup.unavailable)
 
 
 def _build_trust(
@@ -364,7 +395,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
     if settings.security_findings_path is not None:  # nunca em demo-public (Settings)
         app.state.security_assurance = SecurityAssuranceApi(
             findings=ListFindings(MarkdownFindingSource(settings.security_findings_path)))
-    app.state.lina_chat = LinaChatApi(answer=AnswerChatMessage())
+    app.state.lina_chat = LinaChatApi(converse=build_lina_conversation(settings))
     app.state.evidence_summary = EvidenceSummaryApi(summarize=build_evidence_summary(settings))
     hsts = settings.app_env == "demo-public"  # HTTPS só no ambiente publicado
     app.add_exception_handler(RequestValidationError, validation_error_handler)

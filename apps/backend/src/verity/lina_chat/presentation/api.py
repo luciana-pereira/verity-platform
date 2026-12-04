@@ -1,7 +1,9 @@
-"""Rota pública do chat da Lina (D-10): mensagem de texto, resposta determinística.
+"""Rota pública do chat da Lina (D-10; ADR-0027).
 
-Sem autenticação e sem persistência (ADR-0007, ADR-0008): a mesma mensagem sempre produz a
-mesma resposta, por tópico; nenhuma chamada de rede, LLM ou provedor pago.
+Sem IA configurada (padrão), a resposta é a do catálogo determinístico do MVP (ADR-0007), igual
+para a mesma mensagem. Com `LINA_CHAT_AI_ENABLED=true` e o Gemini configurado, a conversa é
+gerada pelo modelo, com histórico curto em memória por `conversation_id`, e cada resposta diz se
+veio da IA (`mode`) ou do catálogo. Nada aqui altera verificação, risco ou evidência.
 """
 
 from dataclasses import dataclass
@@ -10,18 +12,17 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from verity.lina_chat.application.chat import AnswerChatMessage
+from verity.lina_chat.application.conversation import ConverseWithLina, ReplyMode
 
 router = APIRouter(prefix="/api/v1/lina-chat", tags=["lina-chat"])
 
-# Limite de payload (defesa em profundidade); o roteador de tópicos não tem limite de domínio
-# próprio porque não decodifica nada: mensagens mais longas apenas não casam palavra-chave.
 MAX_MESSAGE_LENGTH = 2000
+AI_LABEL = "Resposta gerada por IA (Gemini). Pode conter erros e não é verificação."
 
 
 @dataclass(frozen=True)
 class LinaChatApi:
-    answer: AnswerChatMessage
+    converse: ConverseWithLina
 
 
 def _api(request: Request) -> LinaChatApi:
@@ -35,16 +36,32 @@ LinaChatDep = Annotated[LinaChatApi, Depends(_api)]
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     message: str = Field(max_length=MAX_MESSAGE_LENGTH)
+    # Opaco e aleatório, emitido pelo servidor; formato fixo para não aceitar texto arbitrário.
+    conversation_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{16,64}$")
 
 
 class ChatResponse(BaseModel):
     topic: str
     text: str
     sources: list[str]
+    mode: str  # AI ou CATALOG
+    generated_by_ai: bool
+    ai_status: str
+    label: str | None
+    conversation_id: str | None
+    conversation_reset: bool
+    redacted: list[str]  # categorias removidas antes do envio ao modelo (nunca os valores)
+    clarifying_question: bool
 
 
 @router.post("/messages")
 def send_message(body: ChatRequest, api: LinaChatDep, response: Response) -> ChatResponse:
     response.headers["Cache-Control"] = "no-store"
-    reply = api.answer.execute(body.message)
-    return ChatResponse(topic=reply.topic.value, text=reply.text, sources=list(reply.sources))
+    answer = api.converse.execute(body.message, body.conversation_id)
+    ai = answer.mode is ReplyMode.AI
+    return ChatResponse(topic=answer.topic.value, text=answer.text, sources=list(answer.sources),
+                        mode=answer.mode.value, generated_by_ai=ai, ai_status=answer.ai_status,
+                        label=AI_LABEL if ai else None, conversation_id=answer.conversation_id,
+                        conversation_reset=answer.conversation_reset,
+                        redacted=list(answer.redacted),
+                        clarifying_question=answer.clarifying_question)

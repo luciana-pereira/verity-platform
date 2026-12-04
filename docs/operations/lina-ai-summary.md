@@ -176,3 +176,6 @@ Antes de ativar na demo pública, decida se o uso de IA no produto será declara
 - **Resumos descartados:** a validação pode reprovar textos aceitáveis. Nesse caso o resumo só não aparece.
 - **Instância única:** cache, breaker e limites valem por processo.
 - **Revisão humana:** o texto gerado não passa por revisão humana por mensagem (QA-I18N-03). Isso fica compensado em parte pelo rótulo e pela validação.
+
+## Lina conversacional (Fase 3)
+A mesma integração também serve a Lina conversacional (ADR-0027), que tem ativação própria (`LINA_CHAT_AI_ENABLED`) e regras de privacidade diferentes, porque envia texto livre. Detalhes em `docs/operations/lina-conversational.md`.

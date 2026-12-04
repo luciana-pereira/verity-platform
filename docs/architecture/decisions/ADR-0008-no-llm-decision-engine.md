@@ -98,3 +98,9 @@ A responsável pelo produto autorizou a Fase 2 e fechou as pendências da propos
 - **Implementação e testes:** a tabela de camadas de `docs/operations/lina-ai-summary.md` lista os arquivos. Os testes usam provedor simulado; nenhum chama o Google.
 - **Situação:** implementado e testado localmente com mocks. A validação com o provedor real e a ativação no Render continuam pendentes.
 - **Pendência mantida:** a declaração do uso de IA no produto na página do projeto (item 9.4 do edital) depende da responsável. O README já descreve o recurso.
+
+## Emenda — 2026-12-04 (ADR-0027: Lina conversacional)
+- Nenhum LLM decide autenticidade, estado, risco, `reason_codes` ou evidências. Isso não muda.
+- O chat conversacional (ADR-0027) é outra etapa opcional, separada do motor de verificação e do motor de risco de transações. Ele não lê nem altera seus resultados.
+- Ele reaproveita a porta, o adaptador e a configuração do resumo da emenda anterior, com ativação própria e desligada por padrão.
+- Diferente do resumo, envia texto livre da pessoa, depois da remoção determinística de dados pessoais. Essa diferença está registrada no ADR-0027.
