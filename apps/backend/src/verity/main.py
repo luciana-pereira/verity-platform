@@ -6,9 +6,10 @@ Execução local, em `apps/backend`:
 
 import logging
 import re
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -32,6 +33,7 @@ from verity.incident_response.presentation.api import (
     register_incident_error_handlers,
 )
 from verity.incident_response.presentation.api import router as incident_router
+from verity.lina_chat.application.analysis_context import AnalysisContextStore
 from verity.lina_chat.application.conversation import ConverseWithLina
 from verity.lina_chat.presentation.api import LinaChatApi
 from verity.lina_chat.presentation.api import router as lina_chat_router
@@ -282,7 +284,9 @@ def build_lina_conversation(settings: Settings) -> ConverseWithLina:
     if not settings.lina_chat_ai_enabled:
         return ConverseWithLina(None, unavailable=SummaryOutcome.DISABLED)
     setup = _gemini_setup(settings, "lina_chat")
-    return ConverseWithLina(setup.adapter, unavailable=setup.unavailable)
+    # Fase 4: contexto das análises, só em memória, só com o provedor configurado.
+    contexts = None if setup.adapter is None else AnalysisContextStore(time.monotonic)
+    return ConverseWithLina(setup.adapter, unavailable=setup.unavailable, contexts=contexts)
 
 
 def _build_trust(
@@ -377,7 +381,11 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
     )
     app.state.settings = settings
     sessions = session_factory(create_db_engine(settings.database_url))  # uma engine por processo
-    app.state.trust = _build_trust(settings, clock, sessions)
+    lina = build_lina_conversation(settings)
+    # ADR-0027, Fase 4: as rotas de análise entregam a própria resposta à Lina só quando a
+    # conversa com IA está ligada; sem isso, as respostas ficam idênticas às atuais.
+    publish = lina.publish_context if lina.publishes_context else None
+    app.state.trust = replace(_build_trust(settings, clock, sessions), publish_context=publish)
     app.state.incidents = _build_incident_response(sessions, clock)
     app.state.outbox_runner = _build_outbox_runner(settings, clock, sessions)
     analyze = AnalyzeTransaction(keccak256)
@@ -390,11 +398,11 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
                                   cache_ttl_s=settings.sourcify_cache_ttl_seconds)
     app.state.transactions = TransactionApi(analyze=analyze, keccak=keccak256, clock=clock.now,
                                             lookup=LookupTransaction(reader, analyze, external),
-                                            reader=reader)
+                                            reader=reader, publish_context=publish)
     if settings.security_findings_path is not None:  # nunca em demo-public (Settings)
         app.state.security_assurance = SecurityAssuranceApi(
             findings=ListFindings(MarkdownFindingSource(settings.security_findings_path)))
-    app.state.lina_chat = LinaChatApi(converse=build_lina_conversation(settings))
+    app.state.lina_chat = LinaChatApi(converse=lina)
     app.state.evidence_summary = EvidenceSummaryApi(summarize=build_evidence_summary(settings))
     hsts = settings.app_env == "demo-public"  # HTTPS só no ambiente publicado
     app.add_exception_handler(RequestValidationError, validation_error_handler)

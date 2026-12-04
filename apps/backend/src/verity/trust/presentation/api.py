@@ -1,5 +1,6 @@
 """Rotas públicas de Trust (design §10). Ainda sem rate limit (Q-TR-5)."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -26,12 +27,19 @@ from verity.trust.domain.phishing_model import PhishingAnalysis
 router = APIRouter(prefix="/api/v1", tags=["trust"])
 
 
+# Fase 4 da Lina (ADR-0027): recebe a resposta pública já calculada e devolve um identificador
+# opaco de contexto, ou None. Injetado pela raiz de composição só com a Lina conversacional
+# ligada; sem ele, a resposta não muda. O publicador nunca altera a resposta.
+ContextPublisher = Callable[[str, dict[str, Any]], str | None]
+
+
 @dataclass(frozen=True)
 class TrustApi:
     verify: VerifyIdentifier
     message: VerifyMessage
     registry: PublicRegistry
     regulatory: LookupRegulatory
+    publish_context: ContextPublisher | None = None
 
 
 def _api(request: Request) -> TrustApi:
@@ -74,6 +82,8 @@ class VerificationResponse(BaseModel):
     checked_at: str
     next_safe_action: str
     reference_code: ReferenceCodeOut | None = None
+    # Só presente com a Lina conversacional ligada (ADR-0027, Fase 4).
+    analysis_context_id: str | None = None
 
 
 class MessageRequest(BaseModel):
@@ -120,6 +130,7 @@ class MessageResponse(BaseModel):
     checked_at: str
     next_safe_action: str
     analysis: PhishingAnalysisOut | None = None
+    analysis_context_id: str | None = None
 
 
 def _timestamp(moment: datetime) -> str:
@@ -173,17 +184,31 @@ def _message_response(result: MessageVerificationResult) -> MessageResponse:
     )
 
 
-@router.post("/verifications")
+# `response_model_exclude_unset`: o identificador de contexto só aparece quando existe; os demais
+# campos são sempre definidos explicitamente e continuam iguais.
+@router.post("/verifications", response_model_exclude_unset=True)
 def verify(body: VerificationRequest, trust: TrustDep, response: Response) -> VerificationResponse:
     response.headers["Cache-Control"] = "no-store"
-    return VerificationResponse(**_fields(trust.verify.execute(body.input_type, body.value)))
+    result = VerificationResponse(**_fields(trust.verify.execute(body.input_type, body.value)))
+    if trust.publish_context is not None:
+        # O valor consultado nunca vai para o contexto; só o tipo pedido e o resultado.
+        context_id = trust.publish_context(
+            "VERIFICATION", {"input_type": body.input_type, **result.model_dump()})
+        if context_id is not None:
+            result.analysis_context_id = context_id
+    return result
 
 
-@router.post("/verifications/message")
+@router.post("/verifications/message", response_model_exclude_unset=True)
 def verify_message(body: MessageRequest, trust: TrustDep, response: Response) -> MessageResponse:
     # SQ-02: o texto não é persistido nem registrado; a resposta é sempre JSON (T-21).
     response.headers["Cache-Control"] = "no-store"
-    return _message_response(trust.message.execute(body.text))
+    result = _message_response(trust.message.execute(body.text))
+    if trust.publish_context is not None:
+        context_id = trust.publish_context("MESSAGE_VERIFICATION", result.model_dump())
+        if context_id is not None:
+            result.analysis_context_id = context_id
+    return result
 
 
 def _unavailable(reasons: list[str]) -> JSONResponse:

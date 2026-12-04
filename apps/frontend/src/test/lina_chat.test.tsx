@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { sendChatMessage } from "../features/lina-chat/api";
 import { LinaChat } from "../features/lina-chat/LinaChat";
 import { jsonResponse } from "./fixtures";
@@ -163,4 +163,69 @@ test("resposta incoerente (IA sem marcação) é recusada e vira erro, nunca fal
   ask("oi");
   expect(await screen.findByText(/Não consegui responder agora/)).toBeTruthy();
   expect(screen.queryByText(aiReply.text)).toBeNull();
+});
+
+// ---------------------------------------------------------------- análise como contexto (Fase 4)
+
+const CONTEXT_ID = "k".repeat(32);
+
+test("análise com contexto aparece na Lina e a pergunta leva só o identificador", async () => {
+  const { publishAnalysisContext, clearAnalysisContext } = await import("../features/lina-chat/analysisContext");
+  const fetchMock = vi.fn(() => Promise.resolve(jsonResponse({ ...aiReply, context_status: "ATTACHED", context_kind: "TRANSACTION_ANALYSIS" })));
+  vi.stubGlobal("fetch", fetchMock);
+  render(<LinaChat />);
+  act(() => publishAnalysisContext({ analysis_context_id: CONTEXT_ID }, "TRANSACTION_ANALYSIS"));
+  expect(screen.getByText(/Perguntar sobre a análise atual: Análise de transação/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Por que essa transação apresenta risco?" }));
+  expect(await screen.findByText(/Explicação gerada por IA sobre a análise exibida/)).toBeTruthy();
+  const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+  expect(JSON.parse(String(calls[0]![1].body))).toEqual({ message: "Por que essa transação apresenta risco?", analysis_context_id: CONTEXT_ID });
+  act(() => clearAnalysisContext());
+});
+
+test("desmarcar a análise envia a pergunta sem contexto", async () => {
+  const { publishAnalysisContext, clearAnalysisContext } = await import("../features/lina-chat/analysisContext");
+  const fetchMock = mockFetch(jsonResponse(aiReply));
+  render(<LinaChat />);
+  act(() => publishAnalysisContext({ analysis_context_id: CONTEXT_ID }, "VERIFICATION", "estado NOT_RECOGNIZED"));
+  expect(screen.getByText(/Verificação de canal \(estado NOT_RECOGNIZED\)/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox"));
+  ask("pergunta geral");
+  await screen.findByText(aiReply.text);
+  expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({ message: "pergunta geral" });
+  act(() => clearAnalysisContext());
+});
+
+test("contexto expirado ou de outra conversa é informado, sem inventar a análise", async () => {
+  const { publishAnalysisContext, clearAnalysisContext } = await import("../features/lina-chat/analysisContext");
+  mockFetch(jsonResponse({ ...aiReply, context_status: "UNAVAILABLE", context_kind: null }));
+  render(<LinaChat />);
+  act(() => publishAnalysisContext({ analysis_context_id: CONTEXT_ID }, "TRANSACTION_LOOKUP"));
+  ask("O que significa esse evento identificado?");
+  expect(await screen.findByText(/Não tenho o contexto dessa análise/)).toBeTruthy();
+  expect(screen.queryByText(/Explicação gerada por IA sobre a análise exibida/)).toBeNull();
+  act(() => clearAnalysisContext());
+});
+
+test("sem identificador válido, nenhuma análise vira contexto", async () => {
+  const { publishAnalysisContext } = await import("../features/lina-chat/analysisContext");
+  render(<LinaChat />);
+  act(() => publishAnalysisContext({ analysis_context_id: "<script>" }, "VERIFICATION"));
+  act(() => publishAnalysisContext({ state: "RECOGNIZED" }, "VERIFICATION"));
+  expect(screen.queryByText(/Perguntar sobre a análise atual/)).toBeNull();
+});
+
+test("verificação real do cliente publica o contexto recebido do servidor", async () => {
+  const { useAnalysisContext, clearAnalysisContext } = await import("../features/lina-chat/analysisContext");
+  const { verifyIdentifier } = await import("../api");
+  mockFetch(jsonResponse({ state: "NOT_RECOGNIZED", reason_codes: ["NO_MATCH"], registry_version: null,
+    checked_at: "x", next_safe_action: "Confirme.", reference_code: null, analysis_context_id: CONTEXT_ID }));
+  function Probe() {
+    const context = useAnalysisContext();
+    return <p>{context ? `${context.kind}:${context.id}` : "sem contexto"}</p>;
+  }
+  render(<Probe />);
+  await act(async () => { await verifyIdentifier("DOMAIN", "a.example"); });
+  expect(screen.getByText(`VERIFICATION:${CONTEXT_ID}`)).toBeTruthy();
+  act(() => clearAnalysisContext());
 });

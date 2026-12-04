@@ -79,6 +79,7 @@ def test_follow_up_questions_receive_the_recent_history() -> None:
     assert first.mode is ReplyMode.AI and second.mode is ReplyMode.AI
     assert second.conversation_id == first.conversation_id and not second.conversation_reset
     assert provider.payload() == {
+        "analysis": None,  # Fase 4: sem análise anexada
         "history": [{"role": "user", "text": "O que é o registro assinado?"},
                     {"role": "lina", "text": "O registro assinado é a lista de canais da VERITY."}],
         "message": "E quanto tempo ele vale?"}

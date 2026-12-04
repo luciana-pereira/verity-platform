@@ -38,6 +38,9 @@ class ChatRequest(BaseModel):
     message: str = Field(max_length=MAX_MESSAGE_LENGTH)
     # Opaco e aleatório, emitido pelo servidor; formato fixo para não aceitar texto arbitrário.
     conversation_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{16,64}$")
+    # Fase 4: identificador emitido pelo VERITY na resposta de uma análise. Só referencia o
+    # contexto guardado no servidor; nenhum dado de análise vem do navegador.
+    analysis_context_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{16,64}$")
 
 
 class ChatResponse(BaseModel):
@@ -52,16 +55,19 @@ class ChatResponse(BaseModel):
     conversation_reset: bool
     redacted: list[str]  # categorias removidas antes do envio ao modelo (nunca os valores)
     clarifying_question: bool
+    context_status: str  # NONE, ATTACHED, UNAVAILABLE ou DISABLED
+    context_kind: str | None
 
 
 @router.post("/messages")
 def send_message(body: ChatRequest, api: LinaChatDep, response: Response) -> ChatResponse:
     response.headers["Cache-Control"] = "no-store"
-    answer = api.converse.execute(body.message, body.conversation_id)
+    answer = api.converse.execute(body.message, body.conversation_id, body.analysis_context_id)
     ai = answer.mode is ReplyMode.AI
     return ChatResponse(topic=answer.topic.value, text=answer.text, sources=list(answer.sources),
                         mode=answer.mode.value, generated_by_ai=ai, ai_status=answer.ai_status,
                         label=AI_LABEL if ai else None, conversation_id=answer.conversation_id,
                         conversation_reset=answer.conversation_reset,
                         redacted=list(answer.redacted),
-                        clarifying_question=answer.clarifying_question)
+                        clarifying_question=answer.clarifying_question,
+                        context_status=answer.context_status, context_kind=answer.context_kind)

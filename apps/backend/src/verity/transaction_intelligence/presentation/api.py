@@ -40,6 +40,12 @@ from verity.transaction_intelligence.domain.validation import TransactionRejecte
 router = APIRouter(prefix="/api/v1/transactions", tags=["transactions"])
 
 
+# Fase 4 da Lina (ADR-0027): recebe a resposta pública já calculada e devolve um identificador
+# opaco de contexto, ou None. Injetado pela raiz de composição só com a Lina conversacional
+# ligada; sem ele, a resposta não muda. O publicador nunca altera a resposta.
+ContextPublisher = Callable[[str, dict[str, Any]], str | None]
+
+
 @dataclass(frozen=True)
 class TransactionApi:
     analyze: AnalyzeTransaction
@@ -47,6 +53,17 @@ class TransactionApi:
     clock: Callable[[], datetime]
     lookup: LookupTransaction
     reader: ChainReaderPort
+    publish_context: ContextPublisher | None = None
+
+
+def _with_context(api: TransactionApi, kind: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Fase 4 da Lina (ADR-0027): o identificador de contexto só aparece quando a Lina
+    conversacional está ligada. A análise em si não muda."""
+    if api.publish_context is not None:
+        context_id = api.publish_context(kind, body)
+        if context_id is not None:
+            body["analysis_context_id"] = context_id
+    return body
 
 
 def _api(request: Request) -> TransactionApi:
@@ -191,7 +208,7 @@ def analyze(body: AnalysisRequest, api: TransactionDep, response: Response) -> d
         # Recusa determinística, sem eco do valor recebido.
         return {"result": "REJECTED", "reason_codes": [rejected.reason.value],
                 "field": rejected.field, "checked_at": _timestamp(api.clock())}
-    return _analysis(result, api)
+    return _with_context(api, "TRANSACTION_ANALYSIS", _analysis(result, api))
 
 
 @router.get("/catalog")
@@ -322,7 +339,7 @@ def lookup(body: LookupRequest, api: TransactionDep, response: Response) -> dict
     except TransactionRejectedError as rejected:
         return {"result": "REJECTED", "reason_codes": [rejected.reason.value],
                 "field": rejected.field, "checked_at": _timestamp(api.clock())}
-    return _lookup(result, api)
+    return _with_context(api, "TRANSACTION_LOOKUP", _lookup(result, api))
 
 
 @router.get("/networks")
