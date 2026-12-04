@@ -66,6 +66,7 @@ from verity.transaction_intelligence.infrastructure.keccak import keccak256
 from verity.transaction_intelligence.infrastructure.sourcify import SourcifyClient
 from verity.transaction_intelligence.presentation.api import TransactionApi
 from verity.transaction_intelligence.presentation.api import router as transactions_router
+from verity.trust.application.entity_router import VerifyEntities
 from verity.trust.application.evidence_summary import (
     PROVIDER_TIMEOUT_S,
     SummarizeEvidence,
@@ -91,6 +92,10 @@ from verity.trust.infrastructure.gemini_summary import (
     valid_api_key,
     valid_model_name,
 )
+from verity.trust.infrastructure.identification.doh import DohAdapter
+from verity.trust.infrastructure.identification.evm_evidence import EvmEvidenceAdapter
+from verity.trust.infrastructure.identification.rdap import RdapAdapter
+from verity.trust.infrastructure.identification.threat_feed import LocalThreatFeed
 from verity.trust.infrastructure.incident_events import (
     REQUIRED_EVENT_TYPES,
     incident_lifecycle_handlers,
@@ -101,6 +106,7 @@ from verity.trust.infrastructure.unicode_security import shared_unicode_security
 from verity.trust.infrastructure.url_parser import AdaUrlParser
 from verity.trust.presentation.api import TrustApi
 from verity.trust.presentation.api import router as trust_router
+from verity.trust.presentation.entity_api import router as entity_router
 from verity.trust.presentation.summary_api import EvidenceSummaryApi
 from verity.trust.presentation.summary_api import router as evidence_summary_router
 
@@ -131,6 +137,7 @@ FRONTEND_SECURITY_HEADERS = frontend_security_headers()
 VERIFICATION_RATE_RULES = (
     RateLimitRule("POST", "/api/v1/verifications", "verification"),
     RateLimitRule("POST", "/api/v1/verifications/message", "verification"),
+    RateLimitRule("POST", "/api/v1/verifications/entities", "verification"),
     RateLimitRule("POST", "/api/v1/regulatory/lookups", "verification"),
 )
 # P-TX-10: análise de transação com balde próprio, no mesmo limite por cliente.
@@ -223,6 +230,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             runner.stop()
         app.state.evidence_summary.summarize.close()
         app.state.lina_chat.converse.close()
+        if app.state.trust.entities is not None:
+            app.state.trust.entities.close()
 
 
 _summary_log = logging.getLogger("verity.trust.evidence_summary")
@@ -290,7 +299,8 @@ def build_lina_conversation(settings: Settings) -> ConverseWithLina:
 
 
 def _build_trust(
-    settings: Settings, clock: ClockPort, sessions: sessionmaker[Session]
+    settings: Settings, clock: ClockPort, sessions: sessionmaker[Session],
+    evm: EvmEvidenceAdapter | None = None,
 ) -> TrustApi:
     anchors = FileTrustAnchorSource(settings.trust_anchors_path)
     state = TrustRegistryState(
@@ -308,13 +318,24 @@ def _build_trust(
     parser, counter = AdaUrlParser(), SqlVerificationCounter(sessions, clock)
     latency = SqlLatencyRecorder(sessions, clock)
     verify = VerifyIdentifier(state, parser, shared_unicode_security(), clock, counter, latency)
+    regulatory = LookupRegulatory(
+        SqlRegulatoryStore(sessions, clock), clock, settings.regulatory_stale_after_days)
+    # ADR-0028: veredito sempre local; evidências gratuitas só com a opção ligada.
+    evidence = settings.identification_evidence_enabled
+    entities = VerifyEntities(
+        verify, state, anchors, verify_signature, parser, clock, regulatory=regulatory,
+        rdap=RdapAdapter(clock.now) if evidence else None,
+        dns=DohAdapter(clock.now) if evidence else None,
+        feed=LocalThreatFeed(settings.threat_feed_path, clock.now)
+        if evidence and settings.threat_feed_path is not None else None,
+        evm=evm if evidence else None, evidence_enabled=evidence)
     return TrustApi(
         verify=verify,
         message=VerifyMessage(verify, state, parser, clock, counter, latency,
                               analyzer=PhishingAnalyzer(parser, shared_unicode_security())),
         registry=PublicRegistry(state, anchors),
-        regulatory=LookupRegulatory(
-            SqlRegulatoryStore(sessions, clock), clock, settings.regulatory_stale_after_days),
+        regulatory=regulatory,
+        entities=entities,
     )
 
 
@@ -385,16 +406,19 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
     # ADR-0027, Fase 4: as rotas de análise entregam a própria resposta à Lina só quando a
     # conversa com IA está ligada; sem isso, as respostas ficam idênticas às atuais.
     publish = lina.publish_context if lina.publishes_context else None
-    app.state.trust = replace(_build_trust(settings, clock, sessions), publish_context=publish)
-    app.state.incidents = _build_incident_response(sessions, clock)
-    app.state.outbox_runner = _build_outbox_runner(settings, clock, sessions)
-    analyze = AnalyzeTransaction(keccak256)
     # ADR-0020: um adaptador por rede pública da D3, configurado só por variáveis do backend.
     reader = chain_reader or build_chain_reader(settings.evm_rpc_urls(),
                                                 settings.evm_rpc_allowed_host_set(),
                                                 enabled_chains=settings.evm_rpc_enabled_chain_set())
+    sourcify = SourcifyClient() if settings.sourcify_enabled else None
+    app.state.trust = replace(
+        _build_trust(settings, clock, sessions, EvmEvidenceAdapter(reader, sourcify, clock.now)),
+        publish_context=publish)
+    app.state.incidents = _build_incident_response(sessions, clock)
+    app.state.outbox_runner = _build_outbox_runner(settings, clock, sessions)
+    analyze = AnalyzeTransaction(keccak256)
     # ADR-0021: ABI do Sourcify só como decodificação auxiliar; desligada sem SOURCIFY_ENABLED.
-    external = ExternalAbiDecoder(reader, SourcifyClient() if settings.sourcify_enabled else None,
+    external = ExternalAbiDecoder(reader, sourcify,
                                   keccak256, clock.now,
                                   cache_ttl_s=settings.sourcify_cache_ttl_seconds)
     app.state.transactions = TransactionApi(analyze=analyze, keccak=keccak256, clock=clock.now,
@@ -452,6 +476,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
 
     app.include_router(health_router)
     app.include_router(trust_router)
+    app.include_router(entity_router)
     app.include_router(transactions_router)
     if settings.security_findings_path is not None:
         # Achados do laboratório: só em ambiente local ou de teste, por opção explícita.

@@ -1,0 +1,98 @@
+{
+ "_recorded": "rdap.registro.br/domain/google.com.br em 2026-12-04; resposta real reduzida aos campos usados (sem contatos)",
+ "objectClassName": "domain",
+ "handle": "google.com.br",
+ "ldhName": "google.com.br",
+ "status": [
+  "active"
+ ],
+ "events": [
+  {
+   "eventAction": "registration",
+   "eventDate": "1999-05-19T00:06:55Z"
+  },
+  {
+   "eventAction": "last changed",
+   "eventDate": "2026-04-21T19:05:05Z"
+  },
+  {
+   "eventAction": "expiration",
+   "eventDate": "2027-05-19T00:06:55Z"
+  }
+ ],
+ "nameservers": [
+  {
+   "objectClassName": "nameserver",
+   "ldhName": "ns1.google.com"
+  },
+  {
+   "objectClassName": "nameserver",
+   "ldhName": "ns2.google.com"
+  },
+  {
+   "objectClassName": "nameserver",
+   "ldhName": "ns3.google.com"
+  },
+  {
+   "objectClassName": "nameserver",
+   "ldhName": "ns4.google.com"
+  }
+ ],
+ "secureDNS": {
+  "delegationSigned": false
+ },
+ "entities": [
+  {
+   "objectClassName": "entity",
+   "roles": [
+    "registrant"
+   ],
+   "publicIds": [
+    {
+     "type": "cnpj",
+     "identifier": "06.990.590/0001-23"
+    }
+   ],
+   "vcardArray": [
+    "vcard",
+    [
+     [
+      "version",
+      {},
+      "text",
+      "4.0"
+     ],
+     [
+      "fn",
+      {},
+      "text",
+      "Google Brasil Internet Ltda"
+     ]
+    ]
+   ]
+  },
+  {
+   "objectClassName": "entity",
+   "roles": [
+    "technical"
+   ],
+   "vcardArray": [
+    "vcard",
+    [
+     [
+      "version",
+      {},
+      "text",
+      "4.0"
+     ],
+     [
+      "fn",
+      {},
+      "text",
+      "Domain Admin"
+     ]
+    ]
+   ]
+  }
+ ]
+}

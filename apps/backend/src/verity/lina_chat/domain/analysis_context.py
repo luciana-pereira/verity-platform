@@ -36,6 +36,7 @@ class ContextKind(StrEnum):
     MESSAGE_VERIFICATION = "MESSAGE_VERIFICATION"
     TRANSACTION_ANALYSIS = "TRANSACTION_ANALYSIS"
     TRANSACTION_LOOKUP = "TRANSACTION_LOOKUP"
+    ENTITY_VERIFICATION = "ENTITY_VERIFICATION"  # Roteador Unificado (ADR-0028)
 
 
 class ContextRejectedError(ValueError):
@@ -354,11 +355,72 @@ def _lookup(body: Mapping[str, Any]) -> dict[str, Any]:
     return facts
 
 
+def _holder(value: Any) -> dict[str, Any] | None:
+    """Razão social e CNPJ só de pessoa jurídica; nada de pessoa física."""
+    if value is None:
+        return None
+    holder = _map(value, "HOLDER")
+    kind = _code(holder.get("kind"), "HOLDER_KIND")
+    legal = kind == "LEGAL_ENTITY"
+    cnpj = holder.get("cnpj")
+    return {"kind": kind, "name": _text(holder.get("name")) if legal else None,
+            "cnpj": cnpj if legal and isinstance(cnpj, str) and re.fullmatch(r"[0-9]{14}", cnpj)
+            else None}
+
+
+def _entity_signals(value: Any) -> list[dict[str, Any]]:
+    return [{"code": _code(_map(s, "SIGNAL").get("code"), "SIGNAL"),
+             "rule": _rule(s.get("rule")),
+             "detail": _text(s.get("detail"))} for s in _list(value, "SIGNALS")]
+
+
+def _entities(body: Mapping[str, Any]) -> dict[str, Any]:
+    items = []
+    for raw in _list(body.get("entities"), "ENTITIES"):
+        entity = _map(raw, "ENTITY")
+        registry = entity.get("registry")
+        identification = entity.get("identification")
+        pix = entity.get("pix")
+        ident = None
+        if identification is not None:
+            i = _map(identification, "IDENTIFICATION")
+            ident = {
+                "domain_identification": _code(i.get("domain_identification"), "IDENT"),
+                "institution": _code(i.get("institution"), "INSTITUTION"),
+                "holder": _holder(i.get("holder")),
+                "official_datasets": [_text(_map(m, "OFFICIAL").get("dataset"))
+                                      for m in _list(i.get("official_matches"), "OFFICIAL")],
+                "signals": _entity_signals(i.get("signals")),
+                "completeness": _code(i.get("completeness"), "COMPLETENESS"),
+                "evidence": [{"source": _code(_map(e, "EVIDENCE").get("source"), "SOURCE"),
+                              "outcome": _code(e.get("outcome"), "OUTCOME")}
+                             for e in _list(i.get("evidence"), "EVIDENCE")],
+            }
+        items.append({
+            # Valores consultados (domínio, endereço, telefone, códigos) nunca entram.
+            "type": _code(entity.get("type"), "ENTITY_TYPE"),
+            "origin": _code(entity.get("origin"), "ORIGIN", optional=True),
+            "registry": None if registry is None else {
+                "state": _code(_map(registry, "REGISTRY").get("state"), "STATE"),
+                "reason_codes": _codes(registry.get("reason_codes"), "REASON")},
+            "pix": None if pix is None else {
+                "crc_valid": _bool(_map(pix, "PIX").get("crc_valid"), "CRC"),
+                "dynamic": _bool(pix.get("dynamic"), "DYNAMIC"),
+                "key_type": _code(pix.get("key_type"), "KEY_TYPE")},
+            "local_signals": _entity_signals(entity.get("local_signals")),
+            "identification": ident,
+        })
+    return {"rejected": _code(body.get("rejected"), "REJECTED", optional=True),
+            "evidence_enabled": _bool(body.get("evidence_enabled"), "EVIDENCE"),
+            "entities": items}
+
+
 _PROJECTIONS: Final[dict[ContextKind, Callable[[Mapping[str, Any]], dict[str, Any]]]] = {
     ContextKind.VERIFICATION: _verification,
     ContextKind.MESSAGE_VERIFICATION: _message,
     ContextKind.TRANSACTION_ANALYSIS: _analysis,
     ContextKind.TRANSACTION_LOOKUP: _lookup,
+    ContextKind.ENTITY_VERIFICATION: _entities,
 }
 
 

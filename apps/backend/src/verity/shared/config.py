@@ -98,6 +98,12 @@ class Settings(BaseSettings):
     # conversa envia texto livre (sem os dados pessoais detectados) ao provedor. Desligada por
     # padrão; valor inválido também deixa desligada.
     lina_chat_ai_enabled: bool = False
+    # Roteador Unificado de Entidades (ADR-0028): o veredito do registro é sempre local. Só com
+    # esta opção as evidências gratuitas são coletadas (RDAP, DNS sobre HTTPS, feed local, RPC
+    # já configurado e Sourcify se ligado). Desligada por padrão; valor inválido também desliga.
+    identification_evidence_enabled: bool = False
+    # Feed comunitário de ameaça já baixado pela operação (uma URL ou domínio por linha).
+    threat_feed_path: Path | None = None
     gemini_api_key: SecretStr | None = None
     gemini_model: str | None = None
     gemini_timeout_seconds: str = "2"
@@ -125,7 +131,8 @@ class Settings(BaseSettings):
                              "cannot be served when APP_ENV=demo-public")
         return self
 
-    @field_validator("gemini_api_enabled", "lina_chat_ai_enabled", mode="before")
+    @field_validator("gemini_api_enabled", "lina_chat_ai_enabled",
+                     "identification_evidence_enabled", mode="before")
     @classmethod
     def _gemini_flag(cls, value: object) -> bool:
         # Só "true" (ou True/1) liga; qualquer outro valor, inclusive inválido, deixa desligado
