@@ -1,6 +1,8 @@
 # Laboratório de segurança (D-10)
 
-Status do documento: corrigido em 2026-12-02 para refletir `lab/compose.yaml`, `lab/Dockerfile` e `lab/tests/`. Nada aqui foi executado nesta revisão; os resultados citados nos achados são afirmações históricas, sem log versionado.
+Status do documento: revisado em 2026-12-03. Última execução registrada: reprodução local em 2026-12-03, com 13 de 13 testes do laboratório aprovados (`docs/security/d10-lab-test-matrix.md`). Os logs dessa execução não estão versionados.
+
+O Juice Shop é uma **aplicação de treinamento** de terceiros, não faz parte da VERITY e não está na demo pública. A organização confirmou em 03/12/2026 que o laboratório vulnerável fica isolado e não precisa ser publicado nem executável pelo avaliador. Relatórios, testes e evidências ficam neste repositório.
 
 ## Regra normativa
 
@@ -52,7 +54,6 @@ Os testes de regressão da VERITY correspondentes rodam fora do laboratório, em
 ## Limitações conhecidas
 
 - Só dois achados. A matriz de ameaças sugerida pelo guia do desafio (acesso a outro perfil, entrada não validada, sessão expirada, segredo exposto no código de treino) não está coberta.
-- A prova "falha antes, passa depois" dos achados foi feita com scripts fora do repositório (`~/recovery/scripts/`), então **não é reproduzível a partir do repositório**. Tarefa aberta em `docs/delivery/d10-plan-until-2026-12-03.md`.
+- A prova "falha antes, passa depois" dos achados foi feita em 2026-12-01 com scripts fora do repositório (`~/recovery/scripts/`), então **não é reproduzível a partir do repositório**. As defesas da VERITY já existiam: o requisito de correções fica **parcial** (prevenção comprovada por regressão).
 - Não há teste de carga controlado. O isolamento de rede é conferido pelo workflow (`docker network inspect` e `docker port`), não por um teste que tente sair para a internet.
-- O workflow ainda não foi executado no GitHub Actions; a execução local dos mesmos passos em 2026-12-03 está registrada na matriz.
-- Estas afirmações dependem de execução: nenhuma foi revalidada nesta revisão.
+- Não há evidência acessível de execução do workflow no GitHub Actions; a execução local dos mesmos passos em 2026-12-03 está registrada na matriz.

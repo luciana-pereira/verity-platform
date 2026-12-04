@@ -2,6 +2,14 @@
 
 O código deste repositório é distribuído sob a licença MIT (`LICENSE`). Os itens abaixo são de terceiros e mantêm a licença de origem.
 
+## Classificação perante o edital (itens 9.5 e 13.5)
+Esclarecimento da organização de 03/12/2026 (`docs/compliance/license-audit.md`, seção 0). Isto não é parecer jurídico.
+- A vedação alcança **componentes incorporados à Solução**. Nas tabelas, "execução" marca o que vai na imagem publicada ou no `dist/` do frontend.
+- Ferramentas usadas só em desenvolvimento, compilação e testes locais ("desenvolvimento" nas tabelas) podem ser usadas, desde que não sejam incorporadas nem distribuídas e sejam declaradas com sua licença, como nesta lista. É o caso das dependências MPL-2.0 (`certifi`, `pathspec`, `lightningcss`), que ficam fora da imagem e do `dist/`.
+- **LGPL:** `psycopg` e `psycopg-binary` 3.3.9 (LGPL-3.0-only) são componentes de execução. A LGPL é copyleft fraco, não licença permissiva. Segundo a interpretação comunicada pela organização, ela não está entre as licenças vedadas, e o uso foi mantido como biblioteca, sem modificação.
+- **ODbL:** a licença dos dados abertos da CVM e do Banco Central (seção ao fim) não foi tratada pelo esclarecimento. Não há autorização registrada, e nenhuma base derivada é publicada.
+- O OWASP Juice Shop é usado só no laboratório isolado e não é incorporado nem distribuído com a Solução.
+
 ## JSON Canonicalization Scheme: vetores de teste
 - Arquivos: `packages/trust-core/test-vectors/jcs/rfc8785-cyberphone/input/*.json` e `packages/trust-core/test-vectors/jcs/rfc8785-cyberphone/output/*.json`.
 - Origem: https://github.com/cyberphone/json-canonicalization (`testdata/`, commit `32a48195b9b20fe67b1795e39e4509f14d860b45`), sem modificação.

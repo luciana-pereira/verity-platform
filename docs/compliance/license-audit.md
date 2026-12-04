@@ -5,6 +5,27 @@
 - Escopo: repositório inteiro no estado da árvore de trabalho (branch `feat/verification-engine`, com alterações não commitadas).
 - Esta etapa **não alterou código, dependências, locks, imagens nem configuração**. Só este arquivo foi criado.
 - Isto é uma análise técnica de licenças, não parecer jurídico.
+- **Atualização de 2026-12-03:** esclarecimento oficial da organização incorporado (seção 0). As seções 1 a 8 registram a auditoria original. Onde elas falam de B-1 e B-2 como abertos, vale a seção 0.
+
+## 0. Esclarecimento oficial da organização (03/12/2026)
+
+Resumo registrado pela equipe a partir da comunicação recebida em 03/12/2026:
+
+1. A vedação dos itens 9.5 e 13.5 alcança **componentes incorporados à Solução**.
+2. Ferramentas usadas exclusivamente em desenvolvimento, compilação e testes locais podem ser usadas, desde que:
+   - não sejam incorporadas à Solução nem distribuídas com ela;
+   - os componentes entregues tenham licenças permitidas;
+   - as ferramentas sejam declaradas com suas licenças.
+3. A LGPL não foi mencionada entre as licenças vedadas. Segundo a interpretação comunicada, seu uso é autorizado.
+
+Efeitos:
+
+| Item | Antes | Depois do esclarecimento |
+|---|---|---|
+| B-1 (`psycopg` e `psycopg-binary` 3.3.9, LGPL-3.0-only, na imagem) | Bloqueio | **Resolvido**: mantidos, sem troca de driver (Q-LIC-1 decidida). A LGPL continua classificada como **copyleft fraco**, não como permissiva. A declaração fica em `THIRD_PARTY_NOTICES.md`, com as bibliotecas nativas do wheel |
+| B-2 (interpretação do edital) | Bloqueio | **Resolvido quanto a LGPL e a ferramentas de desenvolvimento.** MPL-2.0 (`certifi`, `pathspec`, `lightningcss`) aparece só em ferramentas de desenvolvimento e build, fora da imagem e do `dist/`, e está declarada. O esclarecimento não trata das camadas do sistema operacional da imagem base, que seguem como ponto de atenção (P-1) |
+| B-3 (ODbL nos dados CVM/BCB) | Aberto | **Continua aberto.** O esclarecimento não trata de licenças de dados e nenhuma autorização foi recebida. Contenção mantida: o ETL não roda em modo `publish` e o workflow `regulatory-etl.yml` fica desativado |
+| Juice Shop (laboratório) | Fora do produto | Sem mudança: aplicação de treinamento usada só no laboratório isolado, não incorporada nem distribuída com a Solução (P-7) |
 
 ## 1. Resultado em uma página
 
@@ -20,6 +41,8 @@ O texto literal dos itens 9.5 e 13.5 **não está no repositório**. O que há s
 | Sem licença identificada | Nenhum pacote Python ou npm. Pendente: termos do kit da Lina para repositório público; autoria do `favicon.svg` |
 
 ### Bloqueios a resolver antes da submissão
+
+Situação em 2026-12-03: B-1 resolvido e B-2 resolvido quanto a LGPL pelo esclarecimento da seção 0; B-3 continua aberto. A tabela abaixo é o registro original.
 
 | ID | Bloqueio | Gravidade | Dono da decisão |
 |---|---|---|---|
@@ -213,7 +236,9 @@ Resumo das obrigações, a partir do texto da ODbL 1.0 (opendatacommons.org):
 
 ### B-1: `psycopg` e `psycopg-binary` (LGPL-3.0-only)
 
-Opções, nenhuma aplicada:
+**Decidido em 2026-12-03: opção 2 (manter e documentar)**, com base no esclarecimento da seção 0. A troca de driver não será feita. As opções abaixo ficam como registro.
+
+Opções avaliadas:
 
 1. **Trocar por driver permissivo (recomendada).** `pg8000` 1.31.7 (BSD-3-Clause, Python puro; JSON do PyPI), com `scramp` (MIT-0), `asn1crypto` (MIT) e `python-dateutil` (BSD-3-Clause segundo o metadado atual; conferir a versão que o lock fixar). Elimina também as bibliotecas nativas embutidas. Efeitos a tratar antes de decidir, **não testados**:
    - O `pg8000` não lê `sslmode=` e `channel_binding=` da URL como o libpq. A URL do Neon (D-DEPLOY-2) usa os dois, então a normalização de URL em `shared/config.py` e a criação do engine precisam passar um `ssl_context`.
@@ -225,7 +250,9 @@ Opções, nenhuma aplicada:
 
 ### B-2: pergunta formal à organização
 
-Enviar e guardar a resposta por escrito:
+**Respondida em 2026-12-03** quanto às perguntas 1 (LGPL; MPL só em ferramentas) e 3 (ferramentas fora do produto); ver seção 0. As perguntas 2 (sistema operacional da imagem), 3 (ODbL) e 4 não foram tratadas na resposta. Guardar a comunicação recebida junto com os documentos da submissão.
+
+Perguntas enviadas:
 1. LGPL-3.0 e MPL-2.0 usadas como biblioteca, sem modificação, contam como "reciprocidade obrigatória"?
 2. A vedação alcança o sistema operacional da imagem de contêiner (Debian com GPL e LGPL), ou só bibliotecas e frameworks incorporados ao código?
 3. A vedação alcança licenças de dados com share-alike (ODbL) para dados consumidos em execução, e ferramentas de teste executadas fora do produto (por exemplo, AGPL em CI)?
@@ -251,7 +278,7 @@ Enviar e guardar a resposta por escrito:
 
 ### Observação fora do escopo de licenças
 
-`scripts/smoke-image.sh` confere `alembic_version = 0005_trust_active_incidents`. A migration `0006_regulatory_registry` da entrega anterior muda o head, então esse script falhará até ser atualizado. Não foi alterado nesta etapa.
+`scripts/smoke-image.sh` confere `alembic_version = 0007_incident_related_ref` (atualizado em 2026-12-04, junto com a migration `0007`). Texto anterior: o script conferia `0005_trust_active_incidents` e falharia após a `0006_regulatory_registry`.
 
 ## 8. Como reproduzir
 

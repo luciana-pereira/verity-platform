@@ -8,6 +8,11 @@ A organização não fornece sistema para os testes e não há laboratório ofic
 
 **Prazos:** meta interna 03/12/2026; limite oficial 04/12/2026 às 23h59 (Brasília), horário registrado pela Plataforma (item 9.3). O dia 04/12 é de conferência e submissão, não de desenvolvimento.
 
+> **Atualização de 2026-12-03:** a situação vigente de cada requisito, com evidência, está em `docs/delivery/d10-completion-matrix.md`, que prevalece sobre os estados abaixo. Desde a redação deste checklist:
+> - a demo foi publicada (Render e Vercel);
+> - o registro sequência 3 está em `master`;
+> - a LGPL foi autorizada pela organização (`docs/compliance/license-audit.md`, seção 0).
+
 **Como ler:** cada linha usa uma categoria: `IMPLEMENTED_PENDING_VALIDATION`, `PARTIALLY_IMPLEMENTED`, `NOT_IMPLEMENTED`, `BLOCKED`, `VALIDATED` ou `PLANNED`. **Nenhuma linha está `VALIDATED`**: não há, nesta data, execução registrada dos testes. Marcar uma caixa só vale com evidência (comando, resultado, commit). O detalhe por requisito, as fontes e o plano estão em `docs/delivery/d10-completion-matrix.md` e `docs/delivery/d10-plan-until-2026-12-03.md`.
 
 ## A. Itens eliminatórios (item 9.2-A)

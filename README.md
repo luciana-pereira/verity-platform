@@ -4,7 +4,7 @@ VERITY propõe tornar a confiança verificável e compreensível antes de o inve
 
 Este projeto foi desenvolvido para um desafio de hackathon do HackLab (`docs/delivery/release-checklist.md`), com assistência de ferramentas de IA (veja [Uso de IA no desenvolvimento](#uso-de-ia-no-desenvolvimento)).
 
-> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro), a verificação pública do contexto Trust & Identity (identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo), a interface web dessa verificação, servida pelo próprio backend, e a análise estática de transações EVM sintéticas (API e tela), com PostgreSQL, rate limit e os arquivos de publicação para Render + Neon (a publicação em si ainda não foi feita). Há também um módulo de Incident Response (registro, mudança de status com estado terminal e timeline) e a projeção local de incidentes ativos em Trust, alimentada pela outbox; a API administrativa dele **não tem autenticação** e fica desligada por padrão (ver `docs/architecture/incident-response.md`). Não existem ainda publicação do registro pelo backend nem administração. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
+> **Estado desta branch:** backend com o Shared Kernel, o pacote `trust-core` (JCS, envelope e verificação Ed25519), o Offline Signer (CLI local que gera chaves e assina o registro), a verificação pública do contexto Trust & Identity (identificadores, código de referência e mensagem, a partir de um registro assinado lido de arquivo), a interface web dessa verificação, servida pelo próprio backend, e a análise estática de transações EVM sintéticas (API e tela), com PostgreSQL, rate limit e publicação no Render + Neon (demo em https://verity-vxp8.onrender.com, e o frontend também em https://verity-platform-two.vercel.app/). Há também um módulo de Incident Response (registro, mudança de status com estado terminal e timeline) e a projeção local de incidentes ativos em Trust, alimentada pela outbox; a API administrativa dele **não tem autenticação** e fica desligada por padrão (ver `docs/architecture/incident-response.md`). Não existem ainda publicação do registro pelo backend nem administração. A maior parte de `docs/` e `specs/` descreve a arquitetura de destino; o estado implementado está em `docs/architecture/current-state.md`.
 
 ## Sumário
 
@@ -28,19 +28,24 @@ Este projeto foi desenvolvido para um desafio de hackathon do HackLab (`docs/del
 
 ## Avaliação do D-10
 
-Estado em 2026-12-03, **antes do deploy** desta branch. O que não tem evidência de execução está marcado como pendente.
+Estado em 2026-12-03, com o `master` em `8531344`. "Local" significa execução na estação de desenvolvimento (WSL), não em produção. Execuções do GitHub Actions não estão comprovadas aqui.
 
-| Entregável | Onde | Evidência |
-|---|---|---|
-| Verificador "isto é oficial?" contra registro assinado | tela Verificação; `POST /api/v1/verifications` e `/verifications/message` | Testes locais. Em PRD o registro está **vencido** (503 `REGISTRY_EXPIRED`) até a custodiante renovar (`docs/operations/registry-renewal.md`) |
-| Monitor do registro (assinatura, validade, sequência, alerta com 6 h de antecedência) | `.github/workflows/registry-monitor.yml`, `scripts/check-registry.py` | Testes locais e execução local contra PRD. Ainda não rodou no GitHub Actions |
-| Analisador de phishing (heurístico, sem novo estado) | campo `analysis` da verificação de mensagem | Testes locais; falsos positivos e negativos não medidos |
-| Decodificador de transações em português | tela Transações; `POST /api/v1/transactions/analyses` | Testes locais. Só a rede local de teste (31337); redes públicas e simulação em espera |
-| Laboratório isolado e relatório de falhas | `lab/`, `.github/workflows/security-lab.yml`, `lab/findings/` | Reprodução local dos passos do workflow (194 casos aprovados). Ainda não rodou no GitHub Actions |
-| Correções com testes automatizados | `docs/security/d10-lab-test-matrix.md` | Regressões locais aprovadas; sem prova "falha antes" (as defesas já existiam) |
-| Defesas de base (rate limit, validação de entrada, segredos fora do código) | `shared/infrastructure/http_security.py`, `scripts/scan-secrets.py` | Testes locais e varredura de segredos sem achado |
+- **Demo pública:** https://verity-vxp8.onrender.com (Render, frontend e API na mesma origem) e https://verity-platform-two.vercel.app/ (frontend na Vercel, com `/api` encaminhado ao Render).
+- **Registro assinado publicado:** sequência 3, válido de 2026-12-03T20:03:27Z a 2026-12-04T20:03:27Z (17h03 de 04/12 em Brasília), servido pelo Render e pela Vercel em 2026-12-04 00:54 UTC. A renovação é manual e diária (`docs/operations/registry-renewal.md`); vencido, o verificador responde "não foi possível confirmar".
+- **Testes locais (2026-12-03):** backend 1637 aprovados e 170 ignorados (variantes PostgreSQL), frontend 112 de 112, signer 44 de 44, laboratório 13 de 13.
+- **Dados:** todos sintéticos (domínios `.example`, chain ID 31337, dados de demonstração do Juice Shop).
 
-Validação em produção: `docs/delivery/prd-validation-checklist.md`. Situação de cada requisito: `docs/delivery/d10-completion-matrix.md`. Licenças: `docs/compliance/license-audit.md`, com os bloqueios B-1 a B-3 em aberto (ver [Licenças e terceiros](#licenças-e-terceiros)).
+| Entregável | Onde | Evidência | Situação |
+|---|---|---|---|
+| Verificador "isto é oficial?" contra registro assinado | tela Verificação; `POST /api/v1/verifications` e `/verifications/message` | Testes locais; registro sequência 3 publicado; falha segura vista em produção com o registro vencido | Comprovado localmente; resposta "reconhecido" na demo ainda sem registro |
+| Monitor do registro (assinatura, validade, sequência, alerta com 6 h de antecedência) | `.github/workflows/registry-monitor.yml`, `scripts/check-registry.py` | Testes e execução local (sequência 3 `VALID`) | Sem evidência pública do Actions |
+| Analisador de phishing (heurístico, sem novo estado) | campo `analysis` da verificação de mensagem | Testes locais; falsos positivos e negativos não medidos | Comprovado localmente |
+| Decodificador de transações em português | tela Transações; `POST /api/v1/transactions/analyses` | Testes locais; catálogo publicado | Comprovado localmente. Análise estática em 31337 e nas cinco redes da D3; consulta somente leitura de transações publicadas (testada com RPC simulado e Anvil, sem provedor configurado em produção) |
+| Laboratório isolado e relatório de falhas | `lab/`, `lab/findings/`, `.github/workflows/security-lab.yml` | Reprodução local de LAB-001 e LAB-002 (13 de 13) | Sem evidência pública do Actions; o laboratório não faz parte da demo |
+| Correções com testes automatizados | `docs/security/d10-lab-test-matrix.md` | Regressões locais aprovadas | **Parcial:** as defesas da VERITY já existiam (prevenção, não correção); a prova "falha antes, passa depois" usou scripts fora do repositório |
+| Defesas de base (rate limit, validação de entrada, segredos fora do código) | `shared/infrastructure/http_security.py`, `rate_limit.py`, `scripts/scan-secrets.py` | Testes locais; varredura da árvore atual sem achado; validação de entrada vista em produção | Comprovado localmente; rate limit por processo (instância única) |
+
+Detalhe por requisito: `docs/delivery/d10-completion-matrix.md`. Validação em produção: `docs/delivery/prd-validation-checklist.md`. Licenças: `docs/compliance/license-audit.md` (LGPL autorizada pela organização em 03/12/2026; ODbL em aberto).
 
 ## Problema e proposta de valor
 
@@ -130,12 +135,16 @@ Caminhos relativos a `apps/backend/src/verity/incident_response/`. Detalhes, end
 | Item | Situação | Onde |
 |---|---|---|
 | `POST/GET /api/v1/admin/incidents`, `GET /api/v1/admin/incidents/{id}`, `GET /api/v1/admin/incidents/summary`, `POST /api/v1/admin/incidents/{id}/transitions` e `GET /api/v1/admin/incidents/{id}/timeline`, com paginação, filtros e busca. **Sem autenticação**: só é montada com `INCIDENT_ADMIN_API_ENABLED=true` e a aplicação recusa subir com isso em `demo-public` | Implementado (não validado) | `presentation/api.py` |
-| Ciclo de status `OPEN`, `INVESTIGATING`, `CONTAINMENT`, `RESOLVED`, `CLOSED` com reabertura e controle otimista de versão | Implementado | `domain/model.py`, `application/` |
+| Ciclo de status `OPEN`, `INVESTIGATING`, `CONTAINMENT`, `RESOLVED`, `CLOSED`, sem reabertura (`CLOSED` é terminal), e controle otimista de versão | Implementado | `domain/model.py`, `application/` |
 | Persistência SQLite e PostgreSQL, timeline somente inserção (triggers), auditoria encadeada e outbox (`IncidentDeclared`, `IncidentClosed`, com `aggregate_version`) na mesma transação | Implementado (não validado) | `infrastructure/` |
-| `CLOSED` terminal: sem reabertura, também no banco (trigger); nova ocorrência exige novo incidente | Implementado (ADR-0019 proposto) | `domain/model.py`, migration `0004` |
+| `CLOSED` terminal: sem reabertura, também no banco (trigger); nova ocorrência exige novo incidente | Implementado (ADR-0019 aceito em 2026-12-04) | `domain/model.py`, migration `0004` |
+| `related_incident_id`: referência opcional e imutável da nova ocorrência a um incidente anterior já `CLOSED`, sem alterá-lo; fora dos eventos de integração | Implementado (não validado; testes de API, repositório e banco passam em SQLite e PostgreSQL) | `domain/model.py`, `application/commands.py`, migration `0007` |
+| Resultado do encerramento (`RESOLVED`, `CLOSED_WITH_ACCEPTED_RISK`, `FALSE_ALARM`) e `closure_outcome` em `IncidentClosed` | Não implementado: vocabulário aprovado (ADR-0019), mas o domínio ainda não determina o resultado | — |
 | Projeção `trust_active_incidents` em Trust, consumidor idempotente e atômico (`process_once`), regra de versão, reconstrução; despachante da outbox opt-in (`OUTBOX_DISPATCHER_ENABLED`), que recusa evento sem handler | Implementado (não validado) | `apps/backend/src/verity/trust/`, `shared/infrastructure/outbox.py` |
 | Autenticação, papéis, aprovação e revogação via Trust | Não implementado: as rotas são públicas, com rate limit nas escritas | — |
-| Playbook, ações, evidências, comunicações e encerramento com critérios | Não implementado | — |### Shared Kernel e trust-core
+| Playbook, ações, evidências, comunicações e encerramento com critérios | Não implementado | — |
+
+### Shared Kernel e trust-core
 
 Na coluna "Onde", caminhos curtos são relativos a `apps/backend/src/verity/shared/`.
 
@@ -152,7 +161,7 @@ Na coluna "Onde", caminhos curtos são relativos a `apps/backend/src/verity/shar
 | Transactional outbox com entrega pelo menos uma vez, nova tentativa em falha e consumidor idempotente | Parcial: Trust produz `RollbackDetected`; ainda não há consumidores | `infrastructure/outbox.py`, `kernel/events.py` |
 | Envelope de eventos restrito aos tipos de integração do Context Map, recusando chaves sensíveis e números de ponto flutuante | Implementado | `kernel/events.py` |
 | Contadores agregados com rótulos declarados por métrica e valores no formato de código em maiúsculas (sem URL, IP ou texto livre) | Implementado para `verification_completed`; `transaction_analyzed` é só previsto | `kernel/metrics.py`, `infrastructure/metrics_store.py` |
-| Migrações Alembic `0001_shared_kernel` (tabelas `shared_*`), `0002_trust_watermarks`, `0003_incident_response` (tabelas `ir_*`), `0004_incident_closed_terminal` e `0005_trust_active_incidents` | Implementado (não aplicadas nesta entrega) | `apps/backend/migrations/` |
+| Migrações Alembic `0001_shared_kernel` (tabelas `shared_*`), `0002_trust_watermarks`, `0003_incident_response` (tabelas `ir_*`), `0004_incident_closed_terminal`, `0005_trust_active_incidents`, `0006_regulatory_registry` e `0007_incident_related_ref` | Implementado (não aplicadas nesta entrega) | `apps/backend/migrations/` |
 | JCS (RFC 8785) próprio, só com a biblioteca padrão; inteiros fora de ±(2^53 − 1) recusados | Implementado | `packages/trust-core/src/trust_core/jcs.py` |
 | Envelope do documento assinado (`key_id`, `document_hash`, base64url) e verificação Ed25519 via `cryptography`, sem operação com chave privada | Implementado | `packages/trust-core/src/trust_core/envelope.py`, `ed25519.py` |
 | Vetores JCS da implementação de referência e do Apêndice B da RFC 8785, comparados byte a byte nos testes; SHA-256 dos arquivos de terceiros em `SOURCES.md`, conferível pelo comando da seção de testes | Implementado | `packages/trust-core/test-vectors/jcs/` |
@@ -163,7 +172,7 @@ Na coluna "Onde", caminhos curtos são relativos a `apps/backend/src/verity/shar
 | Transaction Intelligence: `POST /api/v1/transactions/analyses` e `GET /api/v1/transactions/catalog`; validação com EIP-55 (Keccak-256), catálogo v1.0.0 (quatro funções) e `RuleSet` v1.0.0 (23 regras, sempre todas na resposta); sem nível "seguro"; um pedido de simulação responde `SIMULATION_UNAVAILABLE` | Implementado (só análise estática; sem simulador, sem perfis de contrato e sem reconhecimento de carteiras) | `apps/backend/src/verity/transaction_intelligence/` |
 | Limite de corpo (128 KiB, `413`), erro `500` genérico sem detalhes internos e cabeçalhos de segurança também nas respostas JSON (HSTS só em `demo-public`) | Implementado | `infrastructure/http_security.py`, `tests/integration/test_http_hardening.py` |
 | Procedimento para criar e renovar o registro assinado da demonstração, com a chave fora do repositório e do servidor | Implementado e testado; o primeiro registro precisa ser criado pela custodiante | `scripts/renew-registry.sh`, `deploy/registry/` |
-| Imagem Docker, Blueprint do Render e teste de fumaça com PostgreSQL real | Implementado e testado localmente; **a publicação no Render ainda não foi feita** | `Dockerfile`, `render.yaml`, `scripts/smoke-image.sh` |
+| Imagem Docker, Blueprint do Render e teste de fumaça com PostgreSQL real | Implementado e testado localmente; publicado no Render (https://verity-vxp8.onrender.com) | `Dockerfile`, `render.yaml`, `scripts/smoke-image.sh` |
 | CI no GitHub Actions e varredura de segredos (árvore e histórico) | Parcial: workflow validado com `actionlint`, ainda **não executado** no GitHub; a varredura roda localmente | `.github/workflows/ci.yml`, `scripts/scan-secrets.py` |
 
 O banco guarda auditoria, outbox, contadores e a marca d'água anti-rollback; o registro e as âncoras vêm de arquivos.
@@ -318,7 +327,7 @@ source ~/.nvm/nvm.sh && nvm install 24 && nvm use 24
 | `OUTBOX_DISPATCH_INTERVAL_SECONDS` | 1 a 3600: intervalo do despachante | 5 |
 | `MAX_REQUEST_BODY_BYTES` | 1 024 a 1 048 576: corpo máximo da requisição; acima disso, `413` | 131 072 |
 
-Sem os dois arquivos de Trust, ou com documento inválido, expirado ou com assinatura que não confere, a verificação responde `UNABLE_TO_CONFIRM`. Os formatos estão em `docs/architecture/current-state.md` (Contratos). Nesta branch o documento precisa ser assinado fora do backend; o repositório não traz um registro pronto para execução. `scripts/dev.sh` gera e assina um registro sintético temporário para a demonstração.
+Sem os dois arquivos de Trust, ou com documento inválido, expirado ou com assinatura que não confere, a verificação responde `UNABLE_TO_CONFIRM`. Os formatos estão em `docs/architecture/current-state.md` (Contratos). O documento é sempre assinado fora do backend, pelo Offline Signer. O repositório traz o registro da demonstração pública em `deploy/registry/` (`registry.json` e `anchors.json`, só a chave pública), que vale no máximo 24 h e pode estar vencido quando você clonar. Para uso local, `scripts/dev.sh` gera e assina um registro sintético temporário para a demonstração.
 
 Para usar um arquivo local, copie o exemplo para `.env` na raiz do repositório (o `.env` é ignorado pelo Git) e passe-o com `--env-file`. Em `apps/backend`:
 
@@ -371,11 +380,45 @@ Decidi publicar a demonstração com um único serviço Docker no Render, que se
 2. No Neon, crio o projeto e copio a connection string **Direct** (sem `-pooler`), que já traz `sslmode=require`.
 3. No Render, aplico o Blueprint (`render.yaml`) e cadastro `DATABASE_URL` como secret, com a URL do Neon. Ela nunca entra no repositório.
 4. A cada deploy, `deploy/entrypoint.sh` executa `alembic upgrade head` e só depois inicia a API. Se a migration falhar, o deploy não é promovido.
-5. Antes da apresentação, e a cada 24 h, renovo o registro: `bash scripts/renew-registry.sh`, commit e push.
+5. Antes da apresentação, e a cada 24 h, renovo o registro com `bash scripts/renew-registry.sh` (sem `--init`, que criaria uma chave nova) e publico por PR com o check do registro verde (`docs/operations/registry-renewal.md`).
 
 Uso a URL Direct, e não a pooled, porque as migrations dependem de `pg_advisory_lock` de sessão e a aplicação define `statement_timeout` no parâmetro `options`; o pooler do Neon (PgBouncer em modo transação) não suporta nenhum dos dois.
 
-O registro assinado vale no máximo 24 h; vencido, tudo responde `UNABLE_TO_CONFIRM`. A chave privada nunca vai ao repositório nem ao servidor. Para testar a imagem inteira, com um PostgreSQL real em container e uma chave efêmera: `bash scripts/smoke-image.sh`. **A publicação ainda não foi realizada**: não executei nada contra o Neon nem contra o Render, então não há URL pública.
+O registro assinado vale no máximo 24 h; vencido, tudo responde `UNABLE_TO_CONFIRM`. A chave privada nunca vai ao repositório nem ao servidor. Para testar a imagem inteira, com um PostgreSQL real em container e uma chave efêmera: `bash scripts/smoke-image.sh`. A demonstração está publicada em https://verity-vxp8.onrender.com; o frontend também está em https://verity-platform-two.vercel.app/, que encaminha `/api` ao Render (`apps/frontend/vercel.json`). O Render publica automaticamente cada commit em `master` (`autoDeployTrigger: commit`), sem esperar os checks do GitHub, então só mescle com os checks verdes.
+
+### Redes EVM públicas, somente leitura (ADR-0005 emenda D3, ADR-0020)
+
+**Análise estática:** aceita Ethereum (1), Polygon PoS (137), BNB Smart Chain (56), Arbitrum One (42161), Base (8453) e o Anvil local (31337).
+
+**Consulta de transações publicadas** nessas cinco redes (`POST /api/v1/transactions/lookups`), por adaptadores independentes no backend:
+- `eth_chainId` conferido antes de ler;
+- RPC primário e secundário com allowlist de hosts, timeout e no máximo uma nova tentativa;
+- circuit breaker por endpoint.
+
+**Limites:**
+- A VERITY não assina, não transmite e não simula nada nessas redes, e o usuário nunca informa endpoint.
+- Os provedores são configurados só por variáveis do backend (`EVM_RPC_*`). Sem eles, a rede aparece como "não configurada" e nada é inferido.
+- Nenhum provedor está configurado nesta entrega.
+
+**Testes:** com RPC simulado e com Anvil local que se apresenta como chain ID 1. Nenhum teste fala com rede pública.
+
+**Mais detalhes:** provedores verificados, limites, custos e variáveis em `docs/operations/evm-rpc.md`.
+
+### Simulador EVM isolado (ADR-0024, proposto; não publicado)
+
+`apps/evm-simulator/` é um serviço separado: uma API FastAPI na porta pública e um Anvil só em `127.0.0.1:8545`, chain ID 31337.
+- **O que faz:** implanta o token sintético `DemoToken` por transação real e executa cenários de `approve`, `transfer`, `transferFrom` e valor nativo. Cada execução roda sob snapshot e mostra hash, receipt e o estado antes e depois. O estado é restaurado em seguida.
+- **Interface:** a tela Transações ganha o painel "Executar na EVM local de demonstração", que só aparece ativo com `VITE_EVM_SIMULATOR_API_URL` definida no build. Sem ela, a tela diz que o simulador não está configurado e nada é executado.
+- **Testes:** 69 locais, com Anvil real, em 2026-12-04.
+- **Para publicar:** a aceitação do ADR-0024 e a atualização da regra `40-evm`. O Hugging Face exige plano pago para Space Docker. A alternativa sem custo, um segundo serviço free no Render, divide as 750 horas mensais com a VERITY.
+- **Detalhes:** `docs/operations/evm-simulator.md`.
+
+### Incidentes em modo público (ADR-0025, proposto; desligado por padrão)
+
+Com `INCIDENT_PUBLIC_READ_ENABLED=true`, a consulta de incidentes fica aberta e criar ou alterar exige `Authorization: Bearer <token>`. O servidor guarda só o SHA-256 do token (`INCIDENT_ADMIN_TOKEN_SHA256`).
+- **Respostas:** sem o hash configurado, a escrita responde 503; sem token ou com token errado, 403.
+- **Sem login:** não há tela de login e a credencial nunca vai ao frontend.
+- **Limite:** não implementa o ADR-0011 (sessão, CSRF, MFA e papéis continuam ausentes).
 
 ## Execução do backend
 
@@ -468,7 +511,15 @@ cd packages/trust-core/test-vectors/jcs/rfc8785-cyberphone
 grep -E '^[0-9a-f]{64}  ' ../SOURCES.md | sha256sum -c
 ~~~
 
-Os testes de integração usam um SQLite temporário por teste; nenhum banco é criado no repositório. Contagem de uma execução anterior, sem log versionado e anterior às mudanças de Incident Response e Trust (a rodada de 2026-12-02 está em `docs/delivery/validation-run-2026-12-02.md`: 1188 aprovados e 119 ignorados em SQLite, 1024 aprovados em PostgreSQL real, Ruff e mypy ainda com apontamentos; plano em `docs/delivery/d10-plan-until-2026-12-03.md`): `uv run pytest` reportou 692 testes aprovados no backend, 32 no signer e 22 no frontend, e Ruff, mypy, `npm run typecheck` e o build terminaram sem erros.
+Os testes de integração usam um SQLite temporário por teste; nenhum banco é criado no repositório.
+
+Última execução local registrada (WSL Ubuntu 24.04, 2026-12-03; detalhes em `docs/delivery/d10-completion-matrix.md`, seção 3):
+- backend em SQLite no commit `18b1f4e`: 1637 aprovados, 170 ignorados (as variantes PostgreSQL, sem `VERITY_TEST_POSTGRES_URL`);
+- frontend e signer no commit `bc498da`, com o mesmo código: 112 de 112 e 44 de 44;
+- laboratório: 13 de 13;
+- varredura de segredos da árvore atual: sem achado.
+
+Essas execuções não são resultados de produção nem do GitHub Actions. Histórico mais antigo, para referência: execução anterior, sem log versionado e anterior às mudanças de Incident Response e Trust (a rodada de 2026-12-02 está em `docs/delivery/validation-run-2026-12-02.md`: 1188 aprovados e 119 ignorados em SQLite, 1024 aprovados em PostgreSQL real, Ruff e mypy ainda com apontamentos; plano em `docs/delivery/d10-plan-until-2026-12-03.md`): `uv run pytest` reportou 692 testes aprovados no backend, 32 no signer e 22 no frontend, e Ruff, mypy, `npm run typecheck` e o build terminaram sem erros.
 
 Estratégia de testes: `docs/testing/test-strategy.md`.
 
@@ -483,7 +534,7 @@ Medidas presentes nesta branch:
 - eventos de integração recusam chaves sensíveis no payload;
 - contadores sem dados individuais;
 - `/api/v1/health` sem versão, ambiente ou detalhes internos;
-- dependências fixadas com hashes e verificáveis com pip-audit e `npm audit`, e varredura de segredos na árvore e no histórico (`scripts/scan-secrets.py`); o workflow `.github/workflows/ci.yml` roda tudo isso, mas ainda não foi executado no GitHub;
+- dependências fixadas com hashes e verificáveis com pip-audit e `npm audit`, e varredura de segredos na árvore e no histórico (`scripts/scan-secrets.py`); o workflow `.github/workflows/ci.yml` roda tudo isso (as execuções no GitHub não estão comprovadas neste documento);
 - rate limit de 30 verificações por minuto por cliente nas rotas públicas (`429` com `Retry-After`), limite de corpo de 128 KiB (`413`), erro `500` genérico sem detalhes internos e cabeçalhos de segurança também nas respostas JSON (HSTS só em `demo-public`);
 - banco indisponível: sem registro validado em cache, a aplicação falha fechada (registro indisponível e `UNABLE_TO_CONFIRM`); um registro já validado segue valendo até o fim do cache de 5 minutos; nenhuma mensagem repete host nem credenciais do banco;
 - imagem de publicação sem o Offline Signer, sem chaves e sem testes, executada por um usuário sem privilégio, que recusa iniciar sem PostgreSQL;
@@ -493,7 +544,7 @@ Medidas presentes nesta branch:
 
 Limitações conhecidas:
 
-- não há autenticação nem autorização; o rate limit cobre só as rotas públicas de verificação e o contador é local ao processo (instância única); CORS não está configurado (mesma origem); o CI existe, mas ainda não foi executado no GitHub;
+- não há autenticação nem autorização; o rate limit cobre só as rotas públicas de verificação e o contador é local ao processo (instância única); CORS não está configurado (mesma origem); não há evidência pública de execução do CI no GitHub;
 - sinais Unicode são heurísticos: não detectam typosquatting nem homóglifos fora do `confusables.txt`; ausência de sinal não indica segurança;
 - o cache do documento de registro fica em memória (instância única);
 - checkpoints da auditoria não são assinados; a cadeia detecta alteração e truncamento até o último checkpoint conhecido, mas registros posteriores podem ser removidos sem detecção (ADR-0012);
@@ -501,14 +552,21 @@ Limitações conhecidas:
 - uma única instância, sem escala horizontal: o cache do registro e o rate limit vivem no processo (ADR-0004, ADR-0018);
 - nos planos gratuitos, o serviço do Render hiberna após 15 min sem tráfego e o compute do Neon suspende após 5 min sem uso, o que soma latência na primeira requisição; o Neon gratuito não tem backups agendados; nenhum dos dois garante disponibilidade (conferido em 2026-12-01; veja `docs/delivery/deploy-render.md`);
 - o registro assinado vale no máximo 24 h e precisa ser renovado pela custodiante (`scripts/renew-registry.sh`);
-- o registro de demonstração em deploy/registry/registry.json venceu ou vence em 02/12/2026 às 08h04 (Brasília) e precisa ser renovado e publicado antes e durante a avaliação (Q-OPS-1);
-- o psycopg (LGPL-3.0) usado para o PostgreSQL é um componente de reciprocidade fraca; o Edital Versão 2 (itens 9.5 e 13.5) veda copyleft, e a decisão da equipe está pendente (Q-LIC-1);
-- o laboratório de segurança é montado e executado pela própria equipe (Edital nº 01/2026, Versão 2, itens 4.5 e 20.2): aplicação de treinamento open source (OWASP Juice Shop, imagem por digest) em ambiente isolado, com massa de teste sintética. Nenhum sistema da GLINA, da Plataforma, de outras equipes ou de terceiros é testado. Hoje há 2 achados (LAB-001 e LAB-002); a matriz de ameaças sugerida pelo guia (outro perfil, sessão, segredo) ainda não está coberta (`docs/delivery/d10-completion-matrix.md`);
+- o registro de demonstração (`deploy/registry/registry.json`, sequência 3) vence em 2026-12-04T20:03:27Z (17h03 de 04/12 em Brasília) e precisa ser renovado pela custodiante antes disso e a cada 24 h durante a avaliação (Q-OPS-1);
+- o psycopg (LGPL-3.0-only, copyleft fraco) é usado como biblioteca, sem modificação. Em 03/12/2026 a organização esclareceu que a LGPL não está entre as licenças vedadas pelos itens 9.5 e 13.5 (`docs/compliance/license-audit.md`, seção 0);
+- o laboratório de segurança é montado e executado pela própria equipe (Edital nº 01/2026, Versão 2, itens 4.5 e 20.2): o OWASP Juice Shop, aplicação de treinamento deliberadamente vulnerável, v19.0.0, por digest, em ambiente isolado, com massa de teste sintética. Ele **não faz parte da aplicação VERITY** nem da demo pública. A organização confirmou em 03/12/2026 que ele não precisa ser publicado; relatórios, testes e evidências ficam no repositório. Nenhum sistema da GLINA, da Plataforma, de outras equipes ou de terceiros é testado. Hoje há 2 achados (LAB-001 e LAB-002); a matriz de ameaças sugerida pelo guia (outro perfil, sessão, segredo) ainda não está coberta (`docs/delivery/d10-completion-matrix.md`);
+- as redes públicas (Ethereum, Polygon, BNB Chain, Arbitrum One e Base) são só lidas, nunca escritas. A leitura depende de provedor RPC configurado no backend e confia nele (sem prova de consenso). Não há integração com Sepolia, que não está na decisão D3;
 - todos os dados previstos para a demonstração são sintéticos; não há integração com sistemas reais da Glina ou de terceiros.
 
 ## Uso de IA no desenvolvimento
 
-Quero deixar claro como a IA entrou neste projeto, e onde ela não entra.
+Quero deixar claro como a IA entrou neste projeto, e onde ela não entra. A organização esclareceu em 03/12/2026 que a garantia dos termos de uso (item 9.4) vale para os resultados de IA incorporados à Solução, e que ferramentas usadas só para pesquisa e discussão também devem ser declaradas na página do projeto (item 9.2, vii).
+
+| Uso | Ferramenta | Finalidade | Resultado incorporado à Solução? |
+|---|---|---|---|
+| Desenvolvimento assistido | Kiro (IDE e agente de IA; o modelo é escolhido pela própria ferramenta) | Escrever e alterar código, testes, scripts, workflows e documentação, sempre sob meu pedido e revisão | Sim: código, testes e documentos deste repositório |
+| Revisão e auditoria | Kiro | Auditorias somente de leitura, revisão de licenças, conferência do estado da entrega e de documentação pública de terceiros (por exemplo, provedores de KMS) | Só como texto de documentação, depois da minha revisão |
+| Pesquisa e discussão | Declaradas na página do projeto na Plataforma (item 9.2, vii); não estão listadas aqui | Pesquisa e discussão, sem conteúdo incorporado | Não |
 
 - **No desenvolvimento:** o código, os testes e parte da documentação foram produzidos com assistência de ferramentas de IA. Eu conduzi o trabalho por etapas, defini o escopo de cada uma e autorizei os commits e as integrações depois de ler os relatórios e os resultados dos testes.
 - **Nas decisões:** as decisões técnicas foram aprovadas por mim e estão registradas em `docs/architecture/decision-register.md` e nos ADRs. Quando uma decisão muda, ela ganha um registro novo, em vez de uma alteração silenciosa.
@@ -527,10 +585,12 @@ Quero deixar claro como a IA entrou neste projeto, e onde ela não entra.
 - Mascote Lina: os 10 PNGs originais do kit oficial do Hacklab Glina estão em `apps/frontend/src/assets/lina/`, sem modificação (SHA-256 em `SOURCES.md`). Eles seguem os termos do kit (`LEIA-ME.txt`), **não** a licença MIT do repositório.
 - Dependências npm do frontend (138 pacotes no `package-lock.json`): React, React DOM e Scheduler (MIT) no build; as demais só em desenvolvimento, com licenças permissivas, exceto MPL-2.0 (copyleft fraco, por arquivo) em pacotes de desenvolvimento; inventário em `THIRD_PARTY_NOTICES.md`.
 
-- **Bloqueios de licença em aberto** (`docs/compliance/license-audit.md`). Nenhum deles foi resolvido e nada aqui declara conformidade jurídica:
-  - B-1: `psycopg` e `psycopg-binary` (LGPL-3.0-only) na imagem publicada (Q-LIC-1).
-  - B-2: interpretação dos itens 9.5 e 13.5 do edital (LGPL, MPL, ODbL e camadas do sistema operacional da imagem); exige resposta escrita da organização.
-  - B-3: política de publicação da base ODbL (CVM/BCB). O ETL não foi executado em modo `publish`.
+- Laboratório (não faz parte da Solução): OWASP Juice Shop, aplicação de treinamento, v19.0.0, imagem por digest, nunca copiada para este repositório nem para a imagem da VERITY (`THIRD_PARTY_NOTICES.md`).
+- **Esclarecimento da organização (03/12/2026)** (`docs/compliance/license-audit.md`, seção 0). Nada aqui é parecer jurídico.
+  - A vedação dos itens 9.5 e 13.5 alcança componentes incorporados à Solução.
+  - Ferramentas usadas só em desenvolvimento, compilação e testes locais são permitidas se não forem incorporadas nem distribuídas e se forem declaradas com suas licenças (inventário "desenvolvimento" em `THIRD_PARTY_NOTICES.md`).
+  - A LGPL não está entre as licenças vedadas, então o uso é autorizado segundo a interpretação comunicada. O `psycopg` (LGPL-3.0-only, copyleft fraco, não permissivo) foi mantido (Q-LIC-1).
+- **Em aberto:** B-3, política de publicação da base ODbL (CVM/BCB). Não houve autorização sobre ODbL; o ETL não foi executado em modo `publish`.
 
 ## Documentação
 
@@ -538,12 +598,15 @@ Quero deixar claro como a IA entrou neste projeto, e onde ela não entra.
 |---|---|
 | Produto | `docs/product/product-brief.md` |
 | Arquitetura | `docs/architecture/blueprint.md`, `c4.md`, `context-map.md`, `data-model.md`, `sequences.md`, `deployment.md`, `quality-attributes.md` |
-| Decisões | `docs/architecture/decisions/` (ADR-0001 a ADR-0018), `docs/architecture/decision-register.md` |
+| Decisões | `docs/architecture/decisions/` (ADR-0001 a ADR-0023), `docs/architecture/decision-register.md` |
 | Domínio | `docs/domain/` |
 | Segurança | `docs/security/security-controls.md`, `threat-model.md`, `key-management.md` |
 | Testes | `docs/testing/test-strategy.md` |
 | Estado atual | `docs/architecture/current-state.md` |
 | Regras de engenharia | `docs/delivery/engineering-rules.md` |
-| Entrega | `docs/delivery/release-checklist.md` |
+| Entrega | `docs/delivery/d10-completion-matrix.md` (situação de cada requisito), `docs/delivery/prd-validation-checklist.md`, `docs/delivery/release-checklist.md` |
+| Laboratório e regressões do D-10 | `lab/README.md`, `lab/findings/`, `docs/security/d10-lab-test-matrix.md` |
+| Licenças | `docs/compliance/license-audit.md`, `THIRD_PARTY_NOTICES.md` |
+| Renovação do registro | `docs/operations/registry-renewal.md` |
 | Publicação (Render + Neon) e renovação do registro | `docs/delivery/deploy-render.md` |
 | Specs | `specs/trust-verification/`, `specs/transaction-intelligence/`, `specs/security-lab/`, `specs/incident-response/` |
