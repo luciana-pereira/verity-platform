@@ -131,26 +131,50 @@ def system_resolver(host: str, port: int) -> list[str]:
 PostTransport = Callable[[Endpoint, bytes, int], tuple[int, bytes]]
 
 
+def tls_context(cafile: str | None = None) -> ssl.SSLContext:
+    """Contexto TLS do cliente RPC: certificado e nome do servidor sempre verificados.
+
+    Cadeia validada contra o repositório de CAs do sistema (ou só `cafile`, usado nos testes),
+    `CERT_REQUIRED`, conferência do hostname e TLS 1.2 ou superior. Não existe opção para
+    desligar a verificação.
+    """
+    context = ssl.create_default_context(cafile=cafile)
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.check_hostname = True
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
 class _PinnedHttpsConnection(http.client.HTTPSConnection):
-    def __init__(self, host: str, address: str, timeout_ms: int) -> None:
-        super().__init__(host, 443, timeout=timeout_ms / 1000,
-                         context=ssl.create_default_context())
+    """Conecta ao endereço já validado, mas confere o certificado do nome original (SNI)."""
+
+    def __init__(self, host: str, address: str, timeout_ms: int, context: ssl.SSLContext,
+                 port: int = 443) -> None:
+        super().__init__(host, port, timeout=timeout_ms / 1000, context=context)
         self._address = address
+        self._tls = context
 
     def connect(self) -> None:
-        raw = socket.create_connection((self._address, 443), self.timeout)
-        self.sock = self._context.wrap_socket(raw, server_hostname=self.host)  # type: ignore[attr-defined]
+        raw = socket.create_connection((self._address, self.port), self.timeout)
+        try:
+            self.sock = self._tls.wrap_socket(raw, server_hostname=self.host)
+        except BaseException:
+            raw.close()
+            raise
 
 
 class PinnedHttpsTransport:
-    def __init__(self, resolver: Resolver = system_resolver) -> None:
+    def __init__(self, resolver: Resolver = system_resolver,
+                 context: ssl.SSLContext | None = None) -> None:
         self._resolver = resolver
+        self._tls = context or tls_context()
 
     def post(self, endpoint: Endpoint, body: bytes, timeout_ms: int) -> tuple[int, bytes]:
         addresses = self._resolver(endpoint.host, 443)
         if not addresses or not all(is_public_address(a) for a in addresses):
             raise _Invalid("address not public")
-        connection = _PinnedHttpsConnection(endpoint.host, addresses[0], timeout_ms)
+        connection = _PinnedHttpsConnection(endpoint.host, addresses[0], timeout_ms,
+                                            self._tls)
         try:
             connection.request("POST", endpoint.path, body=body, headers={
                 "Host": endpoint.host, "User-Agent": USER_AGENT,
