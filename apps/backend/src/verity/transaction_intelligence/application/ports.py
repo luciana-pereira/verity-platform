@@ -8,6 +8,7 @@ from verity.transaction_intelligence.application.chain_types import (
     ChainRead,
     ContractState,
     ReadAvailability,
+    ReadConfiguration,
 )
 
 
@@ -18,6 +19,10 @@ class ChainReaderPort(Protocol):
     """
 
     def availability(self, chain_id: int) -> ReadAvailability: ...
+
+    def configuration(self, chain_id: int) -> ReadConfiguration:
+        """ADR-0026: se a rede está habilitada e se tem RPC definido. Nunca expõe endpoint."""
+        ...
 
     def read_transaction(self, chain_id: int, tx_hash: bytes) -> ChainRead | None:
         """None quando a rede responde que a transação não existe. Lança `ChainReadError`."""

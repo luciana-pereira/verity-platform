@@ -393,7 +393,9 @@ O registro assinado vale no máximo 24 h; vencido, tudo responde `UNABLE_TO_CONF
 **Consulta de transações publicadas** nessas cinco redes (`POST /api/v1/transactions/lookups`), por adaptadores independentes no backend:
 - `eth_chainId` conferido antes de ler;
 - RPC primário e secundário com allowlist de hosts, timeout e no máximo uma nova tentativa;
-- circuit breaker por endpoint.
+- circuit breaker por endpoint;
+- Blockchain Reader (ADR-0026): gás, taxas e cabeçalho do bloco conferidos contra a transação e o receipt, e limite de chamadas de saída por endpoint;
+- só as redes de `EVM_RPC_ENABLED_CHAINS` leem. O padrão é Ethereum, Polygon e Base; BNB Smart Chain e Arbitrum One ficam desabilitadas até serem incluídas.
 
 **Limites:**
 - A VERITY não assina, não transmite e não simula nada nessas redes, e o usuário nunca informa endpoint.

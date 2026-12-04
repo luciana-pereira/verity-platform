@@ -7,8 +7,8 @@ Decisões: ADR-0005, emenda D3 (redes aprovadas), e ADR-0020, Accepted em 2026-1
 ## O que existe
 | Rota | Função |
 |---|---|
-| `GET /api/v1/transactions/networks` | redes aceitas e o estado de leitura de cada uma (`AVAILABLE`, `NOT_CONFIGURED`, `TEMPORARILY_UNAVAILABLE`, `LOCAL_ONLY`), sem endpoint |
-| `POST /api/v1/transactions/lookups` `{chain_id, tx_hash}` | lê a transação, o receipt, o código do destino e o bloco atual. Devolve status, confirmações, eventos `Transfer`, `Approval` e `ApprovalForAll` decodificados e a mesma análise estática (RuleSet 1.0.0) da chamada |
+| `GET /api/v1/transactions/networks` | redes aceitas e o estado de leitura de cada uma (`AVAILABLE`, `NOT_CONFIGURED`, `TEMPORARILY_UNAVAILABLE`, `DISABLED`, `LOCAL_ONLY`), mais `enabled` e `configured` (ADR-0026), sem endpoint |
+| `POST /api/v1/transactions/lookups` `{chain_id, tx_hash}` | lê a transação, o receipt, o código do destino e o bloco atual. Devolve status, confirmações, gás, taxas, cabeçalho do bloco (ADR-0026), eventos `Transfer`, `Approval` e `ApprovalForAll` decodificados e a mesma análise estática (RuleSet 1.0.0) da chamada |
 | `POST /api/v1/transactions/analyses` | análise estática dos dados colados, agora com `chain_id` 31337, 1, 137, 56, 42161 ou 8453. Não lê a rede |
 
 Na interface, a tela Transações ganhou o seletor de rede na análise e a seção "Consultar uma transação publicada".
@@ -21,7 +21,8 @@ Respostas da consulta:
   - `RPC_UNAVAILABLE`: o provedor não respondeu;
   - `RPC_TEMPORARILY_DISABLED`: o circuit breaker está aberto;
   - `RPC_CHAIN_ID_MISMATCH`: o provedor respondeu com outra rede;
-  - `RPC_INVALID_RESPONSE`: a resposta veio fora do formato.
+  - `RPC_INVALID_RESPONSE`: a resposta veio fora do formato ou transação, receipt e bloco não se correspondem;
+  - `RPC_NETWORK_DISABLED`: a rede não está em `EVM_RPC_ENABLED_CHAINS` (ADR-0026).
 - `REJECTED`: rede fora da D3 ou hash malformado.
 
 Nenhum desses casos produz resultado inferido.
@@ -32,12 +33,14 @@ Nenhum desses casos produz resultado inferido.
 | Destino | só `EVM_RPC_<REDE>_PRIMARY` e `_SECONDARY`; HTTPS na porta 443; host obrigatoriamente em `EVM_RPC_ALLOWED_HOSTS`; sem credencial de usuário na URL; sem proxy do ambiente |
 | SSRF e DNS rebinding | todos os endereços resolvidos precisam ser públicos; a conexão vai ao endereço validado, com SNI e certificado do nome original |
 | Rede | `eth_chainId` conferido antes de ler e a cada 5 min; divergência recusa o endpoint |
-| Métodos | `eth_chainId`, `eth_blockNumber`, `eth_getTransactionByHash`, `eth_getTransactionReceipt`, `eth_getCode`; nenhum de escrita |
+| Métodos | `eth_chainId`, `eth_blockNumber`, `eth_getTransactionByHash`, `eth_getTransactionReceipt`, `eth_getCode`, `eth_getStorageAt` (ADR-0021) e `eth_getBlockByNumber` só com `false` (ADR-0026); nenhum de escrita |
 | Tempo | 2,5 s por pedido, 7,5 s por consulta |
 | Tentativas | no máximo uma nova tentativa, no secundário se existir |
 | Circuit breaker | por endpoint; abre com 3 falhas e libera uma tentativa depois de 30 s |
 | Resposta | até 2 MiB, sem redirecionamento; hash devolvido igual ao pedido; campos validados |
-| Rate limit | `POST /lookups` divide o balde "transaction" (30 por minuto por cliente, em memória, instância única) |
+| Rate limit | `POST /lookups` divide o balde "transaction" (30 por minuto por cliente, em memória, instância única). Na saída, cada endpoint tem um token bucket de 30 chamadas de rajada e 10 por segundo (ADR-0026); esgotado, segue para o secundário sem contar falha no breaker |
+| Consistência | número e hash do bloco iguais na transação, no receipt e no cabeçalho; a transação precisa estar no bloco; gás usado dentro do limite (ADR-0026) |
+| Redes habilitadas | só as de `EVM_RPC_ENABLED_CHAINS` (padrão `1,137,8453`); as demais não criam cliente nem fazem chamada (ADR-0026) |
 | Segredo | a URL pode conter a chave do provedor: não vai ao log, ao erro, à resposta nem ao frontend. O log registra só a rede, o papel (`PRIMARY` ou `SECONDARY`), a tentativa, o resultado e a duração |
 | Confiança | a VERITY confia no provedor configurado. Ela confere a rede e o formato, não o consenso, e toda resposta declara `RPC_PROVIDER_IS_TRUSTED` |
 
@@ -45,6 +48,7 @@ Nenhum desses casos produz resultado inferido.
 | Variável | Exemplo de formato | Observação |
 |---|---|---|
 | `EVM_RPC_ALLOWED_HOSTS` | `host-a.example,host-b.example` | todos os hosts usados abaixo; sem ela, qualquer endpoint é recusado na inicialização |
+| `EVM_RPC_ENABLED_CHAINS` | `1,137,8453` | opcional (ADR-0026). Ausente ou vazia, vale `1,137,8453`. Para ativar BNB ou Arbitrum, liste-as: `1,137,8453,56,42161`. Formato inválido ou chain ID fora da D3 impede o backend de subir. Não é segredo |
 | `EVM_RPC_ETHEREUM_PRIMARY`, `EVM_RPC_ETHEREUM_SECONDARY` | `https://<host>/<caminho-com-chave>` | segredo se tiver chave |
 | `EVM_RPC_POLYGON_PRIMARY`, `EVM_RPC_POLYGON_SECONDARY` | idem | |
 | `EVM_RPC_BSC_PRIMARY`, `EVM_RPC_BSC_SECONDARY` | idem | |
@@ -55,6 +59,16 @@ Nenhum desses casos produz resultado inferido.
 - Uma URL fora da allowlist impede o backend de subir, e a mensagem cita a variável, nunca o valor.
 - No Render, cadastre as URLs como variáveis secretas do serviço principal, não em `render.yaml`.
 - O frontend não precisa de nenhuma variável nova: ele chama `/api/v1/transactions/*` na mesma origem (Render) ou pela reescrita da Vercel.
+
+## Compatibilidade com o Render (ADR-0026)
+Nenhuma variável nova é obrigatória. Comportamento com o que já pode estar cadastrado no serviço:
+| Já cadastrado | Depois do ADR-0026 |
+|---|---|
+| `EVM_RPC_ALLOWED_HOSTS` e `EVM_RPC_<ETHEREUM\|POLYGON\|BASE>_PRIMARY`/`_SECONDARY` | igual: as três redes continuam habilitadas e leem como antes, agora com gás, taxas e bloco |
+| `EVM_RPC_BSC_*` ou `EVM_RPC_ARBITRUM_*` | as URLs continuam validadas na inicialização (host fora da allowlist ainda impede o backend de subir), mas a rede aparece como `DISABLED` e não recebe consulta. Para manter a leitura, defina `EVM_RPC_ENABLED_CHAINS=1,137,8453,56,42161` |
+| nenhuma `EVM_RPC_*` | igual: todas as redes aparecem como `NOT_CONFIGURED` (BNB e Arbitrum como `DISABLED`) |
+
+Para conferir depois de publicar, sem expor endpoint: `GET /api/v1/transactions/networks` mostra `read`, `enabled` e `configured` de cada rede.
 
 ## Provedores: o que foi verificado (consulta de 2026-12-04)
 Nenhum provedor foi escolhido, contratado nem configurado. Estes são os dados públicos encontrados:
@@ -88,6 +102,7 @@ Cada consulta faz até 5 chamadas RPC (6 quando o chain ID é conferido de novo)
 
 ## Testes
 - **RPC simulado** (`tests/unit/transaction_intelligence/fake_rpc.py`): allowlist, chain ID, nova tentativa única, circuit breaker, independência entre redes, validação de resposta, segredos fora de log e erro, e endereços não públicos recusados.
+- **Blockchain Reader** (`tests/unit/transaction_intelligence/test_blockchain_reader.py`): redes 1, 137 e 8453, transação pendente, revertida e não encontrada, cabeçalho indisponível, inconsistências entre transação, receipt e bloco, limite de saída com retorno ao secundário, redes desabilitadas sem chamada e validação de `EVM_RPC_ENABLED_CHAINS`.
 - **Anvil real com `--chain-id 1`** (`tests/integration/test_chain_lookup_api.py`, com `VERITY_TEST_EVM_RPC_URL`): uma transação minerada no Anvil é lida pelo adaptador e analisada; o mesmo nó configurado como Polygon é recusado por chain ID. O job `backend` do `ci.yml` inicia esse Anvil.
 - Nenhum teste fala com rede pública.
 
