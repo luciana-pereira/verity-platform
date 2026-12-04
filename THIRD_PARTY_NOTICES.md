@@ -96,6 +96,14 @@ Versões, hashes e origem (PyPI) em `apps/backend/uv.lock` (Q-DEP-1, Q-DEP-3, Q-
 - `DemoToken.sol`: código próprio, MIT.
 - Dependências Python: as mesmas versões e licenças já listadas para o backend (`fastapi`, `uvicorn`, `httpx`, `pycryptodome` e transitivas), fixadas em `apps/evm-simulator/uv.lock`; `pytest`, `ruff` e `mypy` só no estágio de teste.
 
+## Gemini API (serviço externo opcional, ADR-0008 e ADR-0020, emendas de 2026-12-04)
+- **Nenhuma dependência nova:** o adaptador usa só a biblioteca padrão do Python (`http.client`, `ssl`, `json`). Nenhum SDK do Google foi adicionado ao `uv.lock`.
+- **Serviço:** Gemini API (Google), acessado em `generativelanguage.googleapis.com`. Ele não é incorporado nem distribuído com a Solução; é um serviço chamado em tempo de execução, só se ativado (`GEMINI_API_ENABLED=true`, desligado por padrão).
+- **Termos aplicáveis:** Google APIs Terms of Service, Gemini API Additional Terms of Service (https://aistudio.google.com/docs/terms) e a Generative AI Prohibited Use Policy.
+  - No uso gratuito, o conteúdo enviado e as respostas podem ser usados pelo Google para melhorar seus produtos, e revisores humanos podem lê-los.
+  - A VERITY envia só códigos enumerados (`docs/operations/lina-ai-summary.md`).
+- **Conteúdo gerado:** o Google não reivindica propriedade sobre o conteúdo gerado. O texto aparece rotulado como IA e não substitui o resultado determinístico.
+
 ## Dependências Python do Offline Signer
 Versões, hashes e origem (PyPI) em `signer/uv.lock`, mesmas versões fixadas do backend (Q-DEP-1, Q-DEP-3). Instaladas pelo `uv` a partir do lock, fora do repositório.
 

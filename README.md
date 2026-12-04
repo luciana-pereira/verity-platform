@@ -413,6 +413,13 @@ O registro assinado vale no máximo 24 h; vencido, tudo responde `UNABLE_TO_CONF
 - **Para publicar:** a aceitação do ADR-0024 e a atualização da regra `40-evm`. O Hugging Face exige plano pago para Space Docker. A alternativa sem custo, um segundo serviço free no Render, divide as 750 horas mensais com a VERITY.
 - **Detalhes:** `docs/operations/evm-simulator.md`.
 
+### Resumo opcional da Lina por IA (ADR-0008, emenda; desligado por padrão)
+
+Variáveis, só no backend: `GEMINI_API_ENABLED` (padrão `false`), `GEMINI_API_KEY` (secret), `GEMINI_MODEL` (sem padrão), `GEMINI_TIMEOUT_SECONDS` (padrão 2, máximo 2) e `GEMINI_CACHE_TTL_SECONDS` (padrão 600).
+- **Configuração inválida:** deixa o resumo indisponível e não impede a aplicação de subir.
+- **Rota:** `POST /api/v1/lina/evidence-summaries`.
+- **Privacidade, limites, ativação local e no Render:** `docs/operations/lina-ai-summary.md`.
+
 ### Incidentes em modo público (ADR-0025, proposto; desligado por padrão)
 
 Com `INCIDENT_PUBLIC_READ_ENABLED=true`, a consulta de incidentes fica aberta e criar ou alterar exige `Authorization: Bearer <token>`. O servidor guarda só o SHA-256 do token (`INCIDENT_ADMIN_TOKEN_SHA256`).
@@ -567,11 +574,20 @@ Quero deixar claro como a IA entrou neste projeto, e onde ela não entra. A orga
 | Desenvolvimento assistido | Kiro (IDE e agente de IA; o modelo é escolhido pela própria ferramenta) | Escrever e alterar código, testes, scripts, workflows e documentação, sempre sob meu pedido e revisão | Sim: código, testes e documentos deste repositório |
 | Revisão e auditoria | Kiro | Auditorias somente de leitura, revisão de licenças, conferência do estado da entrega e de documentação pública de terceiros (por exemplo, provedores de KMS) | Só como texto de documentação, depois da minha revisão |
 | Pesquisa e discussão | Declaradas na página do projeto na Plataforma (item 9.2, vii); não estão listadas aqui | Pesquisa e discussão, sem conteúdo incorporado | Não |
+| Resumo opcional da Lina, no produto | Gemini API, uso gratuito; o modelo é escolhido em `GEMINI_MODEL` | Reescrever em linguagem simples os códigos de um resultado já calculado (experimental, desligado por padrão) | Sim, quando ativado: o texto aparece rotulado como IA e não altera o resultado |
 
 - **No desenvolvimento:** o código, os testes e parte da documentação foram produzidos com assistência de ferramentas de IA. Eu conduzi o trabalho por etapas, defini o escopo de cada uma e autorizei os commits e as integrações depois de ler os relatórios e os resultados dos testes.
 - **Nas decisões:** as decisões técnicas foram aprovadas por mim e estão registradas em `docs/architecture/decision-register.md` e nos ADRs. Quando uma decisão muda, ela ganha um registro novo, em vez de uma alteração silenciosa.
 - **Na origem dos documentos:** parte dos documentos em `docs/` e `specs/` vem de um pacote Blueprint incorporado ao repositório; os demais foram criados ou alterados depois, com assistência de IA.
-- **No produto:** o VERITY não usa IA para decidir autenticidade, risco ou fraude (ADR-0008). Os estados e motivos vêm de regras determinísticas, e a Lina só apresenta mensagens pré-aprovadas (ADR-0007).
+- **No produto:** o VERITY não usa IA para decidir autenticidade, risco ou fraude (ADR-0008). Os estados e motivos vêm de regras determinísticas, e a Lina apresenta mensagens pré-aprovadas (ADR-0007).
+- **Resumo opcional por IA (experimental, desligado por padrão):** com `GEMINI_API_ENABLED=true`, a Lina pode mostrar um resumo gerado pelo Gemini API (uso gratuito).
+  - **Separado:** aparece em bloco próprio, rotulado como IA, abaixo da explicação determinística, que nunca é substituída.
+  - **Entrada:** o modelo recebe só códigos enumerados (estado, motivos, completude, sinais e idioma), nunca o que o usuário digitou ou colou.
+  - **Validação:** a resposta é validada antes de aparecer e descartada se houver dúvida.
+  - **Privacidade:** no uso gratuito, o Google pode usar o conteúdo enviado para melhorar seus produtos; por isso só códigos são enviados.
+  - **Escopo:** a IA não participa de decisões, da análise de transações nem da classificação de risco.
+  - **Situação:** implementado e testado com provedor simulado; não validado com o provedor real nem ativado na demo pública.
+  - **Configuração e ativação:** `docs/operations/lina-ai-summary.md`.
 - **Nos limites:** assistência de IA não substitui revisão independente. O projeto não passou por auditoria de segurança externa, e não declaro conformidade com nenhum padrão.
 
 ## Licenças e terceiros

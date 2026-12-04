@@ -158,6 +158,16 @@ Docker Compose é ambiente de desenvolvimento. Anvil, backend, frontend e lab de
 
 Não usar LLM para decidir autenticidade, risco, fraude ou segurança. O MVP não precisa de API paga nem de modelo local. Lina usa templates determinísticos selecionados por `reason_codes`. Se IA for adicionada futuramente, será apenas para resumir evidências já calculadas, com saída claramente identificada, sem acesso a segredos e sem capacidade de executar ações.
 
+**Atualização de 2026-12-04 (ADR-0008, emenda aceita):** essa possibilidade foi implementada como resumo opcional da Lina.
+- **Provedor:** Gemini API Free, experimental, desligado por padrão.
+- **Entrada:** só códigos enumerados.
+- **Entrega:** endpoint separado, chamado depois do resultado determinístico. Timeout de 2 s e prazo absoluto de 2,5 s.
+- **Saída:** validada antes de exibir e rotulada como IA.
+- **Falha:** mantém só a explicação determinística.
+- **Escopo:** a IA continua fora de qualquer decisão, da análise de transações e da classificação de risco.
+
+Detalhes em `docs/operations/lina-ai-summary.md`.
+
 ## 13. Observabilidade e qualidade
 
 - `request_id`/correlation ID em chamadas e eventos.
