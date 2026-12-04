@@ -8,6 +8,7 @@ import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -52,6 +53,9 @@ from verity.shared.infrastructure.rate_limit import SlidingWindowRateLimiter
 from verity.shared.kernel.clock import ClockPort, SystemClock
 from verity.shared.kernel.ids import new_id
 from verity.transaction_intelligence.application.analysis import AnalyzeTransaction
+from verity.transaction_intelligence.application.chain_reading import LookupTransaction
+from verity.transaction_intelligence.application.ports import ChainReaderPort
+from verity.transaction_intelligence.infrastructure.evm_rpc import build_chain_reader
 from verity.transaction_intelligence.infrastructure.keccak import keccak256
 from verity.transaction_intelligence.presentation.api import TransactionApi
 from verity.transaction_intelligence.presentation.api import router as transactions_router
@@ -88,15 +92,22 @@ _SAFE_LOC_PART = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 
 # Política do frontend servido (D-FE-2): só recursos da própria origem, sem scripts ou
 # estilos inline, sem incorporação em outros sites.
-FRONTEND_SECURITY_HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-        "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; "
-        "form-action 'self'; frame-ancestors 'none'"
-    ),
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-}
+def frontend_security_headers(evm_simulator_origin: str | None = None) -> dict[str, str]:
+    """CSP do frontend. `connect-src` só ganha a origem do simulador EVM quando ela é
+    configurada (EVM_SIMULATOR_ORIGIN, ADR-0024); nenhuma outra origem externa é liberada."""
+    connect = "'self'" + (f" {evm_simulator_origin}" if evm_simulator_origin else "")
+    return {
+        "Content-Security-Policy": (
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+            f"connect-src {connect}; font-src 'self'; object-src 'none'; base-uri 'none'; "
+            "form-action 'self'; frame-ancestors 'none'"
+        ),
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+    }
+
+
+FRONTEND_SECURITY_HEADERS = frontend_security_headers()
 # P-TR-11: as duas rotas públicas de verificação dividem o mesmo limite por cliente.
 VERIFICATION_RATE_RULES = (
     RateLimitRule("POST", "/api/v1/verifications", "verification"),
@@ -104,7 +115,11 @@ VERIFICATION_RATE_RULES = (
     RateLimitRule("POST", "/api/v1/regulatory/lookups", "verification"),
 )
 # P-TX-10: análise de transação com balde próprio, no mesmo limite por cliente.
-TRANSACTION_RATE_RULES = (RateLimitRule("POST", "/api/v1/transactions/analyses", "transaction"),)
+TRANSACTION_RATE_RULES = (
+    RateLimitRule("POST", "/api/v1/transactions/analyses", "transaction"),
+    # ADR-0020: cada consulta pública gera até 5 chamadas RPC de saída; mesmo balde por cliente.
+    RateLimitRule("POST", "/api/v1/transactions/lookups", "transaction"),
+)
 # Incident Response (API administrativa): as duas rotas de escrita dividem um balde próprio. Sem
 # autenticação nesta versão, o limite por cliente é a única barreira contra uso abusivo.
 INCIDENT_RATE_RULES = (
@@ -216,14 +231,22 @@ def _build_trust(
 
 class FrontendFiles(StaticFiles):
     """Arquivos do build do frontend com os cabeçalhos de segurança acima."""
+    def __init__(self, *, directory: Path, html: bool,
+                 headers: dict[str, str] | None = None) -> None:
+        super().__init__(directory=directory, html=html)
+        self._security_headers = headers or FRONTEND_SECURITY_HEADERS
+
     async def get_response(self, path: str, scope: Scope) -> Response:
         response = await super().get_response(path, scope)
-        response.headers.update(FRONTEND_SECURITY_HEADERS)
+        response.headers.update(self._security_headers)
         if path in {".", "index.html"}:
             # index.html aponta para arquivos com hash; precisa ser revalidado a cada carga.
             response.headers["Cache-Control"] = "no-cache"
         return response
-def create_app(settings: Settings | None = None, clock: ClockPort | None = None) -> FastAPI:
+
+
+def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
+               chain_reader: ChainReaderPort | None = None) -> FastAPI:
     settings = settings or Settings()
     clock = clock or SystemClock()
     configure_logging(settings.log_level)
@@ -239,8 +262,13 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     app.state.trust = _build_trust(settings, clock, sessions)
     app.state.incidents = _build_incident_response(sessions, clock)
     app.state.outbox_runner = _build_outbox_runner(settings, clock, sessions)
-    app.state.transactions = TransactionApi(analyze=AnalyzeTransaction(keccak256),
-                                            keccak=keccak256, clock=clock.now)
+    analyze = AnalyzeTransaction(keccak256)
+    # ADR-0020: um adaptador por rede pública da D3, configurado só por variáveis do backend.
+    reader = chain_reader or build_chain_reader(settings.evm_rpc_urls(),
+                                                settings.evm_rpc_allowed_host_set())
+    app.state.transactions = TransactionApi(analyze=analyze, keccak=keccak256, clock=clock.now,
+                                            lookup=LookupTransaction(reader, analyze),
+                                            reader=reader)
     if settings.security_findings_path is not None:  # nunca em demo-public (Settings)
         app.state.security_assurance = SecurityAssuranceApi(
             findings=ListFindings(MarkdownFindingSource(settings.security_findings_path)))
@@ -299,6 +327,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
         app.include_router(incident_router)
     if settings.frontend_dist_path is not None:
         # Montado depois das rotas da API, que continuam com precedência.
-        app.mount("/", FrontendFiles(directory=settings.frontend_dist_path, html=True),
+        app.mount("/", FrontendFiles(directory=settings.frontend_dist_path, html=True,
+                      headers=frontend_security_headers(settings.evm_simulator_origin)),
                   name="frontend")
     return app

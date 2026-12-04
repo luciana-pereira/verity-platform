@@ -85,7 +85,7 @@ export const LIMITATION_TEXT: Record<string, string> = {
 };
 
 export const REJECTION_TEXT: Record<string, string> = {
-  CHAIN_NOT_ALLOWED: "Só a rede local de teste (chain ID 31337) é aceita.",
+  CHAIN_NOT_ALLOWED: "Rede não aceita. São aceitas a rede local de teste (31337), Ethereum (1), Polygon (137), BNB Chain (56), Arbitrum One (42161) e Base (8453).",
   ADDRESS_CHECKSUM_INVALID: "O endereço não está no formato EIP-55 com checksum válido. Ele não é corrigido automaticamente.",
   INPUT_INVALID: "Valor fora do formato aceito.",
 };

@@ -76,7 +76,7 @@ def test_public_demo_never_simulates(make_client: ClientFactory) -> None:
 
 
 @pytest.mark.parametrize(("overrides", "reason", "field"), [
-    ({"chain_id": 1}, "CHAIN_NOT_ALLOWED", "chain_id"),
+    ({"chain_id": 11155111}, "CHAIN_NOT_ALLOWED", "chain_id"),
     ({"to": TOKEN.lower()}, "ADDRESS_CHECKSUM_INVALID", "to"),
     ({"value": "1.5"}, "INPUT_INVALID", "value"),
     ({"data": "0x" + "00" * 4097}, "INPUT_INVALID", "data"),
@@ -173,12 +173,20 @@ def test_unknown_function_has_no_effects(make_client: ClientFactory) -> None:
     assert result["summary"]["undetermined"] is True
 
 
-@pytest.mark.parametrize("chain_id", [137, 56, 42161, 8453])
-def test_public_networks_are_still_rejected(make_client: ClientFactory, chain_id: int) -> None:
+@pytest.mark.parametrize("chain_id", [1, 137, 56, 42161, 8453])
+def test_d3_networks_are_analyzed_statically(make_client: ClientFactory, chain_id: int) -> None:
+    result = make_client().post(ANALYSES, json=body(chain_id=chain_id)).json()
+    assert result["result"] == "ANALYZED" and result["mode"] == "STATIC"
+    assert result["network"]["chain_id"] == chain_id
+    assert result["network"]["environment"] == "PUBLIC_MAINNET"
+
+
+@pytest.mark.parametrize("chain_id", [11155111, 10, 43114, 31338])
+def test_networks_outside_d3_are_rejected(make_client: ClientFactory, chain_id: int) -> None:
     result = make_client().post(ANALYSES, json=body(chain_id=chain_id)).json()
     assert (result["result"], result["reason_codes"]) == ("REJECTED", ["CHAIN_NOT_ALLOWED"])
 
 
 def test_the_catalog_lists_the_accepted_networks(make_client: ClientFactory) -> None:
     result = make_client().get("/api/v1/transactions/catalog").json()
-    assert [n["chain_id"] for n in result["networks"]] == [31337]
+    assert [n["chain_id"] for n in result["networks"]] == [31337, 1, 137, 56, 42161, 8453]

@@ -10,7 +10,7 @@ import {
 import { EXAMPLES, SAMPLE, explainCall, formatNative, groupDigits } from "../features/transaction-intelligence/content";
 import { transactionGuide } from "../features/transaction-intelligence/lina";
 import { TransactionAnalysis } from "../features/transaction-intelligence/TransactionAnalysis";
-import { jsonResponse } from "./fixtures";
+import { jsonResponse, transactionsFetch } from "./fixtures";
 
 const MAX = "115792089237316195423570985008687907853269984665640564039457584007913129639935";
 
@@ -44,9 +44,8 @@ const unlimitedApprove: AnalysisResult = {
 };
 
 function mockFetch(response: Response | Error) {
-  const fn = vi.fn<typeof fetch>();
-  if (response instanceof Error) fn.mockRejectedValue(response);
-  else fn.mockResolvedValue(response);
+  const fn = vi.fn<typeof fetch>(transactionsFetch(() =>
+    response instanceof Error ? Promise.reject(response) : Promise.resolve(response)));
   vi.stubGlobal("fetch", fn);
   return fn;
 }

@@ -148,7 +148,11 @@ def test_backend_respects_rule(rule: str) -> None:
 
 # ADR-0020: rede só no cliente de saída restrito (allowlist, SSRF, DNS rebinding). Nenhum outro
 # módulo do backend, nem domínio, aplicação ou apresentação, pode abrir conexão.
-NETWORK_ALLOWED_MODULES = frozenset({"verity.trust.infrastructure.regulatory.egress"})
+NETWORK_ALLOWED_MODULES = frozenset({
+    "verity.trust.infrastructure.regulatory.egress",
+    # ADR-0005 (emenda D3) e ADR-0020: leitura somente das redes públicas aprovadas.
+    "verity.transaction_intelligence.infrastructure.evm_rpc",
+})
 
 
 def test_backend_makes_no_network_calls_outside_the_egress_client() -> None:

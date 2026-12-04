@@ -62,3 +62,16 @@ export const emptyMessage: MessageResponse = {
 export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
+
+// GET /api/v1/transactions/networks: a tela de transações carrega a lista de redes ao abrir.
+export const LOCAL_NETWORKS = {
+  networks: [{ chain_id: 31337, name: "Anvil (rede local de teste)", native_symbol: "ETH", native_decimals: 18,
+    environment: "LOCAL_TEST", read: "LOCAL_ONLY" }],
+};
+
+/** fetch que responde a lista de redes e entrega `other` às demais chamadas. */
+export function transactionsFetch(other: () => Promise<Response>): typeof fetch {
+  return ((input: RequestInfo | URL) => String(input).endsWith("/api/v1/transactions/networks")
+    ? Promise.resolve(jsonResponse(LOCAL_NETWORKS))
+    : other()) as typeof fetch;
+}

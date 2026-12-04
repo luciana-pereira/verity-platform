@@ -1,0 +1,43 @@
+[project]
+name = "verity-evm-simulator"
+version = "0.1.0"
+description = "VERITY by OneMind - simulador EVM isolado (Anvil local, chain ID 31337; ADR-0024)"
+requires-python = ">=3.12,<3.13"
+# Mesmas versões fixadas do backend (Q-DEP-1). Nenhuma dependência nova além das já aprovadas.
+dependencies = [
+    "fastapi==0.165.0",
+    "uvicorn==0.54.0",
+    "httpx==0.28.1",
+    # Keccak-256 para EIP-55 e conferência de seletores (D-TX-DEP-1).
+    "pycryptodome==4.5.0",
+]
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+]
+[tool.uv]
+package = false
+# Carência de 7 dias para novas versões (Q-DEP-1), igual ao backend.
+exclude-newer = "2026-11-21T00:00:00Z"
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "anvil: exige o binário anvil (Foundry); sem ele, o teste é ignorado",
+]
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "N", "SIM", "RUF"]
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S603", "S607"]
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+files = ["src"]

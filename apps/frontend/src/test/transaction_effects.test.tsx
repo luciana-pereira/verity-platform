@@ -8,7 +8,7 @@ import {
   permissionText,
 } from "../features/transaction-intelligence/content";
 import { TransactionAnalysis } from "../features/transaction-intelligence/TransactionAnalysis";
-import { jsonResponse } from "./fixtures";
+import { jsonResponse, transactionsFetch } from "./fixtures";
 
 const MAX = "115792089237316195423570985008687907853269984665640564039457584007913129639935";
 
@@ -47,7 +47,7 @@ const approveWithValue: AnalysisResult = {
 afterEach(() => vi.unstubAllGlobals());
 
 async function renderResult(result: unknown) {
-  vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(result)));
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>(transactionsFetch(() => Promise.resolve(jsonResponse(result)))));
   render(<TransactionAnalysis />);
   fireEvent.change(screen.getByLabelText("Destino (to, EIP-55)"), { target: { value: SAMPLE.token } });
   fireEvent.click(screen.getByRole("button", { name: "Analisar transação" }));

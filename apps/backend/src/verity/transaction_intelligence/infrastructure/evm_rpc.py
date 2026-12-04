@@ -1,0 +1,429 @@
+"""Adaptadores de leitura EVM para redes públicas (ADR-0020; ADR-0005, emenda D3).
+
+Um adaptador independente por rede, cada um com RPC primário e opcionalmente secundário:
+- destino só por configuração do backend, HTTPS na porta 443, host em allowlist
+  (`EVM_RPC_ALLOWED_HOSTS`), sem credenciais na URL de usuário e sem proxy do ambiente;
+- todos os endereços resolvidos precisam ser públicos; a conexão vai ao endereço validado, com SNI
+  e certificado do nome original (sem nova resolução: impede DNS rebinding);
+- sem redirecionamento, limite de tamanho da resposta e timeout por pedido dentro de um prazo
+  total por consulta;
+- `eth_chainId` conferido antes de ler e de novo a cada `CHAIN_ID_TTL_SECONDS`;
+- no máximo uma nova tentativa (no secundário, se houver) e circuit breaker por endpoint;
+- só métodos de leitura em allowlist. Envio, assinatura e simulação não existem aqui.
+
+A URL configurada pode conter chave do provedor: ela nunca é registrada, devolvida nem repetida em
+mensagem de erro. Só o papel (`PRIMARY` ou `SECONDARY`) aparece fora deste módulo.
+"""
+
+from __future__ import annotations
+
+import http.client
+import ipaddress
+import json
+import logging
+import re
+import socket
+import ssl
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from enum import StrEnum
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+from verity.transaction_intelligence.application.chain_types import (
+    ChainRead,
+    ChainReadError,
+    EndpointRole,
+    OnChainReceipt,
+    OnChainTransaction,
+    ReadAvailability,
+    ReadFailure,
+)
+from verity.transaction_intelligence.domain.events import RawLog
+from verity.transaction_intelligence.domain.networks import PUBLIC_NETWORKS, Network
+
+log = logging.getLogger("verity.transaction_intelligence.evm_rpc")
+
+READ_METHODS = frozenset({
+    "eth_chainId", "eth_blockNumber", "eth_getTransactionByHash", "eth_getTransactionReceipt",
+    "eth_getCode",
+})
+# Tempos em milissegundos inteiros (o contexto não usa ponto flutuante).
+REQUEST_TIMEOUT_MS = 2500  # ADR-0020: 2 a 3 s por fonte
+LOOKUP_DEADLINE_MS = 7500  # ADR-0020: prazo global da API
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+CHAIN_ID_TTL_MS = 300_000
+BREAKER_THRESHOLD = 3
+BREAKER_COOLDOWN_MS = 30_000
+
+Clock = Callable[[], int]  # milissegundos monotônicos
+
+
+def monotonic_ms() -> int:
+    return time.monotonic_ns() // 1_000_000
+USER_AGENT = "verity-evm-reader/1"
+
+_HEX_QUANTITY = re.compile(r"0x(0|[1-9a-f][0-9a-f]*)")
+_HEX_DATA = re.compile(r"0x([0-9a-f]{2})*")
+_ADDRESS = re.compile(r"0x[0-9a-f]{40}")
+_HASH = re.compile(r"0x[0-9a-f]{64}")
+
+
+class EndpointConfigError(ValueError):
+    """Configuração inválida. A mensagem cita a variável, nunca o valor."""
+
+
+class _Transient(Exception):  # noqa: N818 - sinal interno de falha retentável
+    pass
+
+
+class _Invalid(Exception):  # noqa: N818 - resposta fora do formato
+    pass
+
+
+# ---------------------------------------------------------------- endpoints e transporte
+
+
+@dataclass(frozen=True)
+class Endpoint:
+    host: str
+    path: str  # inclui a query; pode conter a chave do provedor
+    role: EndpointRole
+
+
+def parse_endpoint(url: str, allowed_hosts: frozenset[str], role: EndpointRole,
+                   variable: str) -> Endpoint:
+    parts = urlsplit(url.strip())
+    host = (parts.hostname or "").lower()
+    if (parts.scheme != "https" or not host or host not in allowed_hosts
+            or parts.username or parts.password or parts.port not in (None, 443)
+            or parts.fragment):
+        raise EndpointConfigError(
+            f"{variable} must be an https URL on port 443 whose host is in EVM_RPC_ALLOWED_HOSTS")
+    return Endpoint(host, urlunsplit(("", "", parts.path or "/", parts.query, "")), role)
+
+
+def is_public_address(value: str) -> bool:
+    """Mesmo critério do cliente de saída regulatório (ADR-0020)."""
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return address.is_global and not address.is_multicast
+
+
+Resolver = Callable[[str, int], list[str]]
+
+
+def system_resolver(host: str, port: int) -> list[str]:
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError as error:
+        raise _Transient("resolution") from error
+    return sorted({str(info[4][0]) for info in infos})
+
+
+# Transporte: (endpoint, corpo, timeout em ms) -> (status HTTP, corpo). Os testes injetam um RPC
+# simulado; em produção é `PinnedHttpsTransport.post`.
+PostTransport = Callable[[Endpoint, bytes, int], tuple[int, bytes]]
+
+
+class _PinnedHttpsConnection(http.client.HTTPSConnection):
+    def __init__(self, host: str, address: str, timeout_ms: int) -> None:
+        super().__init__(host, 443, timeout=timeout_ms / 1000,
+                         context=ssl.create_default_context())
+        self._address = address
+
+    def connect(self) -> None:
+        raw = socket.create_connection((self._address, 443), self.timeout)
+        self.sock = self._context.wrap_socket(raw, server_hostname=self.host)  # type: ignore[attr-defined]
+
+
+class PinnedHttpsTransport:
+    def __init__(self, resolver: Resolver = system_resolver) -> None:
+        self._resolver = resolver
+
+    def post(self, endpoint: Endpoint, body: bytes, timeout_ms: int) -> tuple[int, bytes]:
+        addresses = self._resolver(endpoint.host, 443)
+        if not addresses or not all(is_public_address(a) for a in addresses):
+            raise _Invalid("address not public")
+        connection = _PinnedHttpsConnection(endpoint.host, addresses[0], timeout_ms)
+        try:
+            connection.request("POST", endpoint.path, body=body, headers={
+                "Host": endpoint.host, "User-Agent": USER_AGENT,
+                "Content-Type": "application/json", "Accept": "application/json",
+                "Accept-Encoding": "identity"})
+            response = connection.getresponse()
+            data = response.read(MAX_RESPONSE_BYTES + 1)
+            if len(data) > MAX_RESPONSE_BYTES:
+                raise _Invalid("too large")
+            return response.status, data
+        except (OSError, http.client.HTTPException, ssl.SSLError) as error:
+            raise _Transient(type(error).__name__) from error
+        finally:
+            connection.close()
+
+
+# ---------------------------------------------------------------- circuit breaker
+
+
+class BreakerState(StrEnum):
+    CLOSED = "CLOSED"
+    OPEN = "OPEN"
+    HALF_OPEN = "HALF_OPEN"
+
+
+class CircuitBreaker:
+    def __init__(self, clock: Clock, threshold: int = BREAKER_THRESHOLD,
+                 cooldown_ms: int = BREAKER_COOLDOWN_MS) -> None:
+        self._clock = clock
+        self._threshold = threshold
+        self._cooldown = cooldown_ms
+        self._failures = 0
+        self._opened_at: int | None = None
+
+    @property
+    def state(self) -> BreakerState:
+        if self._opened_at is None:
+            return BreakerState.CLOSED
+        if self._clock() - self._opened_at >= self._cooldown:
+            return BreakerState.HALF_OPEN
+        return BreakerState.OPEN
+
+    def allows(self) -> bool:
+        return self.state is not BreakerState.OPEN
+
+    def success(self) -> None:
+        self._failures = 0
+        self._opened_at = None
+
+    def failure(self) -> None:
+        self._failures += 1
+        if self.state is BreakerState.HALF_OPEN or self._failures >= self._threshold:
+            self._opened_at = self._clock()
+
+
+# ---------------------------------------------------------------- cliente por endpoint
+
+
+def _quantity(value: Any) -> int:
+    if not isinstance(value, str) or not _HEX_QUANTITY.fullmatch(value.lower()):
+        raise _Invalid("quantity")
+    return int(value, 16)
+
+
+def _data(value: Any) -> bytes:
+    if not isinstance(value, str) or not _HEX_DATA.fullmatch(value.lower()):
+        raise _Invalid("data")
+    return bytes.fromhex(value[2:])
+
+
+def _addr(value: Any) -> bytes:
+    if not isinstance(value, str) or not _ADDRESS.fullmatch(value.lower()):
+        raise _Invalid("address")
+    return bytes.fromhex(value[2:])
+
+
+class EndpointClient:
+    def __init__(self, network: Network, endpoint: Endpoint, transport: PostTransport,
+                 clock: Clock) -> None:
+        self.network = network
+        self.endpoint = endpoint
+        self._transport = transport
+        self._clock = clock
+        self.breaker = CircuitBreaker(clock)
+        self._chain_checked_at: int | None = None
+        self._next_id = 0
+
+    def call(self, method: str, params: list[Any], deadline: int) -> Any:
+        if method not in READ_METHODS:  # nenhum método de escrita, mesmo internamente
+            raise ChainReadError(ReadFailure.INVALID_RESPONSE)
+        remaining = deadline - self._clock()
+        if remaining <= 0:
+            raise _Transient("deadline")
+        self._next_id += 1
+        body = json.dumps({"jsonrpc": "2.0", "id": self._next_id, "method": method,
+                           "params": params}).encode()
+        status, raw = self._transport(self.endpoint, body, min(REQUEST_TIMEOUT_MS, remaining))
+        if status == 429 or status >= 500:
+            raise _Transient(f"http {status}")
+        if status != 200:  # inclui 3xx: redirecionamento não é seguido
+            raise _Invalid(f"http {status}")
+        try:
+            payload = json.loads(raw)
+        except ValueError as error:
+            raise _Invalid("json") from error
+        if not isinstance(payload, dict) or payload.get("id") != self._next_id:
+            raise _Invalid("envelope")
+        if payload.get("error") is not None:
+            raise _Transient("rpc error")
+        if "result" not in payload:
+            raise _Invalid("result")
+        return payload["result"]
+
+    def ensure_chain(self, deadline: int) -> None:
+        now = self._clock()
+        if self._chain_checked_at is not None and now - self._chain_checked_at \
+                < CHAIN_ID_TTL_MS:
+            return
+        if _quantity(self.call("eth_chainId", [], deadline)) != self.network.chain_id:
+            self._chain_checked_at = None
+            raise ChainReadError(ReadFailure.CHAIN_ID_MISMATCH)
+        self._chain_checked_at = now
+
+    def read(self, tx_hash: bytes, deadline: int) -> ChainRead | None:
+        started = self._clock()
+        self.ensure_chain(deadline)
+        hex_hash = "0x" + tx_hash.hex()
+        raw_tx = self.call("eth_getTransactionByHash", [hex_hash], deadline)
+        if raw_tx is None:
+            return None
+        tx = _transaction(raw_tx, hex_hash)
+        raw_receipt = self.call("eth_getTransactionReceipt", [hex_hash], deadline)
+        receipt = None if raw_receipt is None else _receipt(raw_receipt, hex_hash)
+        code_size = None
+        if tx.to is not None:
+            code = _data(self.call("eth_getCode", ["0x" + tx.to.hex(), "latest"], deadline))
+            code_size = len(code)
+        latest = _quantity(self.call("eth_blockNumber", [], deadline))
+        return ChainRead(transaction=tx, receipt=receipt, destination_code_size=code_size,
+                         latest_block=latest, role=self.endpoint.role, attempts=1,
+                         duration_ms=max(0, self._clock() - started))
+
+
+def _transaction(raw: Any, expected_hash: str) -> OnChainTransaction:
+    if not isinstance(raw, dict) or str(raw.get("hash", "")).lower() != expected_hash.lower():
+        raise _Invalid("tx hash")  # o provedor devolveu outra transação
+    to = raw.get("to")
+    block = raw.get("blockNumber")
+    return OnChainTransaction(
+        sender=_addr(raw.get("from")), to=None if to is None else _addr(to),
+        value=_quantity(raw.get("value")), data=_data(raw.get("input")),
+        nonce=_quantity(raw.get("nonce")), block_number=None if block is None
+        else _quantity(block))
+
+
+def _receipt(raw: Any, expected_hash: str) -> OnChainReceipt:
+    if not isinstance(raw, dict) or \
+            str(raw.get("transactionHash", "")).lower() != expected_hash.lower():
+        raise _Invalid("receipt hash")
+    status = _quantity(raw.get("status"))
+    if status not in (0, 1):
+        raise _Invalid("status")
+    logs = []
+    for entry in raw.get("logs") or []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("topics"), list):
+            raise _Invalid("log")
+        topics = []
+        for topic in entry["topics"]:
+            if not isinstance(topic, str) or not _HASH.fullmatch(topic.lower()):
+                raise _Invalid("topic")
+            topics.append(bytes.fromhex(topic[2:]))
+        logs.append(RawLog(_addr(entry.get("address")), tuple(topics), _data(entry.get("data"))))
+    return OnChainReceipt(succeeded=status == 1, block_number=_quantity(raw.get("blockNumber")),
+                          gas_used=_quantity(raw.get("gasUsed")), logs=tuple(logs))
+
+
+# ---------------------------------------------------------------- adaptador por rede
+
+
+class NetworkReader:
+    """Adaptador independente de uma rede: falha aqui não afeta as outras."""
+
+    def __init__(self, network: Network, clients: list[EndpointClient],
+                 clock: Clock) -> None:
+        self.network = network
+        self._clients = clients
+        self._clock = clock
+
+    def availability(self) -> ReadAvailability:
+        if not self._clients:
+            return ReadAvailability.NOT_CONFIGURED
+        if not any(c.breaker.allows() for c in self._clients):
+            return ReadAvailability.TEMPORARILY_UNAVAILABLE
+        return ReadAvailability.AVAILABLE
+
+    def read_transaction(self, tx_hash: bytes) -> ChainRead | None:
+        if not self._clients:
+            raise ChainReadError(ReadFailure.NOT_CONFIGURED)
+        open_clients = [c for c in self._clients if c.breaker.allows()]
+        if not open_clients:
+            raise ChainReadError(ReadFailure.CIRCUIT_OPEN)
+        # Primeira tentativa no primeiro endpoint liberado; no máximo UMA nova tentativa, no
+        # outro endpoint se houver, senão no mesmo.
+        plan = [open_clients[0], open_clients[1] if len(open_clients) > 1 else open_clients[0]]
+        deadline = self._clock() + LOOKUP_DEADLINE_MS
+        last = ReadFailure.UNAVAILABLE
+        for attempt, client in enumerate(plan, start=1):
+            started = self._clock()
+            try:
+                result = client.read(tx_hash, deadline)
+            except _Transient:
+                client.breaker.failure()
+                last = ReadFailure.UNAVAILABLE
+                outcome = "TRANSIENT"
+            except _Invalid:
+                client.breaker.failure()
+                last = ReadFailure.INVALID_RESPONSE
+                outcome = "INVALID"
+            except ChainReadError as error:
+                client.breaker.failure()
+                last = error.failure
+                outcome = error.failure.value
+            else:
+                client.breaker.success()
+                log.info("evm_read network=%s role=%s attempt=%d outcome=OK duration_ms=%d",
+                         self.network.key, client.endpoint.role.value, attempt,
+                         self._clock() - started)
+                if result is None:
+                    return None
+                return replace(result, attempts=attempt)
+            log.warning("evm_read network=%s role=%s attempt=%d outcome=%s duration_ms=%d",
+                        self.network.key, client.endpoint.role.value, attempt, outcome,
+                        self._clock() - started)
+            if self._clock() >= deadline:
+                break
+        raise ChainReadError(last)
+
+
+class MultiChainReader:
+    """Implementa `ChainReaderPort`: um `NetworkReader` por rede pública da D3."""
+
+    def __init__(self, readers: Mapping[int, NetworkReader]) -> None:
+        self._readers = dict(readers)
+
+    def availability(self, chain_id: int) -> ReadAvailability:
+        reader = self._readers.get(chain_id)
+        return ReadAvailability.NOT_CONFIGURED if reader is None else reader.availability()
+
+    def read_transaction(self, chain_id: int, tx_hash: bytes) -> ChainRead | None:
+        reader = self._readers.get(chain_id)
+        if reader is None:
+            raise ChainReadError(ReadFailure.NOT_CONFIGURED)
+        return reader.read_transaction(tx_hash)
+
+
+def build_chain_reader(urls: Mapping[str, tuple[str | None, str | None]],
+                       allowed_hosts: frozenset[str],
+                       transport: PostTransport | None = None,
+                       clock: Clock = monotonic_ms) -> MultiChainReader:
+    """`urls`: chave da rede (`ETHEREUM`, ...) para (primário, secundário). Rede sem primário
+    fica `NOT_CONFIGURED`; secundário sem primário é erro de configuração."""
+    transport = transport or PinnedHttpsTransport().post
+    readers: dict[int, NetworkReader] = {}
+    for network in PUBLIC_NETWORKS:
+        primary, secondary = urls.get(network.key, (None, None))
+        if not primary and secondary:
+            raise EndpointConfigError(
+                f"EVM_RPC_{network.key}_SECONDARY requires EVM_RPC_{network.key}_PRIMARY")
+        clients = []
+        for value, role in ((primary, EndpointRole.PRIMARY), (secondary, EndpointRole.SECONDARY)):
+            if value:
+                endpoint = parse_endpoint(value, allowed_hosts, role,
+                                          f"EVM_RPC_{network.key}_{role.value}")
+                clients.append(EndpointClient(network, endpoint, transport, clock))
+        readers[network.chain_id] = NetworkReader(network, clients, clock)
+    return MultiChainReader(readers)

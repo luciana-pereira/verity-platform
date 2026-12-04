@@ -1,0 +1,11 @@
+# Lista de permissão: só o que a imagem usa.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!contracts/DemoToken.sol
+!src
+!tests
+**/__pycache__
+**/*.pyc
+**/.venv

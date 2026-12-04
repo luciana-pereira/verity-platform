@@ -178,6 +178,21 @@ export async function postJson<T>(path: string, body: unknown, isValid: (value: 
   return parsed;
 }
 
+export async function getJson<T>(path: string, isValid: (value: unknown) => value is T): Promise<T> {
+  const response = await request(path);
+  if (response.status === 429) {
+    throw new RateLimitedError(parseRetryAfter(response));
+  }
+  if (!response.ok) {
+    throw new ServiceUnavailableError(response.status);
+  }
+  const parsed = await readJson(response);
+  if (!isValid(parsed)) {
+    throw new ServiceUnavailableError(response.status);
+  }
+  return parsed;
+}
+
 export function verifyIdentifier(inputType: InputType, value: string): Promise<VerificationResponse> {
   return postJson("/api/v1/verifications", { input_type: inputType, value }, isVerification);
 }

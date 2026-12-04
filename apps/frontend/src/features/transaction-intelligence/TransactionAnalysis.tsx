@@ -3,7 +3,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { RateLimitedError } from "../../api";
 import { Lina } from "../../components/Lina";
-import { type AnalysisResponse, type AnalysisResult, type Finding, analyzeTransaction } from "./api";
+import { type AnalysisResponse, type AnalysisResult, type Finding, type NetworkInfo, analyzeTransaction, fetchNetworks } from "./api";
 import {
   CHAIN_ID,
   EXAMPLES,
@@ -23,6 +23,10 @@ import {
   permissionText,
 } from "./content";
 import { type TransactionLinaContext, transactionGuide } from "./lina";
+import { OnChainLookup } from "./OnChainLookup";
+import { classifyRisk } from "./risk";
+import { SimulationPanel } from "./SimulationPanel";
+import type { SimTx } from "./simulator";
 
 type State =
   | { kind: "idle" }
@@ -50,6 +54,7 @@ function AnalysisCard({ result }: { result: AnalysisResult }) {
   const permissions = result.permissions ?? [];
   const movements = result.movements ?? [];
   const { transaction } = result;
+  const risk = classifyRisk(result);
   const nativeValue = transaction.value_display && transaction.value_unit
     ? formatAmount({ raw: transaction.value, display: transaction.value_display, unit: transaction.value_unit })
     : formatNative(transaction.value);
@@ -60,6 +65,10 @@ function AnalysisCard({ result }: { result: AnalysisResult }) {
         <span className={`state-badge tx-summary-${summary.toLowerCase()}`}>{LEVEL_LABEL[summary]}</span>
       </header>
       <p className="state-text">{explainCall(result)}</p>
+      <section className={`tx-risk tx-risk-${risk.level === "PERIGO" ? "danger" : risk.level === "ATENÇÃO" ? "attention" : "low"}`} aria-label="Classificação de risco">
+        <p><strong>Classificação de risco: {risk.level}</strong> (análise estática, regras v{result.ruleset_version})</p>
+        <ul className="reason-list">{risk.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+      </section>
       {result.summary.undetermined && (
         <p className="tx-undetermined">
           Parte da análise não pôde ser feita ({result.summary.not_evaluated.length} regras não avaliadas). O que não foi avaliado não conta a favor da transação.
@@ -101,7 +110,7 @@ function AnalysisCard({ result }: { result: AnalysisResult }) {
         <div><dt>Analisado em</dt><dd>{new Date(result.checked_at).toLocaleString("pt-BR")}</dd></div>
       </dl>
       {result.simulation === "SIMULATION_UNAVAILABLE" && (
-        <p className="tx-undetermined">Simulação pedida, mas indisponível: nesta versão não há simulador, e nenhum resultado é inferido.</p>
+        <p className="tx-undetermined">Simulação pedida, mas a API principal não executa transações: nenhum resultado é inferido. A execução sintética fica no painel "Executar na EVM local de demonstração", quando o simulador está configurado.</p>
       )}
 
       <h4>Riscos identificados: regras acionadas ({triggered.length})</h4>
@@ -137,6 +146,15 @@ export function TransactionAnalysis() {
   const [value, setValue] = useState("0");
   const [data, setData] = useState("0x");
   const [simulate, setSimulate] = useState(false);
+  const [chainId, setChainId] = useState<number>(CHAIN_ID);
+  const [networks, setNetworks] = useState<NetworkInfo[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    // Sem a lista, só a rede local de teste continua selecionável; nada é inferido.
+    fetchNetworks().then((list) => { if (active) setNetworks(list.networks); }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
   const [state, setState] = useState<State>({ kind: "idle" });
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -148,6 +166,7 @@ export function TransactionAnalysis() {
     const example = EXAMPLES.find((e) => e.id === id);
     if (!example) return;
     setSender(SAMPLE.sender);
+    setChainId(CHAIN_ID);
     setTo(example.to);
     setValue(example.value);
     setData(example.data);
@@ -156,13 +175,11 @@ export function TransactionAnalysis() {
 
   const canSubmit = sender.trim() !== "" && to.trim() !== "" && state.kind !== "loading";
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!canSubmit) return;
+  async function analyze(tx: { from: string; to: string; value: string; data: string }, wantSimulation: boolean, chain: number = chainId) {
     setState({ kind: "loading" });
     try {
       const response = await analyzeTransaction({
-        chain_id: CHAIN_ID, from: sender.trim(), to: to.trim(), value: value.trim(), data: data.trim(), simulate,
+        chain_id: chain, from: tx.from.trim(), to: tx.to.trim(), value: tx.value.trim(), data: tx.data.trim(), simulate: wantSimulation,
       });
       setState({ kind: "done", response });
     } catch (error) {
@@ -170,14 +187,32 @@ export function TransactionAnalysis() {
     }
   }
 
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSubmit) return;
+    await analyze({ from: sender, to, value, data }, simulate);
+  }
+
+  function analyzeScenario(tx: SimTx) {
+    setSender(tx.from);
+    setTo(tx.to);
+    setValue(tx.value);
+    setData(tx.data);
+    setSimulate(false);
+    setChainId(tx.chain_id);
+    void analyze(tx, false, tx.chain_id);
+  }
+
   const guide = transactionGuide(state as TransactionLinaContext);
 
   return (
+    <>
     <section className="verify-card" id="transacao" aria-labelledby="tx-title">
       <h2 id="tx-title">Analisar uma transação</h2>
       <p>
-        Cole os dados de uma transação da <strong>rede local de teste (chain ID {CHAIN_ID})</strong> para ver o que ela autoriza antes de assinar.
-        A análise é estática: lê os dados, não executa nada e não se conecta a nenhuma rede.
+        Cole os dados de uma transação para ver o que ela autoriza antes de assinar. Escolha a rede: a rede local de teste
+        (chain ID {CHAIN_ID}) ou uma das redes públicas aceitas. A análise é estática: lê os dados colados, não executa nada,
+        não se conecta à rede e não assina nem envia transações.
       </p>
       <div className="tx-examples" role="group" aria-label="Exemplos sintéticos">
         {EXAMPLES.map((example) => (
@@ -185,6 +220,14 @@ export function TransactionAnalysis() {
         ))}
       </div>
       <form onSubmit={submit} noValidate>
+        <label htmlFor="tx-network">Rede</label>
+        <select id="tx-network" value={chainId} onChange={(e) => setChainId(Number(e.target.value))}>
+          {(networks.length > 0 ? networks : [{ chain_id: CHAIN_ID, name: "Anvil (rede local de teste)", environment: "LOCAL_TEST" }]).map((n) => (
+            <option key={n.chain_id} value={n.chain_id}>
+              {n.name} (chain ID {n.chain_id}){n.environment === "LOCAL_TEST" ? " — teste" : ""}
+            </option>
+          ))}
+        </select>
         <label htmlFor="tx-from">Remetente (from, EIP-55)</label>
         <input id="tx-from" className="tx-mono" value={sender} autoComplete="off" spellCheck={false} onChange={(e) => setSender(e.target.value)} />
         <label htmlFor="tx-to">Destino (to, EIP-55)</label>
@@ -194,7 +237,7 @@ export function TransactionAnalysis() {
         <label htmlFor="tx-data">Dados da chamada (calldata, hexadecimal com 0x)</label>
         <textarea id="tx-data" className="tx-mono" rows={3} value={data} spellCheck={false} onChange={(e) => setData(e.target.value)} />
         <label className="tx-check">
-          <input type="checkbox" checked={simulate} onChange={(e) => setSimulate(e.target.checked)} /> Pedir simulação (indisponível nesta versão)
+          <input type="checkbox" checked={simulate} onChange={(e) => setSimulate(e.target.checked)} /> Pedir simulação à API principal (ela não executa transações; use o painel de demonstração abaixo)
         </label>
         <button className="primary-button" type="submit" disabled={!canSubmit}>
           {state.kind === "loading" ? "Analisando…" : "Analisar transação"}
@@ -230,5 +273,8 @@ export function TransactionAnalysis() {
         {state.kind === "done" && state.response.result === "ANALYZED" && <AnalysisCard result={state.response} />}
       </div>
     </section>
+    <OnChainLookup networks={networks} />
+    <SimulationPanel onAnalyze={analyzeScenario} />
+    </>
   );
 }

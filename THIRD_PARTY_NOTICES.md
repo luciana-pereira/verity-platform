@@ -82,6 +82,12 @@ Versões, hashes e origem (PyPI) em `apps/backend/uv.lock` (Q-DEP-1, Q-DEP-3, Q-
 
 **PostgreSQL (ADR-0018).** O `psycopg` 3 e o `psycopg-binary` (LGPL-3.0-only) são usados como bibliotecas, sem modificação. O wheel binário embute `libpq` (PostgreSQL License) e as bibliotecas que ela carrega (OpenSSL, Kerberos, LDAP e outras), cada uma com a licença do próprio projeto; os textos estão nos metadados do pacote instalado (`dist-info/licenses`). Quem redistribuir a imagem do backend deve manter esses avisos. O código-fonte do psycopg está em https://github.com/psycopg/psycopg. `tzdata` só é instalado no Windows (dependência condicional do psycopg); a licença informada é a do projeto, sem verificação por instalação local. O `packaging` do backend voltou da 26.4 para a 26.3 porque a 26.4 foi publicada depois da data de corte `exclude-newer` do projeto (Q-DEP-1); é dependência só de desenvolvimento.
 
+## Simulador EVM isolado (`apps/evm-simulator`, ADR-0024)
+- **Anvil (Foundry 1.5.1-stable)**, MIT OR Apache-2.0, https://github.com/foundry-rs/foundry. O binário vem da imagem `ghcr.io/foundry-rs/foundry@sha256:043752653d5be351c71709091b3db97c4421c907eb40ea294195e7f532aadf46` e **vai na imagem do simulador** (componente incorporado, licença permissiva).
+- **solc 0.8.28** (compilador Solidity), GPL-3.0, imagem `ethereum/solc@sha256:b3b83d65e1eae916b58e0c19b9051afa7ffc93e00f8210196639dee794a2a98a`. É **ferramenta de build**: compila `contracts/DemoToken.sol` num estágio separado e não vai para a imagem final. Só o bytecode gerado entra. Declarado conforme o esclarecimento de 03/12/2026 sobre ferramentas de compilação.
+- `DemoToken.sol`: código próprio, MIT.
+- Dependências Python: as mesmas versões e licenças já listadas para o backend (`fastapi`, `uvicorn`, `httpx`, `pycryptodome` e transitivas), fixadas em `apps/evm-simulator/uv.lock`; `pytest`, `ruff` e `mypy` só no estágio de teste.
+
 ## Dependências Python do Offline Signer
 Versões, hashes e origem (PyPI) em `signer/uv.lock`, mesmas versões fixadas do backend (Q-DEP-1, Q-DEP-3). Instaladas pelo `uv` a partir do lock, fora do repositório.
 

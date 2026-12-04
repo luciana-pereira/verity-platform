@@ -1,5 +1,5 @@
 # ADR-0020: Adaptadores de inteligência externa isolados do núcleo determinístico
-- Status: Proposed (princípio aprovado como D2 em 2026-12-02; detalhes a aceitar na primeira implementação)
+- Status: Accepted (2026-12-04, pela responsável pelo produto, na primeira implementação: adaptadores EVM de leitura; princípio aprovado como D2 em 2026-12-02)
 - Data: 2026-12-02
 
 ## Contexto
@@ -50,3 +50,15 @@ A interface avisa, de forma clara, que o domínio informado é consultado em fon
 - O teste de arquitetura atual precisa ser alterado de propósito, com revisão, junto com a primeira fonte.
 - Cada fonte nova traz custo de manutenção (termos, limites, mudanças de formato).
 - A latência passa a depender de terceiros; por isso o deadline, o cache e o resultado parcial fazem parte do contrato.
+
+## Nota — 2026-12-04 (aceitação e primeira implementação: leitura EVM)
+- Implementado em `apps/backend/src/verity/transaction_intelligence/infrastructure/evm_rpc.py`, autorizado no teste de arquitetura a abrir conexão (junto com o cliente regulatório já existente).
+- Um `NetworkReader` por rede da D3 e um `EndpointClient` por endpoint (primário e secundário opcional). Destino só por `EVM_RPC_<REDE>_PRIMARY` e `EVM_RPC_<REDE>_SECONDARY`, com host obrigatoriamente em `EVM_RPC_ALLOWED_HOSTS`.
+- **Transporte.** HTTPS na porta 443, sem credencial de usuário na URL e sem proxy do ambiente. Todos os endereços resolvidos precisam ser públicos; a conexão vai ao endereço validado, com SNI e verificação do certificado do nome original. Não há redirecionamento, e a resposta tem no máximo 2 MiB.
+- **Tempos e tentativas.** O timeout é de 2,5 s por pedido, dentro de um prazo de 7,5 s por consulta. Há no máximo uma nova tentativa, no secundário quando existe. Cada endpoint tem um circuit breaker: ele abre depois de 3 falhas e libera uma tentativa depois de 30 s.
+- **Rede conferida.** `eth_chainId` é conferido antes de ler e de novo a cada 5 minutos. Divergência recusa o endpoint (`RPC_CHAIN_ID_MISMATCH`).
+- **Leitura.** Os métodos estão em allowlist (`eth_chainId`, `eth_blockNumber`, `eth_getTransactionByHash`, `eth_getTransactionReceipt`, `eth_getCode`). Não existe método de escrita, assinatura ou simulação.
+- **Resposta.** O hash devolvido pelo provedor precisa ser o pedido, e todos os campos são validados antes do uso.
+- **Segredo.** A URL configurada é segredo: não aparece em log, erro nem resposta. Só o papel do endpoint (primário ou secundário) é exposto.
+- **Limite.** A VERITY confia no provedor configurado; ela confere a rede e o formato, não o consenso. Isso é declarado em toda resposta (`RPC_PROVIDER_IS_TRUSTED`).
+- **Pendente:** os adaptadores RDAP, DNS, listas de ameaças e ABI pública deste ADR.

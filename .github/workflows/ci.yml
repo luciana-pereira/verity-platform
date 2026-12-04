@@ -52,6 +52,9 @@ jobs:
           --health-retries 12
     env:
       VERITY_TEST_POSTGRES_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/postgres
+      # ADR-0005 (emenda D3): os adaptadores de rede são testados contra um Anvil local que se
+      # apresenta como chain ID 1, e contra RPC simulado. Nenhum teste fala com rede pública.
+      VERITY_TEST_EVM_RPC_URL: http://127.0.0.1:18545
     defaults:
       run:
         working-directory: apps/backend
@@ -74,6 +77,11 @@ jobs:
       - name: Ambiente do Offline Signer para o teste de checkpoint
         run: uv sync --frozen --no-build
         working-directory: signer
+      - name: Anvil local (chain ID 1, contas sintéticas) para os testes do adaptador EVM
+        run: >-
+          docker run -d --rm --name verity-anvil -p 127.0.0.1:18545:8545 --entrypoint anvil
+          ghcr.io/foundry-rs/foundry@sha256:043752653d5be351c71709091b3db97c4421c907eb40ea294195e7f532aadf46
+          --host 0.0.0.0 --chain-id 1 --silent
       - run: uv run --frozen pytest
       - name: Vulnerabilidades conhecidas nas dependências
         run: |
@@ -142,3 +150,24 @@ jobs:
         working-directory: signer
       - name: Constrói a imagem e a exercita contra um PostgreSQL real
         run: bash scripts/smoke-image.sh
+
+  evm-simulator:
+    name: Simulador EVM (Anvil real, chain ID 31337)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # O solc e o Anvil vêm de imagens fixadas por digest no Dockerfile. Os testes rodam dentro
+      # do container, sem rede, contra um Anvil real no loopback; nada vai a rede pública.
+      - name: Constrói a imagem de teste do simulador
+        run: docker build --target test -t verity-evm-simulator:test apps/evm-simulator
+      - name: Testes de integração (API + Anvil real), sem rede
+        run: docker run --rm --network none verity-evm-simulator:test
+      - name: Ruff e mypy do simulador
+        run: >-
+          docker run --rm --network none -v "$PWD/apps/evm-simulator:/w:ro" -w /w
+          verity-evm-simulator:test
+          sh -c 'ruff check --no-cache src tests && mypy --cache-dir /tmp/mypy src'
+      - name: Constrói a imagem de execução (a mesma que seria publicada)
+        run: docker build --target runtime -t verity-evm-simulator:runtime apps/evm-simulator

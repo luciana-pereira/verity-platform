@@ -1,7 +1,8 @@
-"""Caso de uso UC-TX-01: análise estática de uma transação sintética.
+"""Caso de uso UC-TX-01: análise estática de uma transação.
 
-Não há simulador nesta versão: um pedido de simulação resulta em `SIMULATION_UNAVAILABLE`
-(R-TX-020) sem tentar conexão, que é o comportamento exigido na demo pública (FR-TX-14).
+A API principal não executa transações: um pedido de simulação resulta em
+`SIMULATION_UNAVAILABLE` (R-TX-020) sem tentar conexão (FR-TX-14). A execução sintética fica no
+simulador isolado (ADR-0024); a leitura de redes públicas, em `chain_reading.py` (ADR-0020).
 """
 
 from verity.transaction_intelligence.domain.catalog import ABI_CATALOG_VERSION, PROFILES
@@ -12,6 +13,7 @@ from verity.transaction_intelligence.domain.model import (
     AnalysisMode,
     Limitation,
     SimulationStatus,
+    TransactionInput,
 )
 from verity.transaction_intelligence.domain.networks import network_for
 from verity.transaction_intelligence.domain.ports import Keccak256Port
@@ -27,8 +29,12 @@ class AnalyzeTransaction:
                 simulate: bool) -> Analysis:
         """Lança `TransactionRejectedError` quando a entrada falha nos passos 2 a 5 do design §4."""
         tx = validate(chain_id, sender, to, value, data, self._keccak)
+        return self.analyze_input(tx, simulate=simulate)
+
+    def analyze_input(self, tx: TransactionInput, *, simulate: bool = False) -> Analysis:
+        """Análise de uma transação já validada (entrada do usuário ou lida da rede)."""
         network = network_for(tx.chain_id)
-        if network is None:  # validate já recusou; defesa em profundidade
+        if network is None:  # validate e a consulta já recusaram; defesa em profundidade
             raise AssertionError("chain accepted without network")
         call = decode(tx)
         findings = evaluate(tx, call, simulate)
