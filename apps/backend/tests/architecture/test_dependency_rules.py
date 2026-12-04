@@ -152,6 +152,9 @@ NETWORK_ALLOWED_MODULES = frozenset({
     "verity.trust.infrastructure.regulatory.egress",
     # ADR-0005 (emenda D3) e ADR-0020: leitura somente das redes públicas aprovadas.
     "verity.transaction_intelligence.infrastructure.evm_rpc",
+    # ADR-0008 e ADR-0020 (emendas de 2026-12-04): único adaptador do provedor de IA (Gemini),
+    # usado só pelo resumo explicativo opcional.
+    "verity.trust.infrastructure.gemini_summary",
 })
 
 
@@ -223,7 +226,10 @@ def test_backend_source_never_handles_private_keys() -> None:
         assert not [m for m in PRIVATE_KEY_MARKERS if m.lower() in text.lower()], path.name
 
 
+# SDKs de LLM seguem proibidos em todo o backend, inclusive os do Google: o adaptador do Gemini
+# usa só a biblioteca padrão (ADR-0020, emenda de 2026-12-04).
 LLM_AND_RESOLVERS = ("openai", "anthropic", "transformers", "langchain", "llama_cpp",
+                     "google", "vertexai",
                      "dns", "dnspython", "whois", "tldextract")
 
 
@@ -321,3 +327,30 @@ def test_the_incident_projection_is_written_only_by_its_consumer() -> None:
                if "TrustActiveIncidentRow" in m.path.read_text(encoding="utf-8")}
     assert writers == {"verity.trust.infrastructure.orm",
                        "verity.trust.infrastructure.incident_events"}
+
+
+# ------------------------------------------------- resumo opcional por IA (ADR-0008, emenda)
+
+GEMINI_ADAPTER = "verity.trust.infrastructure.gemini_summary"
+
+
+def test_only_the_gemini_adapter_knows_the_provider_endpoint_and_credential_header() -> None:
+    markers = ("generativelanguage.googleapis.com", "x-goog-api-key", "generateContent")
+    owners = {m.name for m in SOURCE
+              if any(marker in m.path.read_text(encoding="utf-8") for marker in markers)}
+    assert owners == {GEMINI_ADAPTER}
+
+
+def test_the_summary_domain_and_application_never_touch_network_or_llm_libraries() -> None:
+    names = {"verity.trust.domain.evidence_summary", "verity.trust.application.evidence_summary",
+             "verity.trust.application.ports", "verity.trust.presentation.summary_api"}
+    modules = [m for m in SOURCE if m.name in names]
+    assert len(modules) == len(names)
+    for module in modules:
+        assert _hits(module, NETWORK + LLM_AND_RESOLVERS + ("ssl",)) == [], module.name
+        assert not [i for i in module.imports if i.startswith(GEMINI_ADAPTER)], module.name
+
+
+def test_only_the_composition_root_wires_the_gemini_adapter() -> None:
+    importers = {m.name for m in SOURCE if any(i.startswith(GEMINI_ADAPTER) for i in m.imports)}
+    assert importers == {COMPOSITION_ROOT}

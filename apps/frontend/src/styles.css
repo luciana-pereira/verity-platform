@@ -396,6 +396,11 @@ textarea { resize: vertical; min-height: 7rem; }
 /* ---------- Resultados ---------- */
 .results { margin-top: 1.5rem; }
 .lina-guide { display: flex; align-items: flex-end; gap: 1rem; }
+/* Resumo opcional por IA: separado da fala da Lina e identificado em texto, não só por cor. */
+.ai-summary { margin: 0.75rem 0; padding: 0.75rem 1rem; border: 2px dashed var(--border-strong); border-radius: 10px; }
+.ai-summary-label { font-weight: 600; margin: 0 0 0.25rem; }
+.ai-summary-notice { font-size: var(--text-sm); margin: 0 0 0.5rem; }
+.ai-badge { display: inline-block; padding: 0 0.4rem; border: 1px solid currentColor; border-radius: 6px; font-size: var(--text-sm); }
 .speech {
   position: relative; flex: 1; margin: 0 0 1.5rem; padding: 0.85rem 1rem; border-radius: 14px;
   background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow);
