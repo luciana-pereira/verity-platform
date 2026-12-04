@@ -173,6 +173,15 @@ Não usar LLM para decidir autenticidade, risco, fraude ou segurança. O MVP nã
 
 Detalhes em `docs/operations/lina-ai-summary.md`.
 
+**Atualização de 2026-12-04 (ADR-0027, Fases 3 e 4):** o chat da Lina pode conversar pelo Gemini, com ativação própria (`LINA_CHAT_AI_ENABLED`) e desligado por padrão.
+- **Memória:** histórico curto só em memória.
+- **Privacidade:** dados pessoais detectados são removidos antes do envio.
+- **Saída:** a resposta é validada e rotulada como IA.
+- **Contexto das análises:** a conversa pode receber a projeção autorizada da última análise determinística feita na tela, referenciada por identificador opaco e presa à conversa.
+- **Autoridade:** a Lina só explica. Estado, risco, motivos e evidências continuam vindo só do motor determinístico.
+
+Detalhes em `docs/operations/lina-conversational.md`.
+
 ## 13. Observabilidade e qualidade
 
 - `request_id`/correlation ID em chamadas e eventos.

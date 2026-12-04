@@ -59,3 +59,29 @@ Os modelos disponíveis e os limites por minuto dependem da conta e podem mudar.
 3. Confira com uma pergunta simples no chat. O rótulo "Resposta gerada por IA" indica que a conversa está ligada; o aviso de indisponibilidade indica falha do provedor.
 
 Para desligar, remova `LINA_CHAT_AI_ENABLED` ou use `false`. Não há migração nem dado a apagar.
+
+## Contexto das análises (Fase 4)
+Com a conversa por IA ligada, a Lina pode explicar a última análise feita na tela: verificação de canal, verificação de mensagem, análise de transação ou consulta de transação publicada, com o Sourcify quando houver.
+
+**Como funciona:**
+- A resposta da análise ganha `analysis_context_id`, um identificador opaco. Com a IA desligada, esse campo não existe e as respostas ficam iguais às anteriores.
+- A tela da Lina mostra "Perguntar sobre a análise atual" e sugestões próprias para o tipo de análise. A pessoa pode desmarcar a opção e conversar sem contexto.
+- O chat envia só o identificador. O backend entrega ao modelo a projeção autorizada:
+  - estados, motivos, sinais, regras e níveis;
+  - permissões, movimentos e função;
+  - status on-chain, confirmações e tipos de evento;
+  - status e correspondência do Sourcify.
+- **Nunca entram na projeção:** o valor consultado, o texto da mensagem, os hosts, os endereços e os hashes.
+- `context_status` na resposta do chat:
+  - `ATTACHED`: análise em uso;
+  - `NONE`: sem análise; a Lina diz isso e pede para executar a análise;
+  - `UNAVAILABLE`: o contexto expirou, é desconhecido ou pertence a outra conversa;
+  - `DISABLED`: IA desligada.
+
+**Retenção:** só em memória, por até 30 minutos, com no máximo 1000 contextos por processo. Cada contexto fica preso à primeira conversa que o usa.
+
+**Autoridade:** a Lina só explica. Estado, classificação, nível de risco, motivos e evidências continuam sendo os da VERITY, exibidos na tela da análise.
+
+**Fora do contexto nesta branch:** gás, taxas e bloco do Blockchain Reader (ADR-0026), que estão em outra branch ainda não integrada.
+
+**Ativação:** nenhuma variável nova. Vale a mesma ativação dupla (`GEMINI_*` válido e `LINA_CHAT_AI_ENABLED=true`).

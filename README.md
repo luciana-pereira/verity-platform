@@ -437,6 +437,11 @@ Com `LINA_CHAT_AI_ENABLED=true` e o Gemini da seção anterior configurado, o ch
 - **Sem IA ou com falha:** o chat responde pelo catálogo revisado, com aviso.
 - **Sem decisões:** pedidos para decidir autenticidade ou segurança continuam recusados sem consultar o modelo.
 
+- **Contexto das análises (Fase 4):** com a IA ligada, a Lina explica a última verificação, análise de transação ou consulta on-chain feita na tela.
+  - Ela usa só uma projeção autorizada do resultado determinístico, guardada no servidor por 30 minutos e presa à conversa.
+  - Sem valores consultados, endereços ou hashes.
+  - Ela não altera nem substitui o resultado.
+
 Detalhes, limites e privacidade: `docs/operations/lina-conversational.md`.
 
 ### Incidentes em modo público (ADR-0025, proposto; desligado por padrão)

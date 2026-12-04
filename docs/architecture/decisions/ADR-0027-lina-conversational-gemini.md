@@ -53,3 +53,36 @@ A diferença decisiva é o conteúdo enviado. O resumo envia só códigos enumer
   - `tests/integration/test_lina_conversation_api.py`;
   - `tests/architecture/test_dependency_rules.py::test_lina_chat_reaches_the_provider_only_through_the_existing_port`;
   - `apps/frontend/src/test/lina_chat.test.tsx`.
+
+## Emenda — 2026-12-04 (Fase 4: contexto das análises)
+Decisão da responsável pelo produto. A Lina passa a explicar uma análise real já executada pelo VERITY. Ela não executa verificações próprias e não altera nenhum resultado.
+
+1. **Origem do contexto.** Com a conversa por IA ligada (item 2), as rotas `POST /api/v1/verifications`, `/verifications/message`, `/transactions/analyses` e `/transactions/lookups` entregam a própria resposta determinística a um publicador.
+   - O publicador é injetado só pela raiz de composição; Trust e Transaction Intelligence não importam a Lina, e um teste de arquitetura garante isso.
+   - Ele guarda em memória uma projeção autorizada e devolve um `analysis_context_id` aleatório na resposta da análise.
+   - Com a IA desligada, nada é guardado e as respostas das análises ficam idênticas às anteriores.
+2. **Projeção por allowlist** (`lina_chat/domain/analysis_context.py`):
+   - entram estados, motivos, sinais, regras acionadas e não avaliadas, nível mais alto, permissões, movimentos, assinatura da função, status on-chain, confirmações, eventos (tipo e quantidade) e a decodificação auxiliar do Sourcify (status, correspondência, função e motivos);
+   - textos da própria VERITY entram reduzidos e sem dados pessoais;
+   - **não entram** o valor consultado (domínio, e-mail, telefone), o texto da mensagem, os hosts, os endereços e os hashes;
+   - nomes vindos de ABI externa só passam como identificador simples, o que impede injeção por metadados;
+   - um campo fora do formato recusa o contexto inteiro, e a análise segue igual;
+   - limite de 8000 caracteres.
+3. **Isolamento.** O navegador envia só o identificador.
+   - O primeiro uso prende o contexto à conversa; outra conversa recebe `context_status: UNAVAILABLE`.
+   - O contexto expira em 30 minutos, com no máximo 1000 por processo.
+   - Um identificador inválido, expirado ou de outra conversa nunca reaproveita um contexto anterior.
+4. **Autoridade determinística.** O contexto vai ao modelo como dado, ao lado da mensagem. A instrução manda:
+   - explicar só o que ele contém, sem mudar estado, nível, motivos ou evidências;
+   - separar o que foi confirmado, o que ficou inconclusivo e o que estava indisponível;
+   - não tratar ausência como confirmação e lembrar que o Sourcify é auxiliar.
+   Sem contexto, a Lina diz que não há análise e pede para executá-la. As respostas continuam validadas e rotuladas como IA.
+5. **Mesma integração.** Não há nova chamada HTTP, nova variável nem nova dependência. A ativação continua dupla e desligada por padrão.
+
+**Limites:** o contexto vale para uma instância e se perde ao reiniciar. A consulta on-chain inclui só os campos que existem nesta branch. Gás, taxas e cabeçalho do bloco do Blockchain Reader (ADR-0026, em `feat/blockchain-reader`) ainda não entram, porque essa branch não foi integrada.
+
+**Implementação:**
+- `lina_chat/domain/analysis_context.py`, `lina_chat/application/analysis_context.py`, `lina_chat/application/conversation.py`, `lina_chat/presentation/api.py`;
+- `trust/presentation/api.py` e `transaction_intelligence/presentation/api.py` (publicador opcional), `main.py`;
+- frontend: `features/lina-chat/analysisContext.ts`, `LinaChat.tsx`, `api.ts` e os clientes das análises;
+- testes: `tests/unit/lina_chat/test_analysis_context.py`, `tests/integration/test_lina_analysis_context_api.py`, teste de arquitetura e `lina_chat.test.tsx`.
