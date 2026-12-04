@@ -92,3 +92,8 @@ O hash do bloco não entra.
 - `trust/presentation/api.py` e `transaction_intelligence/presentation/api.py` (publicador opcional), `main.py`;
 - frontend: `features/lina-chat/analysisContext.ts`, `LinaChat.tsx`, `api.ts` e os clientes das análises;
 - testes: `tests/unit/lina_chat/test_analysis_context.py`, `tests/integration/test_lina_analysis_context_api.py`, teste de arquitetura e `lina_chat.test.tsx`.
+
+## Emenda — 2026-12-04 (ADR-0028: Roteador Unificado de Entidades)
+- `POST /api/v1/verifications/entities` publica o contexto `ENTITY_VERIFICATION` para a Lina.
+- A projeção leva tipos, estado do registro, códigos de identificação e corroboração, titular PJ (razão social e CNPJ), sinais e as fontes com seus resultados. Não leva os valores consultados.
+- A instrução da Lina (`lina-chat-v3`) diz que identificação técnica não equivale a canal oficial nem a segurança.

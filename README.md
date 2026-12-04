@@ -430,6 +430,15 @@ Variáveis, só no backend: `GEMINI_API_ENABLED` (padrão `false`), `GEMINI_API_
 - **Rota:** `POST /api/v1/lina/evidence-summaries`.
 - **Privacidade, limites, ativação local e no Render:** `docs/operations/lina-ai-summary.md`.
 
+### Roteador Unificado de Entidades (ADR-0028; evidências desligadas por padrão)
+`POST /api/v1/verifications/entities` aceita 10 tipos: link, domínio, e-mail, telefone, código de referência, mensagem, carteira ou transação, QR Code (texto decodificado), selo e código de sessão.
+- **Veredito:** continua sendo o do registro assinado, calculado localmente.
+- **Evidências:** com `IDENTIFICATION_EVIDENCE_ENABLED=true`, o bloco `identification` traz o titular informado pelo RDAP (só pessoa jurídica), fatos de DNS, feed local, base CVM/BCB e leitura EVM, com fonte e horário de cada consulta.
+- **O que sai da VERITY:** só domínio registrável, endereço e hash EVM. Pix, selo, telefone e códigos são avaliados localmente.
+- **Aviso:** identificação técnica não equivale a canal oficial nem a segurança.
+
+Detalhes: `docs/operations/entity-identification.md`.
+
 ### Lina conversacional (ADR-0027; desligada por padrão)
 Com `LINA_CHAT_AI_ENABLED=true` e o Gemini da seção anterior configurado, o chat da Lina passa a conversar em linguagem natural sobre a VERITY.
 - **Mesma integração:** usa a mesma porta, o mesmo adaptador e as mesmas variáveis `GEMINI_*`.

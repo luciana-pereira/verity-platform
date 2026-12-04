@@ -30,3 +30,7 @@ ADR-0003 exige assinar bytes canônicos, mas não define o algoritmo. JSON seria
 - Backend e navegador precisam produzir os mesmos bytes; os vetores de teste são o contrato.
 - A biblioteca para UTS #46 e JCS será escolhida na implementação, com justificativa de dependência (o módulo `idna` da stdlib implementa IDNA 2003 e não atende).
 - Mudança de regra de normalização exige nova `schema_version` e atualização dos vetores.
+
+## Emenda — 2026-12-04 (ADR-0028: Roteador Unificado de Entidades)
+- O domínio registrável (ADR-0032) é um valor derivado do host normalizado (`www.google.com.br` vira `google.com.br`). Ele serve só para agrupar evidências.
+- A normalização e a correspondência exata com o registro não mudam: `www.glina.example` continua `NO_MATCH`, agora com o sinal informativo C-02.

@@ -111,3 +111,10 @@ A interface avisa, de forma clara, que o domínio informado é consultado em fon
 - **Proteção da fonte:** timeout de 2,5 s, circuit breaker, no máximo 30 pedidos por minuto e 2 simultâneos, e espera depois de 429 ou 5xx, respeitando `Retry-After`.
 - **Leitura de proxies:** a allowlist de métodos RPC ganhou só `eth_getStorageAt`, que é leitura de armazenamento (emenda D3, item 4).
 - **Dados enviados:** só rede e endereço públicos.
+
+## Emenda — 2026-12-04 (ADR-0028: Roteador Unificado de Entidades)
+- **Implementados:** os adaptadores RDAP (ADR-0029) e DNS sobre HTTPS (ADR-0030), pelo mesmo cliente de saída restrito do Trust. O feed de ameaça é local (ADR-0033).
+- **Escopo:** só o domínio registrável sai da VERITY. Endereço e hash EVM seguem pelo leitor do ADR-0020 e pelo Sourcify.
+- **Teste de arquitetura:** o teste que lista os módulos que podem importar o cliente de saída foi atualizado de propósito, para incluir `identification.rdap` e `identification.doh`.
+- **Desligado por padrão:** `IDENTIFICATION_EVIDENCE_ENABLED=false`.
+- **Descartado:** a leitura direta de TLS do host informado. A VERITY continua sem conectar ao host da pessoa.

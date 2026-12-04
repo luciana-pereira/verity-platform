@@ -27,3 +27,7 @@ O verificador de mensagens (`POST /api/v1/verifications/message`) já extrai lin
 - A taxa de falsos positivos e falsos negativos não foi medida. Medi-la exige um corpus rotulado de mensagens (V-08 da matriz D-10) e fica pendente.
 - A lista de marcas e as frases precisam de manutenção humana; as mudanças têm versão (`rules_version`, `brands_version`) para reprodutibilidade.
 - Nenhuma dependência nova: nada muda no inventário de licenças.
+
+## Emenda — 2026-12-04 (ADR-0028: Roteador Unificado de Entidades)
+- A lista de marcas (`phishing_brands.py`) também alimenta a regra C-06 do `CorrelationRuleSet` v1 (imitação de marca em domínio), com a mesma governança de versão.
+- Os domínios oficiais da lista nunca geram sinal. Constar da lista continua não sendo reconhecimento.

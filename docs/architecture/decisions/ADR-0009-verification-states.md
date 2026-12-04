@@ -35,3 +35,10 @@ Esta nota acrescenta campos sem alterar os três estados nem as regras acima.
   - `threat_signals`: lista de sinais com tipo, fonte, horário e referência da evidência (por exemplo, ocorrência em lista de ameaças, permissão de alto risco). Um sinal exige evidência concreta de fonte nomeada; a ausência de sinal não significa segurança.
 - Correspondência com os termos que surgiram no planejamento: `OFFICIAL_CHANNEL_VERIFIED` = `RECOGNIZED`; `SIGNATURE_INVALID` e `REGISTRY_EXPIRED` = `UNABLE_TO_CONFIRM` com o motivo já existente; `INVALID_INPUT` = `UNABLE_TO_CONFIRM` com `INPUT_INVALID`; `PARTIAL_ANALYSIS` = `completeness: PARTIAL`; `REPORTED_MALICIOUS` e `HIGH_RISK` = `threat_signals`.
 - Falha de fonte externa nunca vira `RECOGNIZED` e não vira `NOT_RECOGNIZED` por si só (o estado `NOT_RECOGNIZED` continua exigindo registro válido consultado). Nenhum texto de interface chama alguém ou algo de fraude ou golpe.
+
+## Emenda — 2026-12-04 (ADR-0028: Roteador Unificado de Entidades)
+- Os três estados continuam sendo o único veredito, sempre calculado de forma local no registro assinado. Nenhuma fonte externa produz `RECOGNIZED`.
+- Duas dimensões novas e separadas ficam no bloco aditivo `identification`, nunca como estado:
+  - identificação técnica do domínio: `HOLDER_IDENTIFIED`, `DOMAIN_ACTIVE_HOLDER_UNDISCLOSED`, `DOMAIN_NOT_FOUND`, `IDENTIFICATION_UNAVAILABLE`, `NOT_REQUESTED`;
+  - corroboração institucional: `HOLDER_IN_OFFICIAL_BASE`, `HOLDER_NOT_IN_LOADED_BASES`, `CORROBORATION_UNAVAILABLE`, `NOT_APPLICABLE`.
+- Selo (`SEAL`): o estado é o da entrada apontada no registro vigente, depois de conferida a assinatura do selo. Código de sessão: `UNABLE_TO_CONFIRM` com `INPUT_TYPE_NOT_SUPPORTED`.
