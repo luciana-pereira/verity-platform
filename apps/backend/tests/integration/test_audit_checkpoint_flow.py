@@ -128,7 +128,8 @@ needs_signer = pytest.mark.skipif(not (REPO / "signer" / ".venv").exists(),
 def test_end_to_end_export_sign_with_the_offline_signer_and_verify(
         database: str, tmp_path: Path) -> None:
     _entries(database)
-    env = {**os.environ, "DATABASE_URL": database,
+    # Diretório de troca autorizado do script (só caminhos dentro dele são aceitos).
+    env = {**os.environ, "DATABASE_URL": database, "AUDIT_CHECKPOINT_DIR": str(tmp_path),
            "PYTHONPATH": f"{BACKEND_DIR / 'src'}:{REPO / 'packages' / 'trust-core' / 'src'}"}
 
     def backend(*args: str) -> subprocess.CompletedProcess[str]:
