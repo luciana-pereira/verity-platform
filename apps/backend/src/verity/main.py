@@ -4,12 +4,14 @@ Execução local, em `apps/backend`:
 `PYTHONPATH=src:../../packages/trust-core/src uv run uvicorn verity.main:create_app --factory`.
 """
 
+import logging
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from pathlib import Path
 
-from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -37,6 +39,7 @@ from verity.security_assurance.infrastructure.markdown_findings import MarkdownF
 from verity.security_assurance.presentation.api import SecurityAssuranceApi
 from verity.security_assurance.presentation.api import router as security_assurance_router
 from verity.shared.config import Settings
+from verity.shared.infrastructure.admin_credential import AdminCredential, CredentialCheck
 from verity.shared.infrastructure.db import create_db_engine, session_factory
 from verity.shared.infrastructure.http_security import (
     BodySizeLimitMiddleware,
@@ -52,6 +55,9 @@ from verity.shared.infrastructure.rate_limit import SlidingWindowRateLimiter
 from verity.shared.kernel.clock import ClockPort, SystemClock
 from verity.shared.kernel.ids import new_id
 from verity.transaction_intelligence.application.analysis import AnalyzeTransaction
+from verity.transaction_intelligence.application.chain_reading import LookupTransaction
+from verity.transaction_intelligence.application.ports import ChainReaderPort
+from verity.transaction_intelligence.infrastructure.evm_rpc import build_chain_reader
 from verity.transaction_intelligence.infrastructure.keccak import keccak256
 from verity.transaction_intelligence.presentation.api import TransactionApi
 from verity.transaction_intelligence.presentation.api import router as transactions_router
@@ -88,15 +94,22 @@ _SAFE_LOC_PART = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 
 # Política do frontend servido (D-FE-2): só recursos da própria origem, sem scripts ou
 # estilos inline, sem incorporação em outros sites.
-FRONTEND_SECURITY_HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-        "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; "
-        "form-action 'self'; frame-ancestors 'none'"
-    ),
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-}
+def frontend_security_headers(evm_simulator_origin: str | None = None) -> dict[str, str]:
+    """CSP do frontend. `connect-src` só ganha a origem do simulador EVM quando ela é
+    configurada (EVM_SIMULATOR_ORIGIN, ADR-0024); nenhuma outra origem externa é liberada."""
+    connect = "'self'" + (f" {evm_simulator_origin}" if evm_simulator_origin else "")
+    return {
+        "Content-Security-Policy": (
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+            f"connect-src {connect}; font-src 'self'; object-src 'none'; base-uri 'none'; "
+            "form-action 'self'; frame-ancestors 'none'"
+        ),
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+    }
+
+
+FRONTEND_SECURITY_HEADERS = frontend_security_headers()
 # P-TR-11: as duas rotas públicas de verificação dividem o mesmo limite por cliente.
 VERIFICATION_RATE_RULES = (
     RateLimitRule("POST", "/api/v1/verifications", "verification"),
@@ -104,7 +117,11 @@ VERIFICATION_RATE_RULES = (
     RateLimitRule("POST", "/api/v1/regulatory/lookups", "verification"),
 )
 # P-TX-10: análise de transação com balde próprio, no mesmo limite por cliente.
-TRANSACTION_RATE_RULES = (RateLimitRule("POST", "/api/v1/transactions/analyses", "transaction"),)
+TRANSACTION_RATE_RULES = (
+    RateLimitRule("POST", "/api/v1/transactions/analyses", "transaction"),
+    # ADR-0020: cada consulta pública gera até 5 chamadas RPC de saída; mesmo balde por cliente.
+    RateLimitRule("POST", "/api/v1/transactions/lookups", "transaction"),
+)
 # Incident Response (API administrativa): as duas rotas de escrita dividem um balde próprio. Sem
 # autenticação nesta versão, o limite por cliente é a única barreira contra uso abusivo.
 INCIDENT_RATE_RULES = (
@@ -216,14 +233,55 @@ def _build_trust(
 
 class FrontendFiles(StaticFiles):
     """Arquivos do build do frontend com os cabeçalhos de segurança acima."""
+    def __init__(self, *, directory: Path, html: bool,
+                 headers: dict[str, str] | None = None) -> None:
+        super().__init__(directory=directory, html=html)
+        self._security_headers = headers or FRONTEND_SECURITY_HEADERS
+
     async def get_response(self, path: str, scope: Scope) -> Response:
         response = await super().get_response(path, scope)
-        response.headers.update(FRONTEND_SECURITY_HEADERS)
+        response.headers.update(self._security_headers)
         if path in {".", "index.html"}:
             # index.html aponta para arquivos com hash; precisa ser revalidado a cada carga.
             response.headers["Cache-Control"] = "no-cache"
         return response
-def create_app(settings: Settings | None = None, clock: ClockPort | None = None) -> FastAPI:
+_incident_log = logging.getLogger("verity.incident_response.admin")
+
+
+class AdminWriteDeniedError(Exception):
+    def __init__(self, status_code: int, code: str) -> None:
+        super().__init__(code)
+        self.status_code = status_code
+        self.code = code
+
+
+async def _admin_write_denied(_request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, AdminWriteDeniedError):  # pragma: no cover - registrado só para ele
+        raise exc
+    detail = ("Incident writes are disabled." if exc.status_code == 503
+              else "Valid administrative credential required.")
+    return JSONResponse({"detail": detail, "code": exc.code}, status_code=exc.status_code,
+                        headers={"Cache-Control": "no-store"})
+
+
+def _incident_write_guard(credential: AdminCredential) -> Callable[[Request], None]:
+    """Consultas passam; escritas exigem a credencial (ADR-0025). Roda depois do rate limit."""
+    def guard(request: Request) -> None:
+        if request.method in {"GET", "HEAD"}:
+            return
+        outcome = credential.check(request.headers.get("authorization"))
+        # Log só com o resultado: nunca o token, o cabeçalho ou o corpo.
+        _incident_log.info("incident_admin_write outcome=%s method=%s", outcome.value,
+                           request.method)
+        if outcome is CredentialCheck.NOT_CONFIGURED:
+            raise AdminWriteDeniedError(503, "ADMIN_WRITE_DISABLED")
+        if outcome is not CredentialCheck.OK:
+            raise AdminWriteDeniedError(403, "ADMIN_CREDENTIAL_INVALID")
+    return guard
+
+
+def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
+               chain_reader: ChainReaderPort | None = None) -> FastAPI:
     settings = settings or Settings()
     clock = clock or SystemClock()
     configure_logging(settings.log_level)
@@ -239,8 +297,13 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     app.state.trust = _build_trust(settings, clock, sessions)
     app.state.incidents = _build_incident_response(sessions, clock)
     app.state.outbox_runner = _build_outbox_runner(settings, clock, sessions)
-    app.state.transactions = TransactionApi(analyze=AnalyzeTransaction(keccak256),
-                                            keccak=keccak256, clock=clock.now)
+    analyze = AnalyzeTransaction(keccak256)
+    # ADR-0020: um adaptador por rede pública da D3, configurado só por variáveis do backend.
+    reader = chain_reader or build_chain_reader(settings.evm_rpc_urls(),
+                                                settings.evm_rpc_allowed_host_set())
+    app.state.transactions = TransactionApi(analyze=analyze, keccak=keccak256, clock=clock.now,
+                                            lookup=LookupTransaction(reader, analyze),
+                                            reader=reader)
     if settings.security_findings_path is not None:  # nunca em demo-public (Settings)
         app.state.security_assurance = SecurityAssuranceApi(
             findings=ListFindings(MarkdownFindingSource(settings.security_findings_path)))
@@ -248,6 +311,7 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
     hsts = settings.app_env == "demo-public"  # HTTPS só no ambiente publicado
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     register_incident_error_handlers(app)
+    app.add_exception_handler(AdminWriteDeniedError, _admin_write_denied)
     app.add_exception_handler(Exception, unhandled_error_handler_for(hsts))
 
     # Middlewares: o último registrado é o mais externo (ver shared/infrastructure/http_security).
@@ -294,11 +358,17 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None)
         # Achados do laboratório: só em ambiente local ou de teste, por opção explícita.
         app.include_router(security_assurance_router)
     app.include_router(lina_chat_router)
-    if settings.incident_admin_api_enabled:
-        # Sem autenticação (ADR-0011 ainda não implementado): só montada por opção explícita.
+    if settings.incident_public_read_enabled:
+        # ADR-0025: consulta pública; escrita só com a credencial administrativa.
+        guard = _incident_write_guard(AdminCredential(settings.incident_admin_token_sha256))
+        app.include_router(incident_router, dependencies=[Depends(guard)])
+    elif settings.incident_admin_api_enabled:
+        # Sem autenticação (ADR-0011 ainda não implementado): só montada por opção explícita,
+        # nunca em demo-public.
         app.include_router(incident_router)
     if settings.frontend_dist_path is not None:
         # Montado depois das rotas da API, que continuam com precedência.
-        app.mount("/", FrontendFiles(directory=settings.frontend_dist_path, html=True),
+        app.mount("/", FrontendFiles(directory=settings.frontend_dist_path, html=True,
+                      headers=frontend_security_headers(settings.evm_simulator_origin)),
                   name="frontend")
     return app

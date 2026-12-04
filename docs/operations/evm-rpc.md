@@ -1,0 +1,105 @@
+# Leitura de redes EVM públicas: provedores, custos e configuração
+
+Decisões: ADR-0005, emenda D3 (redes aprovadas), e ADR-0020, Accepted em 2026-12-04 (adaptadores). Código: `apps/backend/src/verity/transaction_intelligence/infrastructure/evm_rpc.py`.
+
+**Somente leitura.** A VERITY consulta transações já publicadas, receipts, código do destino e número do bloco. Ela não assina, não transmite e não simula nada nessas redes, e o usuário nunca informa endpoint. O simulador Anvil 31337 (ADR-0024) é um serviço separado e não usa estes adaptadores.
+
+## O que existe
+| Rota | Função |
+|---|---|
+| `GET /api/v1/transactions/networks` | redes aceitas e o estado de leitura de cada uma (`AVAILABLE`, `NOT_CONFIGURED`, `TEMPORARILY_UNAVAILABLE`, `LOCAL_ONLY`), sem endpoint |
+| `POST /api/v1/transactions/lookups` `{chain_id, tx_hash}` | lê a transação, o receipt, o código do destino e o bloco atual. Devolve status, confirmações, eventos `Transfer`, `Approval` e `ApprovalForAll` decodificados e a mesma análise estática (RuleSet 1.0.0) da chamada |
+| `POST /api/v1/transactions/analyses` | análise estática dos dados colados, agora com `chain_id` 31337, 1, 137, 56, 42161 ou 8453. Não lê a rede |
+
+Na interface, a tela Transações ganhou o seletor de rede na análise e a seção "Consultar uma transação publicada".
+
+Respostas da consulta:
+- `FOUND`: transação encontrada.
+- `NOT_FOUND`: a rede respondeu que o hash não existe.
+- `UNAVAILABLE` com motivo:
+  - `RPC_NOT_CONFIGURED`: a rede não tem provedor configurado;
+  - `RPC_UNAVAILABLE`: o provedor não respondeu;
+  - `RPC_TEMPORARILY_DISABLED`: o circuit breaker está aberto;
+  - `RPC_CHAIN_ID_MISMATCH`: o provedor respondeu com outra rede;
+  - `RPC_INVALID_RESPONSE`: a resposta veio fora do formato.
+- `REJECTED`: rede fora da D3 ou hash malformado.
+
+Nenhum desses casos produz resultado inferido.
+
+## Controles (ADR-0020)
+| Controle | Valor |
+|---|---|
+| Destino | só `EVM_RPC_<REDE>_PRIMARY` e `_SECONDARY`; HTTPS na porta 443; host obrigatoriamente em `EVM_RPC_ALLOWED_HOSTS`; sem credencial de usuário na URL; sem proxy do ambiente |
+| SSRF e DNS rebinding | todos os endereços resolvidos precisam ser públicos; a conexão vai ao endereço validado, com SNI e certificado do nome original |
+| Rede | `eth_chainId` conferido antes de ler e a cada 5 min; divergência recusa o endpoint |
+| Métodos | `eth_chainId`, `eth_blockNumber`, `eth_getTransactionByHash`, `eth_getTransactionReceipt`, `eth_getCode`; nenhum de escrita |
+| Tempo | 2,5 s por pedido, 7,5 s por consulta |
+| Tentativas | no máximo uma nova tentativa, no secundário se existir |
+| Circuit breaker | por endpoint; abre com 3 falhas e libera uma tentativa depois de 30 s |
+| Resposta | até 2 MiB, sem redirecionamento; hash devolvido igual ao pedido; campos validados |
+| Rate limit | `POST /lookups` divide o balde "transaction" (30 por minuto por cliente, em memória, instância única) |
+| Segredo | a URL pode conter a chave do provedor: não vai ao log, ao erro, à resposta nem ao frontend. O log registra só a rede, o papel (`PRIMARY` ou `SECONDARY`), a tentativa, o resultado e a duração |
+| Confiança | a VERITY confia no provedor configurado. Ela confere a rede e o formato, não o consenso, e toda resposta declara `RPC_PROVIDER_IS_TRUSTED` |
+
+## Variáveis de ambiente (backend; nunca no frontend)
+| Variável | Exemplo de formato | Observação |
+|---|---|---|
+| `EVM_RPC_ALLOWED_HOSTS` | `host-a.example,host-b.example` | todos os hosts usados abaixo; sem ela, qualquer endpoint é recusado na inicialização |
+| `EVM_RPC_ETHEREUM_PRIMARY`, `EVM_RPC_ETHEREUM_SECONDARY` | `https://<host>/<caminho-com-chave>` | segredo se tiver chave |
+| `EVM_RPC_POLYGON_PRIMARY`, `EVM_RPC_POLYGON_SECONDARY` | idem | |
+| `EVM_RPC_BSC_PRIMARY`, `EVM_RPC_BSC_SECONDARY` | idem | |
+| `EVM_RPC_ARBITRUM_PRIMARY`, `EVM_RPC_ARBITRUM_SECONDARY` | idem | |
+| `EVM_RPC_BASE_PRIMARY`, `EVM_RPC_BASE_SECONDARY` | idem | |
+
+- Um secundário sem primário é erro de configuração.
+- Uma URL fora da allowlist impede o backend de subir, e a mensagem cita a variável, nunca o valor.
+- No Render, cadastre as URLs como variáveis secretas do serviço principal, não em `render.yaml`.
+- O frontend não precisa de nenhuma variável nova: ele chama `/api/v1/transactions/*` na mesma origem (Render) ou pela reescrita da Vercel.
+
+## Provedores: o que foi verificado (consulta de 2026-12-04)
+Nenhum provedor foi escolhido, contratado nem configurado. Estes são os dados públicos encontrados:
+
+| Rede | Endpoint público documentado pela própria rede | Limites declarados |
+|---|---|---|
+| Ethereum (1) | não há endpoint oficial da Fundação; é preciso um provedor | conforme o provedor |
+| Polygon PoS (137) | a documentação da Polygon lista `https://polygon.drpc.org` como endpoint e outros públicos de terceiros; o antigo `polygon-rpc.com` foi anunciado como descontinuado ([docs](https://docs.polygon.technology/pos/reference/rpc-endpoints), [fórum](https://forum.polygon.technology/t/deprecation-of-polygons-public-rpc-endpoints-mainnet-amoy/22014)) | "podem ter limites de taxa ou restrições" |
+| BNB Smart Chain (56) | `https://bsc-dataseed.bnbchain.org` ([docs](https://docs.bnbchain.org/bnb-smart-chain/developers/json_rpc/json-rpc-endpoint/)) | 10 mil pedidos por 5 minutos |
+| Arbitrum One (42161) | `https://arb1.arbitrum.io/rpc` ([docs](https://docs.arbitrum.io/for-devs/dev-tools-and-resources/chain-info)) | com limite de taxa; sem WebSocket e sem IPv6 |
+| Base (8453) | `https://mainnet.base.org` ([docs](https://docs.base.org/get-started/connect-to-base)) | gratuito, com limite de taxa, "best effort", não adequado a produção |
+
+Para uso além de demonstração, as próprias redes recomendam provedores dedicados.
+
+Exemplo de provedor com chave (dados da página do provedor; conferir antes de contratar):
+- **Alchemy:** plano gratuito com 30 milhões de compute units por mês e 25 pedidos por segundo, abrangendo as redes principais ([página](https://www.alchemy.com/layer2/arbitrum)). Acima disso, cobrança por uso ([preços](https://www.alchemy.com/pricing-1)).
+- Outros provedores existem (Infura, QuickNode, Chainstack, dRPC e afins), mas seus preços não foram conferidos nesta entrega.
+
+**Custo potencial:**
+- **Endpoints públicos:** sem custo, mas com limites e sem garantia.
+- **Plano gratuito com chave:** sem custo até a cota.
+- **Pago:** por uso.
+
+Cada consulta faz até 5 chamadas RPC (6 quando o chain ID é conferido de novo). Com o rate limit de 30 por minuto por cliente, o pior caso por cliente é de 180 chamadas por minuto.
+
+## Recomendação para a demonstração
+- Configurar só as redes que serão demonstradas.
+- Usar como primário um provedor com chave (plano gratuito) e, como secundário, o endpoint público da rede, quando existir.
+- Incluir os dois hosts em `EVM_RPC_ALLOWED_HOSTS`.
+- Ethereum exige um provedor, porque não há endpoint oficial.
+
+## Testes
+- **RPC simulado** (`tests/unit/transaction_intelligence/fake_rpc.py`): allowlist, chain ID, nova tentativa única, circuit breaker, independência entre redes, validação de resposta, segredos fora de log e erro, e endereços não públicos recusados.
+- **Anvil real com `--chain-id 1`** (`tests/integration/test_chain_lookup_api.py`, com `VERITY_TEST_EVM_RPC_URL`): uma transação minerada no Anvil é lida pelo adaptador e analisada; o mesmo nó configurado como Polygon é recusado por chain ID. O job `backend` do `ci.yml` inicia esse Anvil.
+- Nenhum teste fala com rede pública.
+
+## Ancoragem pública (ADR-0005, emenda de 2026-12-04)
+- A emenda autoriza publicar o hash de um checkpoint assinado, com a política de redes, teto de gasto, frequência, limites e energia.
+- **Não está implementada nem configurada.**
+- Os adaptadores desta página continuam somente leitura e não serão usados para escrever.
+
+## Limitações
+- O receipt e o código do destino vêm do provedor configurado, sem prova de consenso (sem light client).
+- `destination_has_code` reflete o bloco mais recente, não o bloco da transação.
+- Sem `ContractProfile` para contratos reais: a semântica de `approve` e `transferFrom` aparece como não confirmada (ADR-0016), e a classificação tende a ATENÇÃO.
+- Valores de eventos aparecem em unidade mínima: as casas decimais do token não são lidas do contrato (regra 40-evm).
+- Rate limit e circuit breaker ficam em memória, na instância única.
+- Nenhuma consulta de saldo ou allowance atual nesta versão: a leitura é da transação e do receipt.

@@ -25,7 +25,7 @@ Incident Response e Trust **não se importam**: a ligação é só o contrato do
 
 ## 3. Modelo de domínio
 
-- **Severidade:** `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. **Prioridade:** `P1` a `P4`. Estes vocabulários **diferem da especificação** (`SEV1` a `SEV3`); ver `specs/incident-response/implementation-status.md`.
+- **Severidade:** `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. **Prioridade:** `P1` a `P4`. A severidade `LOW` a `CRITICAL` é o vocabulário canônico desde 2026-12-04 (ADR-0019, D-IR-4). A especificação ainda usa `SEV1` a `SEV3`, e a correspondência entre os dois depende de decisão de negócio; ver `specs/incident-response/implementation-status.md`.
 - **Status e transições permitidas** (qualquer outra gera `InvalidIncidentTransitionError`, HTTP 409):
 
 | De | Para |
@@ -36,7 +36,7 @@ Incident Response e Trust **não se importam**: a ligação é só o contrato do
 | `RESOLVED` | `INVESTIGATING`, `CLOSED` |
 | `CLOSED` | (nenhuma: **estado terminal**) |
 
-- **`CLOSED` é terminal** (ADR-0019, `Proposed`; I-IR-08). Não há reabertura: o domínio recusa a transição, o repositório não grava e um trigger do banco recusa o UPDATE. Uma nova ocorrência é um novo incidente, com novo `incident_id`. A relação entre ocorrências não está modelada.
+- **`CLOSED` é terminal** (ADR-0019, `Accepted` em 2026-12-04; I-IR-08). Não há reabertura: o domínio recusa a transição, o repositório não grava e um trigger do banco recusa o UPDATE. Uma nova ocorrência é um novo incidente, com novo `incident_id`. A relação entre ocorrências não está modelada.
 - **Invariantes:** título de 1 a 160 caracteres; descrição até 5000; categoria e origem de 1 a 64 caracteres; datas com fuso; `closed_at` existe se, e somente se, o status é `CLOSED`; motivo da transição até 500 caracteres.
 - **Versão do agregado (`aggregate_version`):** `Incident.version`, persistida em `ir_incidents.version`. Começa em `1` e sobe em `1` a cada transição válida. Sustenta o controle otimista de concorrência e é a versão levada nos eventos de integração. É distinta de `event_version` (versão do schema do evento).
 - **Eventos da timeline:** `CREATED` (um por incidente) e `STATUS_CHANGED`, com status anterior, novo status e motivo opcional.

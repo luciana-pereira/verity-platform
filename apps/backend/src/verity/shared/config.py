@@ -4,10 +4,11 @@ A chave privada do registro nunca é lida pelo backend (ADR-0013): não existe c
 ela, e variáveis desconhecidas são ignoradas (`extra="ignore"`).
 """
 
+import re
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 AppEnv = Literal["local-dev", "test", "demo-public"]
@@ -53,6 +54,12 @@ class Settings(BaseSettings):
     # autenticação, sessões nem papéis (ADR-0011 planejado), então a API só é montada quando este
     # campo é ligado de propósito, e nunca em `demo-public`. Ligá-lo NÃO a torna protegida.
     incident_admin_api_enabled: bool = False
+    # ADR-0025 (Proposed): modo público de Incident Response. As consultas (GET) ficam abertas
+    # e as escritas (POST) exigem `Authorization: Bearer <token>` cujo SHA-256 seja
+    # INCIDENT_ADMIN_TOKEN_SHA256. Sem o hash, a escrita responde 503; token ausente ou errado, 403.
+    # Isto NÃO implementa o ADR-0011 (sem sessão, CSRF, MFA nem papéis).
+    incident_public_read_enabled: bool = False
+    incident_admin_token_sha256: str | None = None
     # Despachante da outbox em processo (ADR-0015). Desligado por padrão: com ele ligado, os
     # eventos `IncidentDeclared` e `IncidentClosed` alimentam a projeção de Trust (ADR-0017).
     # Instância única; o intervalo é em segundos.
@@ -61,6 +68,26 @@ class Settings(BaseSettings):
     # Base cadastral regulatória (ADR-0022): idade, em dias, a partir da qual os dados são
     # sinalizados como desatualizados. A última versão válida continua em uso.
     regulatory_stale_after_days: int = Field(default=3, ge=1, le=60)
+    # Simulador EVM isolado (ADR-0024): origem https liberada no `connect-src` da CSP do
+    # frontend servido pelo backend. Vazio: o frontend não conecta a nenhuma origem externa.
+    # É só a origem (esquema, host e porta); o backend nunca chama o simulador.
+    evm_simulator_origin: str | None = None
+    # Leitura de redes públicas (ADR-0005 emenda D3; ADR-0020). Somente leitura. Cada rede tem um
+    # RPC primário e um secundário opcional; sem primário, a rede fica "não configurada" e a
+    # consulta responde RPC_NOT_CONFIGURED. As URLs podem conter chave do provedor: são segredos,
+    # nunca vão ao frontend nem ao log. Todo host precisa estar em EVM_RPC_ALLOWED_HOSTS
+    # (lista separada por vírgula).
+    evm_rpc_allowed_hosts: str = ""
+    evm_rpc_ethereum_primary: SecretStr | None = None
+    evm_rpc_ethereum_secondary: SecretStr | None = None
+    evm_rpc_polygon_primary: SecretStr | None = None
+    evm_rpc_polygon_secondary: SecretStr | None = None
+    evm_rpc_bsc_primary: SecretStr | None = None
+    evm_rpc_bsc_secondary: SecretStr | None = None
+    evm_rpc_arbitrum_primary: SecretStr | None = None
+    evm_rpc_arbitrum_secondary: SecretStr | None = None
+    evm_rpc_base_primary: SecretStr | None = None
+    evm_rpc_base_secondary: SecretStr | None = None
     # 128 KiB cobre o texto de 10 000 caracteres no pior caso (12 bytes por code point escapado).
     max_request_body_bytes: int = Field(default=131_072, ge=1_024, le=1_048_576)
 
@@ -74,12 +101,46 @@ class Settings(BaseSettings):
                              "cannot be served when APP_ENV=demo-public")
         return self
 
+    def evm_rpc_urls(self) -> dict[str, tuple[str | None, str | None]]:
+        """Chave da rede -> (primário, secundário), com os valores revelados só aqui."""
+        def reveal(value: SecretStr | None) -> str | None:
+            return value.get_secret_value().strip() or None if value is not None else None
+        return {
+            key.upper(): (reveal(getattr(self, f"evm_rpc_{key}_primary")),
+                          reveal(getattr(self, f"evm_rpc_{key}_secondary")))
+            for key in ("ethereum", "polygon", "bsc", "arbitrum", "base")
+        }
+
+    def evm_rpc_allowed_host_set(self) -> frozenset[str]:
+        return frozenset(h.strip().lower() for h in self.evm_rpc_allowed_hosts.split(",")
+                         if h.strip())
+
+    @field_validator("incident_admin_token_sha256")
+    @classmethod
+    def _token_digest(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", value.strip()):
+            # A mensagem nunca repete o valor recebido.
+            raise ValueError("INCIDENT_ADMIN_TOKEN_SHA256 must be a 64-character hex SHA-256")
+        return value.strip().lower()
+
+    @field_validator("evm_simulator_origin")
+    @classmethod
+    def _simulator_origin(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        if not _HTTPS_ORIGIN.fullmatch(value.strip()):
+            raise ValueError("EVM_SIMULATOR_ORIGIN must be an https origin (scheme and host only)")
+        return value.strip().lower()
+
     @field_validator("database_url")
     @classmethod
     def _supported_database(cls, value: str) -> str:
         return normalize_database_url(value)
 
 
+_HTTPS_ORIGIN = re.compile(r"https://[a-z0-9.-]+(:[0-9]{1,5})?", re.IGNORECASE)
 _POSTGRES_PREFIXES = ("postgresql+psycopg://", "postgresql://", "postgres://")
 
 

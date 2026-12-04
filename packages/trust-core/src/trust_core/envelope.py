@@ -16,6 +16,8 @@ from typing import Final
 from trust_core.jcs import canonicalize
 
 REGISTRY_PREFIX: Final = "VERITY-REGISTRY-v1"
+# Checkpoint da auditoria encadeada (ADR-0012), assinado pelo perfil de auditoria (ADR-0013).
+AUDIT_CHECKPOINT_PREFIX: Final = "VERITY-AUDIT-CHECKPOINT-v1"
 KEY_ID_PREFIX: Final = "ed25519:"
 _PREFIX_PATTERN: Final = re.compile(r"VERITY-[A-Z]+(-[A-Z]+)*-v[1-9][0-9]*")
 _KEY_ID_PATTERN: Final = re.compile(r"ed25519:[0-9a-f]{32}")

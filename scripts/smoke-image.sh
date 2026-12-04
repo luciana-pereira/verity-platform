@@ -52,6 +52,19 @@ http() { curl -s -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' --max-time
 jq_py() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print($2)" "$1"; }
 header() { grep -i "^$1:" "$WORK/headers" | tr -d '\r' | cut -d: -f2- | sed 's/^ //' || true; }
 psql_pg() { docker exec "$PG" psql -U postgres -tA -c "$1"; }
+TRIGGER_INVENTORY_SQL="select c.relname || '|' || t.tgname || '|' || p.proname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid where not t.tgisinternal order by (c.relname || '|' || t.tgname || '|' || p.proname) collate \"C\""
+EXPECTED_TRIGGERS="ir_incident_events|ir_incident_events_no_delete|shared_reject_modification
+ir_incident_events|ir_incident_events_no_truncate|shared_reject_modification
+ir_incident_events|ir_incident_events_no_update|shared_reject_modification
+ir_incidents|ir_incidents_closed_is_terminal|ir_reject_closed_incident_update
+ir_incidents|ir_incidents_related_is_immutable|ir_reject_related_incident_change
+ir_incidents|ir_incidents_related_must_be_closed|ir_check_related_incident
+shared_audit_checkpoints|shared_audit_checkpoints_no_delete|shared_reject_modification
+shared_audit_checkpoints|shared_audit_checkpoints_no_truncate|shared_reject_modification
+shared_audit_checkpoints|shared_audit_checkpoints_no_update|shared_reject_modification
+shared_audit_log|shared_audit_log_no_delete|shared_reject_modification
+shared_audit_log|shared_audit_log_no_truncate|shared_reject_modification
+shared_audit_log|shared_audit_log_no_update|shared_reject_modification"
 wait_health() {
   for _ in $(seq 1 90); do
     [[ "$(http "$BASE/api/v1/health")" = "200" ]] && return 0
@@ -115,13 +128,16 @@ if wait_health; then ok "health check responde 200 (migrations aplicadas na subi
 fi
 
 echo "== Banco e imagem"
-check "alembic_version = 0006_regulatory_registry (head)" equals "$(psql_pg 'select version_num from alembic_version')" "0006_regulatory_registry"
+check "alembic_version = 0007_incident_related_ref (head)" equals "$(psql_pg 'select version_num from alembic_version')" "0007_incident_related_ref"
 # 0001: auditoria e checkpoints (UPDATE, DELETE, TRUNCATE = 6); 0003: ir_incident_events (3);
-# 0004: ir_incidents_closed_is_terminal (1). Total 10.
+# 0004: ir_incidents_closed_is_terminal (1); 0007: referência related_incident_id (2). Total 12.
+# O conjunto exato (tabela, trigger, função) é conferido, não só a contagem: um trigger trocado,
+# ausente ou a mais falha o teste.
 check "6 triggers somente inserção da auditoria (shared_*) no PostgreSQL" equals "$(psql_pg "select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where not t.tgisinternal and c.relname in ('shared_audit_log', 'shared_audit_checkpoints')")" "6"
 check "3 triggers somente inserção da timeline ir_incident_events" equals "$(psql_pg "select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where not t.tgisinternal and c.relname = 'ir_incident_events'")" "3"
 check "trigger de incidente CLOSED terminal em ir_incidents" equals "$(psql_pg "select count(*) from pg_trigger where not tgisinternal and tgname = 'ir_incidents_closed_is_terminal'")" "1"
-check "10 triggers no total no PostgreSQL" equals "$(psql_pg 'select count(*) from pg_trigger where not tgisinternal')" "10"
+check "2 triggers da referência related_incident_id em ir_incidents (0007)" equals "$(psql_pg "select count(*) from pg_trigger where not tgisinternal and tgname in ('ir_incidents_related_must_be_closed', 'ir_incidents_related_is_immutable')")" "2"
+check "conjunto exato dos 12 triggers (tabela, trigger, função) no PostgreSQL" equals "$(psql_pg "$TRIGGER_INVENTORY_SQL")" "$EXPECTED_TRIGGERS"
 check "processo roda sem privilégio (uid 10001)" equals "$(docker exec "$APP" id -u)" "10001"
 check "sem signer, scripts, testes nem laboratório na imagem" absent_from_image
 check "sem chave privada na imagem" no_private_key_in_image

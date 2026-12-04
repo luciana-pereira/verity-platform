@@ -29,3 +29,9 @@ Publicar o registro, alterar a confiança (chaves e âncoras) e rotacionar chave
 - A demo precisa de pelo menos duas contas administrativas de pessoas diferentes.
 - A renovação diária do registro exige duas pessoas, salvo decisão diferente em Q-TR-4.
 - Testes devem provar que a mesma pessoa não aprova o que preparou e que conteúdo alterado após aprovação é rejeitado.
+
+## Nota — 2026-12-04 (referência cruzada com a emenda do ADR-0013; decisão Q-TR-4)
+Não altera as regras acima para alteração de confiança, rotação e revogação.
+- **Renovação sem mudança de conteúdo** (perfil `REGISTRY_RENEWAL` do ADR-0013) **não exige nova aprovação dupla.** O conteúdo renovado é o mesmo já aprovado e publicado; o signer recusa qualquer diferença em entradas, prefixos, registro, época ou chave. Com isso, Q-TR-4 fica decidida.
+- **Publicação com conteúdo novo, alteração de confiança e rotação de chave** continuam com **aprovação dupla obrigatória**. Elas não podem ser feitas pela credencial automática: os perfis `REGISTRY_PUBLICATION` e `ROOT_CUSTODY` recusam o modo automático no código.
+- A revogação emergencial continua como descrita.

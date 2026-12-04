@@ -448,6 +448,12 @@ textarea { resize: vertical; min-height: 7rem; }
 .tx-summary-caution { background: var(--warn-bg); color: var(--text); }
 .tx-summary-info, .tx-summary-none_triggered { background: var(--unable-bg); color: var(--unable-text); }
 .tx-undetermined { padding: 0.5rem 0.75rem; border-radius: 8px; background: var(--unable-bg); color: var(--unable-text); font-weight: 600; }
+/* Classificação de risco: o nível também aparece em texto, nunca só pela cor. */
+.tx-risk { margin: 0.75rem 0; padding: 0.5rem 0.75rem; border-radius: 8px; border: 2px solid var(--border-strong); }
+.tx-risk-danger { border-color: var(--danger-text); }
+.tx-risk-attention { border-style: dashed; }
+.tx-state-table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; font-size: var(--text-sm); }
+.tx-state-table th, .tx-state-table td { text-align: left; padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--border-strong); }
 
 /* ---------- Evidências de segurança (Laboratório) ---------- */
 .sa-findings { display: grid; gap: 1rem; margin-top: 1rem; }

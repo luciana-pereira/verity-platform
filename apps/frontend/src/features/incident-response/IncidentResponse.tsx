@@ -65,6 +65,7 @@ function failureText(error: unknown, fallback: string, notFound: string = ERROR_
   if (error instanceof RateLimitedError) return rateLimitText(error.retryAfterSeconds);
   if (error instanceof IncidentApiError) {
     if (error.status === 404) return notFound;
+    if (error.status === 403 || error.code === "ADMIN_WRITE_DISABLED") return ERROR_TEXT.writeRestricted;
     if (error.status === 409) {
       return error.code === "INVALID_TRANSITION" ? ERROR_TEXT.invalidTransition : ERROR_TEXT.conflict;
     }

@@ -50,7 +50,8 @@ class SqlAuditLog:
         return entry
 
     def record_checkpoint(self) -> Checkpoint | None:
-        """Registra a cabeça atual. A assinatura offline ainda não está implementada."""
+        """Registra a cabeça atual. A assinatura é feita fora do backend (perfil AUDIT_CHECKPOINT
+        do Offline Signer) e verificada por `audit_checkpoints.verify_signed_checkpoint`."""
         head = self._head()
         if head is None:
             return None

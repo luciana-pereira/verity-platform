@@ -4,7 +4,8 @@ entry_hash = SHA-256("VERITY-AUDIT-v1\\n" + JCS(registro sem entry_hash)), com J
 `packages/trust-core` (ADR-0010, ADR-0013).
 A cadeia detecta alteração e truncamento até o último checkpoint conhecido; registros
 posteriores ao último checkpoint podem ser removidos sem detecção (limite do ADR-0012).
-A assinatura dos checkpoints (Offline Signer, perfil de auditoria) ainda não está implementada.
+Checkpoints assinados: exportados e verificados por `shared/infrastructure/audit_checkpoints.py`;
+a assinatura é do Offline Signer, perfil AUDIT_CHECKPOINT (ADR-0013, emenda de 2026-12-04).
 """
 
 import hashlib

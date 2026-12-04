@@ -7,6 +7,7 @@ biblioteca de criptografia (DR-01).
 """
 
 from trust_core.envelope import (
+    AUDIT_CHECKPOINT_PREFIX,
     REGISTRY_PREFIX,
     EnvelopeError,
     b64url_decode,
@@ -25,6 +26,7 @@ from trust_core.jcs import (
 )
 
 __all__ = [
+    "AUDIT_CHECKPOINT_PREFIX",
     "MAX_SAFE_INTEGER",
     "REGISTRY_PREFIX",
     "CanonicalizationError",

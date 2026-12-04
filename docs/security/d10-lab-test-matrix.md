@@ -7,7 +7,13 @@ Rastreabilidade entre os requisitos de segurança do Desafio 10, os testes do la
   - Job `regression`: defesas da VERITY.
   - Job `report`: relatório. O relatório e as evidências saem como artifacts `d10-security-report`, `d10-lab-evidence` e `d10-regression-evidence`.
 - Gerador do relatório: `lab/report.py`, usando só a biblioteca padrão e os arquivos JUnit.
-- **Resultado obtido.** Vem da reprodução local dos mesmos passos do workflow, em 2026-12-03, com Docker 29.7.2 e a imagem do alvo fixada por digest. **O workflow ainda não foi executado no GitHub Actions.** A primeira execução lá é a evidência que falta.
+- **Alvo:** OWASP Juice Shop, **aplicação de treinamento** deliberadamente vulnerável, v19.0.0, imagem `bkimminich/juice-shop@sha256:2765a26de7647609099a338d5b7f61085d95903c8703bb70f03fcc4b12f0818d`. Ele não faz parte da VERITY: não entra na imagem, na demo pública nem no código da aplicação.
+- **Esclarecimento da organização (03/12/2026):**
+  - o laboratório vulnerável continua isolado e não precisa ser publicado nem executável pelo avaliador;
+  - a demo pública mostra a aplicação funcional;
+  - relatórios, testes e evidências devem estar no repositório público e nos detalhes do projeto;
+  - publicar o código vulnerável é opcional. Este repositório não contém código do Juice Shop, só a referência à imagem.
+- **Resultado obtido.** Vem da reprodução local dos mesmos passos do workflow, em 2026-12-03, com Docker 29.7.2 e a imagem do alvo fixada por digest. **Não há evidência acessível de execução no GitHub Actions**, nem dos artifacts. Os arquivos citados na coluna "Evidência" (`lab.xml`, `backend.xml`, `frontend.xml`, `isolation.txt`, `secret-scan.txt`) são gerados pelo workflow e ainda não estão versionados: pendentes de obtenção.
   - Total da execução local: 194 casos, 194 aprovados.
   - Detalhe: 13 no laboratório, 178 regressões do backend, 3 regressões do frontend e a varredura de segredos sem achado.
 - **Como ler os resultados.** No alvo, "aprovado" significa que a falha conhecida do Juice Shop foi **reproduzida**. O código do Juice Shop é de terceiros e não é corrigido. A correção é a defesa equivalente da VERITY, comprovada pelo teste de regressão.
@@ -39,6 +45,8 @@ Rastreabilidade entre os requisitos de segurança do Desafio 10, os testes do la
 | LAB-001 (CWE-89) | `test_lab_001_sql_injection_login.py` no Juice Shop isolado; aprovado localmente em 2026-12-03 | `POST /rest/user/login` com `' OR 1=1--` devolve token sem senha válida; o controle negativo sem payload é recusado | VERITY: consultas parametrizadas e ORM; API sem autenticação nunca publicada. Juice Shop: não corrigido (terceiros) | `test_sql_injection_regression.py` (os mesmos payloads de SQL injection em canal, mensagem e endereço) | Aprovado localmente em 2026-12-03 (`backend.xml`) |
 | LAB-002 (CWE-79) | `test_lab_002_persisted_xss_feedback.py`; aprovado localmente em 2026-12-03 | o comentário com script é gravado e devolvido sem sanitização pela API | VERITY: React renderiza texto; nenhum `dangerouslySetInnerHTML`. Juice Shop: não corrigido | `xss_regression.test.tsx` (o mesmo payload) | Aprovado localmente em 2026-12-03 (`frontend.xml`) |
 
+**Situação do requisito "correções demonstradas por testes": parcial.** Isto é prevenção comprovada por regressão, não correção de código demonstrada. Em 2026-12-01 houve uma prova "falha antes, passa depois" introduzindo a falha numa cópia em `/tmp` (`lab/findings/LAB-001.md` e `LAB-002.md`, seção A.7), mas os scripts usados estão fora do repositório e a prova não é reproduzível a partir dele.
+
 Limitação: as defesas da VERITY existiam antes dos achados, então não há uma versão vulnerável da VERITY para mostrar "falha antes". A "falha antes" é a reprodução no Juice Shop (coluna 1), feita na cópia isolada criada pelo workflow. Nenhuma execução anterior é declarada além das registradas aqui. Não há outros achados além de LAB-001 e LAB-002.
 
 ## Não coberto (não declarar como concluído)
@@ -46,4 +54,4 @@ Limitação: as defesas da VERITY existiam antes dos achados, então não há um
 - Acesso a outro perfil e sessão expirada (matriz L-09 e L-15). A VERITY não tem autenticação, e não existe achado no alvo sobre esses temas.
 - Teste de carga controlado (L-14).
 - Prova "falha antes, passa depois" das correções. As defesas já existiam antes dos achados, então não há versão vulnerável da VERITY para comparar (L-07).
-- Execução do workflow no GitHub Actions: ainda pendente.
+- Execução do workflow no GitHub Actions e artifacts `d10-security-report`, `d10-lab-evidence` e `d10-regression-evidence`: sem evidência acessível (pendentes de obtenção).

@@ -12,6 +12,7 @@ Explicar em linguagem simples o efeito de uma transação EVM sintética antes d
 - FR-TX-04: Distinguir transferência, aprovação e aprovação para operador.
 - FR-TX-05: Classificar risco por regras determinísticas e apresentar justificativas.
 - FR-TX-06: Executar simulação apenas em Anvil local com chain ID 31337.
+- FR-TX-06A (2026-12-04, ADR-0005 emenda D3, ADR-0020): Ler, somente leitura, transações publicadas em Ethereum (1), Polygon PoS (137), BNB Smart Chain (56), Arbitrum One (42161) e Base (8453) por adaptadores independentes, com `eth_chainId` conferido, RPC primário e secundário em allowlist, timeout, no máximo uma nova tentativa e circuit breaker. MUST NOT assinar, transmitir ou simular transações nessas redes. Rede sem provedor responde `RPC_NOT_CONFIGURED`.
 - FR-TX-07: Informar claramente se o resultado é decodificação estática ou simulação EVM.
 - FR-TX-08: Se Anvil estiver indisponível, retornar `SIMULATION_UNAVAILABLE`.
 

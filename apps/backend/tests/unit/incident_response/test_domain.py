@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
@@ -247,3 +248,22 @@ def test_transitions_outside_the_table_are_rejected(
         incident.transition(new_status=target, occurred_at=NOW + timedelta(hours=1))
 
     assert incident.status == current
+
+
+def test_related_incident_reference_must_be_a_valid_id_and_not_itself() -> None:
+    from verity.incident_response.domain.errors import InvalidIncidentError
+    from verity.shared.kernel.ids import new_id
+
+    kwargs: dict[str, Any] = {
+        "title": "t", "description": "", "severity": IncidentSeverity.LOW,
+        "priority": IncidentPriority.P4, "category": "C", "source": "S",
+        "occurred_at": datetime(2026, 12, 4, tzinfo=UTC)}
+    assert Incident.open(**kwargs, related_incident_id=None).related_incident_id is None
+    related = new_id()
+    assert Incident.open(**kwargs, related_incident_id=related).related_incident_id == related
+    with pytest.raises(InvalidIncidentError):
+        Incident.open(**kwargs, related_incident_id="not-a-uuid")
+    incident = Incident.open(**kwargs)
+    with pytest.raises(InvalidIncidentError):
+        incident.related_incident_id = incident.id
+        incident._validate()

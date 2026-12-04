@@ -42,21 +42,27 @@ def addr(text: str) -> bytes:
 
 
 # ---------------------------------------------------------------- redes ----------------------
-def test_only_the_local_network_is_listed_and_accepted() -> None:
-    assert [n.chain_id for n in NETWORKS] == [31337]
+def test_the_local_and_d3_networks_are_listed() -> None:
+    assert [n.chain_id for n in NETWORKS] == [31337, 1, 137, 56, 42161, 8453]
+    assert [n.public for n in NETWORKS] == [False, True, True, True, True, True]
     network = run().network
     assert network is not None
     assert (network.name, network.native_symbol, network.native_decimals) == \
         ("Anvil (rede local de teste)", "ETH", 18)
 
 
-@pytest.mark.parametrize("chain_id", [1, 137, 56, 42161, 8453])
-def test_public_networks_stay_rejected_until_the_adapters_are_decided(chain_id: int) -> None:
-    # ADR-0005 (emenda D-D3): restrito ao Anvil enquanto os adaptadores do ADR-0020 não existem.
-    with pytest.raises(TransactionRejectedError) as caught:
-        run(chain_id=chain_id, data=transfer(OTHER, 1))
-    assert (caught.value.reason, caught.value.field) == \
-        (RejectionReason.CHAIN_NOT_ALLOWED, "chain_id")
+@pytest.mark.parametrize(("chain_id", "name", "symbol"), [
+    (1, "Ethereum", "ETH"), (137, "Polygon PoS", "POL"), (56, "BNB Smart Chain", "BNB"),
+    (42161, "Arbitrum One", "ETH"), (8453, "Base", "ETH"),
+])
+def test_d3_networks_get_static_analysis_with_their_native_unit(
+        chain_id: int, name: str, symbol: str) -> None:
+    # ADR-0005, emenda D3: a análise estática vale para as redes públicas; nada é lido nem
+    # enviado à rede aqui.
+    result = run(chain_id=chain_id, to=OTHER, value=str(10**18))
+    assert result.network is not None
+    assert (result.network.name, result.network.native_symbol) == (name, symbol)
+    assert result.call.status is DecodingStatus.NATIVE_VALUE
 
 
 @pytest.mark.parametrize("chain_id", [0, -1, 31338, 11155111, 2**63])

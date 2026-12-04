@@ -102,6 +102,59 @@ def test_renewal_chains_to_the_previous_document_and_moves_the_sequence_forward(
     assert all(e["expires_at"] == second["expires_at"] for e in entries)
 
 
+def _unattended(deploy: Path, keys: Path, passfile: Path,
+                *extra: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [BASH, str(SCRIPT), "--unattended", "--passphrase-file", str(passfile),
+         "--deploy-dir", str(deploy), "--key-dir", str(keys), *extra],
+        capture_output=True, text=True, cwd=REPO, env=dict(os.environ), check=False,
+        stdin=subprocess.DEVNULL)
+
+
+def _passfile(tmp_path: Path) -> Path:
+    path = tmp_path / "host-secret" / "passphrase"
+    path.parent.mkdir()
+    path.write_text(PASSPHRASE + "\n", encoding="utf-8")
+    path.chmod(0o600)
+    return path
+
+
+def test_unattended_renewal_keeps_the_content_and_needs_no_terminal(
+    deploy: Path, keys: Path, tmp_path: Path,
+) -> None:
+    assert run("--init", deploy=deploy, keys=keys).returncode == 0
+    first = load(deploy / "registry.json")["payload"]
+    result = _unattended(deploy, keys, _passfile(tmp_path), "--hours", "6")
+    assert result.returncode == 0, result.stderr + result.stdout
+    second = load(deploy / "registry.json")["payload"]
+    assert second["sequence"] == first["sequence"] + 1
+    assert second["previous_document_hash"] == document_hash(signing_input(REGISTRY_PREFIX, first))
+    window = ("not_before", "expires_at")
+    assert [{k: v for k, v in e.items() if k not in window} for e in second["entries"]] == \
+        [{k: v for k, v in e.items() if k not in window} for e in first["entries"]]
+    assert verify(deploy, keys).returncode == 0
+    log = (keys / "signatures.jsonl").read_text().splitlines()[-1]
+    assert json.loads(log)["profile"] == "REGISTRY_RENEWAL"
+    assert PASSPHRASE not in result.stdout + result.stderr + log
+
+
+def test_unattended_mode_never_generates_keys_or_reads_the_template(
+    deploy: Path, keys: Path, tmp_path: Path,
+) -> None:
+    passfile = _passfile(tmp_path)
+    assert _unattended(deploy, keys, passfile).returncode != 0  # sem chave: nunca gera uma
+    assert not (keys / "registry-private.pem").exists()
+    assert _unattended(deploy, keys, passfile, "--init").returncode != 0
+    assert not (deploy / "registry.json").exists()
+
+
+def test_unattended_mode_refuses_a_passphrase_file_inside_the_repository(
+    deploy: Path, keys: Path,
+) -> None:
+    result = _unattended(deploy, keys, REPO / "README.md")
+    assert result.returncode != 0 and "repositório" in result.stderr
+
+
 def test_a_second_init_never_overwrites_the_key_or_the_registry(deploy: Path, keys: Path) -> None:
     assert run("--init", deploy=deploy, keys=keys).returncode == 0
     key_before = (keys / "registry-private.pem").read_bytes()

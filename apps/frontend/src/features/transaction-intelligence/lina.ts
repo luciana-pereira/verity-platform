@@ -16,7 +16,7 @@ const NOT_UNDERSTOOD_REASONS = new Set(["UNKNOWN_FUNCTION", "DECODING_FAILED", "
 export function transactionGuide(context: TransactionLinaContext): LinaGuide {
   switch (context.kind) {
     case "idle":
-      return { pose: "cofrinho", speech: "Antes de assinar uma transação, vamos ver o que ela autoriza. Use só dados da rede local de teste." };
+      return { pose: "cofrinho", speech: "Antes de assinar uma transação, vamos ver o que ela autoriza. Eu só leio e explico: nunca peço sua chave nem envio nada." };
     case "loading":
       return { pose: "pensando", speech: "Estou lendo os dados da transação." };
     case "unavailable":

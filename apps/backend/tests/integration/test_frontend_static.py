@@ -31,6 +31,28 @@ def test_index_is_served_at_root_with_security_headers(client: TestClient) -> No
         assert response.headers[name] == value
 
 
+def test_csp_connects_only_to_self_without_simulator(client: TestClient) -> None:
+    csp = client.get("/").headers["Content-Security-Policy"]
+    assert "connect-src 'self';" in csp
+
+
+def test_csp_allows_only_the_configured_simulator_origin(dist: Path) -> None:
+    settings = Settings(app_env="test", frontend_dist_path=dist,
+                        evm_simulator_origin="https://Verity-Sim.example")
+    csp = TestClient(create_app(settings)).get("/").headers["Content-Security-Policy"]
+    assert "connect-src 'self' https://verity-sim.example;" in csp
+    assert "script-src 'self';" in csp  # nada além do connect-src muda
+
+
+@pytest.mark.parametrize("origin", [
+    "http://verity-sim.example", "https://verity-sim.example/path", "https://*.example",
+    "https://a.example; script-src *", "javascript:alert(1)",
+])
+def test_simulator_origin_must_be_a_plain_https_origin(origin: str) -> None:
+    with pytest.raises(ValueError):
+        Settings(app_env="test", evm_simulator_origin=origin)
+
+
 def test_assets_are_served(client: TestClient) -> None:
     response = client.get("/assets/app-abc123.js")
     assert response.status_code == 200

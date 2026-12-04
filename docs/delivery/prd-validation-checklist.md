@@ -4,10 +4,27 @@ Validação **funcional**, não teste de segurança ofensivo. Nada aqui envia ca
 
 - Backend: Render, `https://verity-vxp8.onrender.com` (`render.yaml`, imagem do `Dockerfile`, banco Neon).
 - Frontend: servido pelo próprio backend em `/`.
-- Vercel: existe `apps/frontend/vercel.json`, que reescreve `/api` para o Render. A URL da Vercel não está registrada no repositório e não foi conferida.
+- Vercel: `https://verity-platform-two.vercel.app/`, com `apps/frontend/vercel.json` reescrevendo `/api` para o Render.
+- Deploy automático: o Render publica cada commit em `master` (`autoDeployTrigger: commit`, `render.yaml`) sem esperar os checks do GitHub. Mesclar só com os checks verdes.
 
-## Evidência disponível (GETs de leitura em 2026-12-03, 16:08 UTC)
-Estado **antes** do deploy das alterações locais desta branch.
+## Evidência atual (consultas de leitura)
+`master` em `8531344` (merge do PR #41, contém `18b1f4e` com a sequência 3).
+
+| Data (UTC) | Item | Requisição | Resultado | Situação |
+|---|---|---|---|---|
+| 2026-12-03 20:01 | Backend no ar | `GET /api/v1/health` | 200 | ok |
+| 2026-12-03 20:01 | Laboratório fora do produto | `GET /api/v1/security-assurance/findings` | 404 | ok (deploy do PR #40 publicado) |
+| 2026-12-03 20:01 | Documentação interativa | `GET /docs`, `GET /openapi.json` | 404 | ok |
+| 2026-12-03 20:01 | Cabeçalhos | `GET /` | CSP, HSTS, `nosniff`, `Referrer-Policy: no-referrer` | ok |
+| 2026-12-03 20:01 | Decodificador | `GET /api/v1/transactions/catalog` | 200, catálogo 1.0.0, rede 31337 | ok |
+| 2026-12-03 20:03 | Falha segura | `POST /api/v1/verifications` (domínio) | `UNABLE_TO_CONFIRM` com `REGISTRY_EXPIRED` | ok (registro sequência 2 vencido naquele momento) |
+| 2026-12-04 00:54 | Registro assinado | `GET /api/v1/registry/current` (Render) | 200, sequência 3, `expires_at` 2026-12-04T20:03:27Z | ok até o vencimento |
+| 2026-12-04 00:54 | Frontend na Vercel | `GET /` e `GET /api/v1/registry/current` (Vercel) | 200, título "VERITY by OneMind"; sequência 3 via reescrita | ok |
+
+Ainda sem registro: verificação `RECOGNIZED` na demo depois da sequência 3, a conferência visual em aba anônima e o monitor disparado no GitHub Actions.
+
+## Evidência anterior (GETs de leitura em 2026-12-03, 16:08 UTC)
+Estado **antes** do deploy do PR #40. Mantido como histórico.
 
 | Item | Requisição | Resultado | Situação |
 |---|---|---|---|

@@ -44,6 +44,27 @@ Configuração (variáveis do repositório, não secretas): `REGISTRY_PUBLIC_URL
 
 Para a avaliação: renovar pouco antes da apresentação e repetir a cada 24 h.
 
+**Estado em 2026-12-04 00:54 UTC:**
+- Sequência 3 (`18b1f4e`) está em `master` (`8531344`) e é servida pelo Render, válida até 2026-12-04T20:03:27Z (17h03 de 04/12 em Brasília).
+- A próxima renovação precisa acontecer antes desse horário, e de novo a cada 24 h durante a avaliação (05 a 07/12).
+- Use `bash scripts/renew-registry.sh`, **sem** `--init`. O `--init` cria uma chave nova e a sequência 1, que a produção recusa (`KEY_UNKNOWN` e rollback).
+- Como o registro vai dentro da imagem e o Render publica cada commit em `master`, conte com o tempo de build e deploy e renove com folga.
+
+## Renovação operacional automática (ADR-0013, emenda de 2026-12-04)
+No host isolado do signer, nunca no Render nem no GitHub Actions:
+
+```bash
+bash scripts/renew-registry.sh --unattended --passphrase-file /caminho/fora-do-repo/senha --hours 24
+```
+
+- **Perfil:** `REGISTRY_RENEWAL` do signer, a partir do `registry.json` atual.
+- **O que muda:** só a sequência (+1), a vigência (até 24 h) e o encadeamento. Entradas, prefixos e chave ficam iguais.
+- **O que é recusado:** chave fora das âncoras ou não ACTIVE, documento atual adulterado e qualquer mudança de conteúdo.
+- **O que o script não faz:** não gera chave, não lê o modelo, não faz commit nem deploy.
+- **Arquivo de senha:** precisa ser regular, `0600` e do usuário do signer.
+- **Publicação:** commit, PR e deploy continuam iguais aos da renovação manual.
+- **Agendamento:** o host, o agendamento e a publicação automática estão descritos em `docs/security/key-management.md` §12. Nada disso está provisionado.
+
 ## Verificação local
 Os scripts `scripts/check-registry.py` e `lab/report.py` só leem e gravam:
 - dentro do repositório;

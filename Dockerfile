@@ -9,6 +9,10 @@ COPY apps/frontend/package.json apps/frontend/package-lock.json ./
 # Sem scripts de instalação de dependências (o único do lock é o fsevents, só do macOS).
 RUN npm ci --no-audit --no-fund --ignore-scripts
 COPY apps/frontend/ ./
+# URL pública do simulador EVM isolado (ADR-0024), embutida no bundle no build. Não é segredo.
+# Vazia: a tela de transações informa que o simulador não está configurado e nada é executado.
+ARG VITE_EVM_SIMULATOR_API_URL=""
+ENV VITE_EVM_SIMULATOR_API_URL=${VITE_EVM_SIMULATOR_API_URL}
 RUN npm run build
 
 # ---- 2. Dependências Python exatamente como no uv.lock (sem as de desenvolvimento) ----------

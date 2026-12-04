@@ -30,8 +30,10 @@ APPEND_ONLY_TRIGGERS = {
     f"{table}_no_{op}"
     for table in ("shared_audit_log", "shared_audit_checkpoints", "ir_incident_events")
     for op in ("update", "delete", "truncate")
-} | {"ir_incidents_closed_is_terminal"}  # trigger de estado terminal (migration 0004)
-FUNCTIONS = {"shared_reject_modification", "ir_reject_closed_incident_update"}
+} | {"ir_incidents_closed_is_terminal"} | {  # estado terminal (0004) e referência (0007)
+    "ir_incidents_related_must_be_closed", "ir_incidents_related_is_immutable"}
+FUNCTIONS = {"shared_reject_modification", "ir_reject_closed_incident_update",
+             "ir_check_related_incident", "ir_reject_related_incident_change"}
 EXPECTED_TABLES = {
     "shared_audit_log", "shared_audit_checkpoints", "shared_outbox", "shared_processed_events",
     "shared_metric_counters", "trust_watermarks", "trust_active_incidents", "ir_incidents",
@@ -72,7 +74,7 @@ def test_migrations_build_the_expected_schema_on_an_empty_database(
         checks = _scalars(engine, "SELECT conname FROM pg_constraint WHERE contype = 'c'")
         assert {"ck_audit_sequence_positive", "ck_outbox_integration_only"} <= checks
         versions = _scalars(engine, "SELECT version_num FROM alembic_version")
-        assert versions == {"0006_regulatory_registry"}
+        assert versions == {"0007_incident_related_ref"}
     finally:
         engine.dispose()
 
@@ -103,6 +105,87 @@ def test_downgrade_removes_everything_and_upgrade_rebuilds_it(postgres_database:
     try:
         assert set(inspect(engine).get_table_names()) == EXPECTED_TABLES
         assert _triggers(engine) == APPEND_ONLY_TRIGGERS
+    finally:
+        engine.dispose()
+
+
+_INSERT_INCIDENT = (
+    "INSERT INTO ir_incidents (id, title, description, severity, priority, status, category, "
+    "source, created_at, updated_at, closed_at, version{extra}) VALUES (:id, 't', '', 'LOW', "
+    "'P4', :status, 'C', 'S', '2026-12-04T12:00:00.000000Z', '2026-12-04T12:00:00.000000Z', "
+    ":closed_at, :version{extra_value})")
+_CLOSED_ID = "0f6c1d4e-5b7a-4c2d-8e3f-9a1b2c3d4e5f"
+_OPEN_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+_NEW_ID = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
+_RELATED_TRIGGERS = {"ir_incidents_related_must_be_closed", "ir_incidents_related_is_immutable"}
+_RELATED_FUNCTIONS = {"ir_check_related_incident", "ir_reject_related_incident_change"}
+
+
+def _columns(engine: Engine) -> set[str]:
+    return {column["name"] for column in inspect(engine).get_columns("ir_incidents")}
+
+
+def test_0007_upgrade_keeps_existing_incidents_and_enforces_the_reference(
+    postgres_database: str,
+) -> None:
+    # Fluxo real de atualização: banco em 0006 com incidentes já gravados, depois `upgrade head`.
+    config = _config(postgres_database)
+    command.upgrade(config, "0006_regulatory_registry")
+    engine = create_db_engine(postgres_database)
+    try:
+        legacy = text(_INSERT_INCIDENT.format(extra="", extra_value=""))
+        with engine.begin() as connection:
+            connection.execute(legacy, {"id": _CLOSED_ID, "status": "CLOSED",
+                                        "closed_at": "2026-12-04T12:30:00.000000Z", "version": 4})
+            connection.execute(legacy, {"id": _OPEN_ID, "status": "OPEN", "closed_at": None,
+                                        "version": 1})
+        assert "related_incident_id" not in _columns(engine)
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "head")
+    engine = create_db_engine(postgres_database)
+    try:
+        assert _scalars(engine, "SELECT version_num FROM alembic_version") == {
+            "0007_incident_related_ref"}
+        assert "related_incident_id" in _columns(engine)
+        assert _RELATED_TRIGGERS | {"ir_incidents_closed_is_terminal"} <= _triggers(engine)
+        assert _functions(engine) >= _RELATED_FUNCTIONS
+        # Linhas anteriores ficam intactas e sem referência.
+        assert _scalars(engine, "SELECT id FROM ir_incidents WHERE related_incident_id IS NULL"
+                        ) == {_CLOSED_ID, _OPEN_ID}
+
+        insert = text(_INSERT_INCIDENT.format(extra=", related_incident_id",
+                                              extra_value=", :related"))
+        row = {"id": _NEW_ID, "status": "OPEN", "closed_at": None, "version": 1}
+        for related in (_OPEN_ID, "3c4d5e6f-7a8b-4c9d-8e1f-2a3b4c5d6e7f", _NEW_ID):
+            with engine.begin() as connection, pytest.raises(IntegrityError, match="related"):
+                connection.execute(insert, {**row, "related": related})
+        with engine.begin() as connection:
+            connection.execute(insert, {**row, "related": _CLOSED_ID})
+        for value in (_OPEN_ID, None):
+            with engine.begin() as connection, pytest.raises(IntegrityError, match="immutable"):
+                connection.execute(text("UPDATE ir_incidents SET related_incident_id = :v "
+                                        "WHERE id = :id"), {"v": value, "id": _NEW_ID})
+        # O incidente referenciado continua terminal (trigger da 0004).
+        with engine.begin() as connection, pytest.raises(IntegrityError, match="terminal"):
+            connection.execute(text("UPDATE ir_incidents SET status = 'OPEN' WHERE id = :id"),
+                               {"id": _CLOSED_ID})
+        # Outras colunas da nova ocorrência seguem atualizáveis (o trigger só olha a referência).
+        with engine.begin() as connection:
+            connection.execute(text("UPDATE ir_incidents SET status = 'INVESTIGATING', "
+                                    "version = 2 WHERE id = :id"), {"id": _NEW_ID})
+    finally:
+        engine.dispose()
+
+    command.downgrade(config, "0006_regulatory_registry")
+    engine = create_db_engine(postgres_database)
+    try:
+        assert "related_incident_id" not in _columns(engine)
+        assert not _RELATED_TRIGGERS & _triggers(engine)
+        assert not _RELATED_FUNCTIONS & _functions(engine)
+        assert "ir_incidents_closed_is_terminal" in _triggers(engine)
+        assert _scalars(engine, "SELECT id FROM ir_incidents") == {_CLOSED_ID, _OPEN_ID, _NEW_ID}
     finally:
         engine.dispose()
 

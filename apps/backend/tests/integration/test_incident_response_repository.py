@@ -27,6 +27,7 @@ from verity.incident_response.domain.enums import (
 )
 from verity.incident_response.domain.errors import (
     IncidentConcurrencyError,
+    InvalidIncidentError,
     InvalidIncidentTransitionError,
 )
 from verity.incident_response.domain.model import Incident, IncidentEvent
@@ -562,3 +563,82 @@ def test_database_failures_become_a_generic_unavailable_error(clock: FixedClock)
         assert "secret-pw" not in str(error.value)
     finally:
         engine.dispose()
+
+
+# ------------------------------------------------- referência a incidente anterior (ADR-0019)
+
+def _related(repository: SqlIncidentRepository, clock: FixedClock,
+             related_incident_id: str) -> Incident:
+    return CreateIncident(repository, clock).execute(
+        title="Nova ocorrência", description="Synthetic", severity=IncidentSeverity.MEDIUM,
+        priority=IncidentPriority.P3, category="TRANSACTION_SECURITY", source="OPERATOR",
+        related_incident_id=related_incident_id)
+
+
+def _closed(repository: SqlIncidentRepository, clock: FixedClock) -> Incident:
+    incident = _create(repository, clock)
+    _move(repository, clock, incident,
+          IncidentStatus.INVESTIGATING, IncidentStatus.RESOLVED, IncidentStatus.CLOSED)
+    return incident
+
+
+def test_a_new_occurrence_can_reference_a_closed_incident_without_changing_it(
+    repository: SqlIncidentRepository, sessions: sessionmaker[Session], clock: FixedClock
+) -> None:
+    original = _closed(repository, clock)
+    before = repository.get(original.id)
+    events_before = _count(sessions, OutboxRow)
+    clock.advance(60)
+    new = _related(repository, clock, original.id)
+    stored = repository.get(new.id)
+    assert stored is not None and stored.related_incident_id == original.id
+    after = repository.get(original.id)
+    assert after == before  # status, versão e datas do original intactos
+    # Só a declaração da nova ocorrência vai para a outbox; o original não gera evento.
+    assert _count(sessions, OutboxRow) == events_before + 1
+
+
+@pytest.mark.parametrize("target", ["open", "unknown", "malformed"])
+def test_only_an_existing_closed_incident_can_be_referenced(
+    repository: SqlIncidentRepository, sessions: sessionmaker[Session], clock: FixedClock,
+    target: str,
+) -> None:
+    open_incident = _create(repository, clock)
+    reference = {"open": open_incident.id, "unknown": new_id(), "malformed": "x"}[target]
+    count = _count(sessions, IncidentRow)
+    with pytest.raises(InvalidIncidentError):
+        _related(repository, clock, reference)
+    assert _count(sessions, IncidentRow) == count
+
+
+def test_the_database_refuses_invalid_or_self_references(
+    repository: SqlIncidentRepository, sessions: sessionmaker[Session], clock: FixedClock
+) -> None:
+    open_incident = _create(repository, clock)
+    stamp = to_rfc3339(clock.now())
+    insert = text(
+        "INSERT INTO ir_incidents (id, title, description, severity, priority, status, "
+        "category, source, created_at, updated_at, closed_at, version, related_incident_id) "
+        "VALUES (:id, 't', '', 'LOW', 'P4', 'OPEN', 'C', 'S', :at, :at, NULL, 1, :related)")
+    own = new_id()
+    for related in (open_incident.id, new_id(), own):  # aberto, inexistente, ele mesmo
+        with sessions() as session, pytest.raises(IntegrityError, match="related"):
+            session.execute(insert, {"id": own, "at": stamp, "related": related})
+
+
+def test_the_reference_is_immutable_in_the_database(
+    repository: SqlIncidentRepository, sessions: sessionmaker[Session], clock: FixedClock
+) -> None:
+    first, second = _closed(repository, clock), _closed(repository, clock)
+    clock.advance(60)
+    new = _related(repository, clock, first.id)
+    for value in (second.id, None):
+        with sessions() as session, pytest.raises(IntegrityError, match="immutable"):
+            session.execute(text("UPDATE ir_incidents SET related_incident_id = :v WHERE id = :id"),
+                            {"v": value, "id": new.id})
+    stored = repository.get(new.id)
+    assert stored is not None and stored.related_incident_id == first.id
+    # A nova ocorrência segue o próprio ciclo normalmente.
+    _move(repository, clock, new, IncidentStatus.INVESTIGATING)
+    moved = repository.get(new.id)
+    assert moved is not None and moved.status is IncidentStatus.INVESTIGATING

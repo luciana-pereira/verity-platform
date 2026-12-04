@@ -13,6 +13,13 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from verity.transaction_intelligence.application.analysis import AnalyzeTransaction
+from verity.transaction_intelligence.application.chain_reading import (
+    Lookup,
+    LookupOutcome,
+    LookupTransaction,
+)
+from verity.transaction_intelligence.application.chain_types import ReadAvailability
+from verity.transaction_intelligence.application.ports import ChainReaderPort
 from verity.transaction_intelligence.domain.catalog import (
     ABI_CATALOG_VERSION,
     ACTIONS,
@@ -20,6 +27,7 @@ from verity.transaction_intelligence.domain.catalog import (
     profile_for,
 )
 from verity.transaction_intelligence.domain.effects import Amount, Effects
+from verity.transaction_intelligence.domain.events import DecodedEvent
 from verity.transaction_intelligence.domain.model import ALLOWED_CHAIN_ID, Analysis, DecodedCall
 from verity.transaction_intelligence.domain.networks import NETWORKS, Network
 from verity.transaction_intelligence.domain.ports import Keccak256Port
@@ -35,6 +43,8 @@ class TransactionApi:
     analyze: AnalyzeTransaction
     keccak: Keccak256Port
     clock: Callable[[], datetime]
+    lookup: LookupTransaction
+    reader: ChainReaderPort
 
 
 def _api(request: Request) -> TransactionApi:
@@ -55,6 +65,13 @@ class AnalysisRequest(BaseModel):
     # Folga acima de P-TX-02 (4096 bytes): o excesso vira INPUT_INVALID no domínio, não 422.
     data: str = Field(default="0x", max_length=8202)
     simulate: StrictBool = False
+
+
+class LookupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    chain_id: StrictInt
+    tx_hash: str = Field(max_length=80)
 
 
 def _timestamp(moment: datetime) -> str:
@@ -191,3 +208,83 @@ def catalog(response: Response) -> dict[str, Any]:
         "rules": [{"rule_id": r.rule_id, "reason_code": r.reason_code, "level": r.level.value}
                   for r in RULES],
     }
+
+
+def _event(event: DecodedEvent, keccak: Keccak256Port) -> dict[str, Any]:
+    roles = {"TRANSFER": ("from", "to"), "APPROVAL": ("owner", "spender"),
+             "APPROVAL_FOR_ALL": ("owner", "operator")}[event.kind.value]
+    return {
+        "kind": event.kind.value,
+        "contract": to_checksum(event.contract, keccak),
+        roles[0]: to_checksum(event.first, keccak),
+        roles[1]: to_checksum(event.second, keccak),
+        "amount": None if event.amount is None else str(event.amount),
+        "token_id": None if event.token_id is None else str(event.token_id),
+        "approved": event.approved,
+    }
+
+
+def _lookup(result: Lookup, api: TransactionApi) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "result": result.outcome.value,
+        "source": "PUBLIC_NETWORK_READ",
+        "network": _network(result.network),
+        "tx_hash": "0x" + result.tx_hash.hex(),
+        "limitations": [limitation.value for limitation in result.limitations],
+        "checked_at": _timestamp(api.clock()),
+    }
+    if result.outcome is LookupOutcome.UNAVAILABLE and result.failure is not None:
+        body["reason_codes"] = [result.failure.value]
+    read = result.read
+    if read is None:
+        return body
+    tx, receipt = read.transaction, read.receipt
+    body["on_chain"] = {
+        "status": "PENDING" if receipt is None else ("SUCCESS" if receipt.succeeded
+                                                      else "REVERTED"),
+        "block_number": None if tx.block_number is None else str(tx.block_number),
+        "latest_block": str(read.latest_block),
+        "confirmations": None if tx.block_number is None
+        else str(max(0, read.latest_block - tx.block_number + 1)),
+        "from": to_checksum(tx.sender, api.keccak),
+        "to": None if tx.to is None else to_checksum(tx.to, api.keccak),
+        "value": str(tx.value),
+        "value_display": format_units(tx.value, result.network.native_decimals),
+        "value_unit": result.network.native_symbol,
+        "nonce": str(tx.nonce),
+        "gas_used": None if receipt is None else str(receipt.gas_used),
+        # Código no destino agora (bloco mais recente), não necessariamente na época da transação.
+        "destination_has_code": None if read.destination_code_size is None
+        else read.destination_code_size > 0,
+        "rpc_role": read.role.value,
+        "attempts": read.attempts,
+        "duration_ms": read.duration_ms,
+    }
+    body["events"] = [_event(event, api.keccak) for event in result.events]
+    body["unknown_logs"] = result.unknown_logs
+    body["analysis"] = None if result.analysis is None else _analysis(result.analysis, api)
+    return body
+
+
+@router.post("/lookups")
+def lookup(body: LookupRequest, api: TransactionDep, response: Response) -> dict[str, Any]:
+    """Consulta somente leitura de uma transação publicada numa rede da D3 (ADR-0020)."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        result = api.lookup.execute(chain_id=body.chain_id, tx_hash=body.tx_hash)
+    except TransactionRejectedError as rejected:
+        return {"result": "REJECTED", "reason_codes": [rejected.reason.value],
+                "field": rejected.field, "checked_at": _timestamp(api.clock())}
+    return _lookup(result, api)
+
+
+@router.get("/networks")
+def networks(api: TransactionDep, response: Response) -> dict[str, Any]:
+    """Redes aceitas e a disponibilidade de leitura de cada uma. Nunca expõe endpoint."""
+    response.headers["Cache-Control"] = "no-store"
+    items = []
+    for network in NETWORKS:
+        read = (api.reader.availability(network.chain_id).value if network.public
+                else "LOCAL_ONLY")
+        items.append({**_network(network), "read": read, "analysis": "STATIC"})
+    return {"networks": items, "read_values": [v.value for v in ReadAvailability] + ["LOCAL_ONLY"]}

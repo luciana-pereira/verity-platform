@@ -9,7 +9,7 @@ A demonstração é pequena e precisa rodar localmente sem infraestrutura paga.
 
 ## Decisão
 
-Usar SQLite com SQLAlchemy 2 e Alembic. Isolar persistência por repositórios/portas. Definir PostgreSQL como opção de evolução, não requisito do MVP.
+Usar SQLite com SQLAlchemy 2 e Alembic. Isolar persistência por repositórios/portas. Definir PostgreSQL para produção.
 
 ## Consequências
 

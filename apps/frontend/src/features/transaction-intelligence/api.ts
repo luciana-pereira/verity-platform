@@ -1,6 +1,6 @@
 // Cliente de POST /api/v1/transactions/analyses
 // (apps/backend/src/verity/transaction_intelligence/presentation/api.py). Inteiros chegam como texto.
-import { isRecordValue as isRecord, postJson } from "../../api";
+import { getJson, isRecordValue as isRecord, postJson } from "../../api";
 
 export type Outcome = "TRIGGERED" | "NOT_TRIGGERED" | "NOT_EVALUATED";
 export type Level = "INFO" | "CAUTION" | "HIGH" | "UNDETERMINED";
@@ -126,4 +126,89 @@ export function isAnalysisResponse(value: unknown): value is AnalysisResponse {
 
 export function analyzeTransaction(request: AnalysisRequest): Promise<AnalysisResponse> {
   return postJson("/api/v1/transactions/analyses", request, isAnalysisResponse);
+}
+
+// ---- Redes e consulta on-chain somente leitura (ADR-0005 emenda D3, ADR-0020) ----
+
+export type ReadAvailability = "AVAILABLE" | "NOT_CONFIGURED" | "TEMPORARILY_UNAVAILABLE" | "LOCAL_ONLY";
+export interface NetworkInfo extends NetworkView { read: ReadAvailability }
+export interface NetworkList { networks: NetworkInfo[] }
+
+const READS: readonly unknown[] = ["AVAILABLE", "NOT_CONFIGURED", "TEMPORARILY_UNAVAILABLE", "LOCAL_ONLY"];
+
+export function isNetworkList(value: unknown): value is NetworkList {
+  return isRecord(value) && Array.isArray(value.networks) && value.networks.length > 0
+    && value.networks.every((n) => isRecord(n) && Number.isInteger(n.chain_id) && typeof n.name === "string"
+      && typeof n.native_symbol === "string" && Number.isInteger(n.native_decimals)
+      && (n.environment === "LOCAL_TEST" || n.environment === "PUBLIC_MAINNET") && READS.includes(n.read));
+}
+
+export function fetchNetworks(): Promise<NetworkList> {
+  return getJson("/api/v1/transactions/networks", isNetworkList);
+}
+
+export interface OnChainEvent {
+  kind: "TRANSFER" | "APPROVAL" | "APPROVAL_FOR_ALL";
+  contract: string;
+  amount: string | null;
+  token_id: string | null;
+  approved: boolean | null;
+  [role: string]: string | boolean | null;
+}
+export interface OnChainFacts {
+  status: "SUCCESS" | "REVERTED" | "PENDING";
+  block_number: string | null;
+  latest_block: string;
+  confirmations: string | null;
+  from: string;
+  to: string | null;
+  value: string;
+  value_display: string;
+  value_unit: string;
+  nonce: string;
+  gas_used: string | null;
+  destination_has_code: boolean | null;
+  rpc_role: "PRIMARY" | "SECONDARY";
+  attempts: number;
+  duration_ms: number;
+}
+interface LookupBase {
+  source: "PUBLIC_NETWORK_READ";
+  network: NetworkView;
+  tx_hash: string;
+  limitations: string[];
+  checked_at: string;
+}
+export interface LookupFound extends LookupBase {
+  result: "FOUND";
+  on_chain: OnChainFacts;
+  events: OnChainEvent[];
+  unknown_logs: number;
+  analysis: AnalysisResult | null;
+}
+export interface LookupNotFound extends LookupBase { result: "NOT_FOUND" }
+export interface LookupUnavailable extends LookupBase { result: "UNAVAILABLE"; reason_codes: string[] }
+export type LookupResponse = LookupFound | LookupNotFound | LookupUnavailable | RejectedResult;
+
+const DIGITS = /^(0|[1-9][0-9]*)$/;
+
+export function isLookupResponse(value: unknown): value is LookupResponse {
+  if (!isRecord(value)) return false;
+  if (value.result === "REJECTED") return Array.isArray(value.reason_codes) && typeof value.field === "string";
+  const base = value.source === "PUBLIC_NETWORK_READ" && isRecord(value.network)
+    && typeof value.tx_hash === "string" && Array.isArray(value.limitations);
+  if (!base) return false;
+  if (value.result === "NOT_FOUND") return true;
+  if (value.result === "UNAVAILABLE") return Array.isArray(value.reason_codes);
+  if (value.result !== "FOUND") return false;
+  const chain = value.on_chain;
+  return isRecord(chain) && ["SUCCESS", "REVERTED", "PENDING"].includes(chain.status as string)
+    && typeof chain.from === "string" && typeof chain.value === "string" && DIGITS.test(chain.value)
+    && typeof chain.latest_block === "string" && (chain.rpc_role === "PRIMARY" || chain.rpc_role === "SECONDARY")
+    && Array.isArray(value.events) && typeof value.unknown_logs === "number"
+    && (value.analysis === null || isAnalysisResponse(value.analysis));
+}
+
+export function lookupTransaction(chainId: number, txHash: string): Promise<LookupResponse> {
+  return postJson("/api/v1/transactions/lookups", { chain_id: chainId, tx_hash: txHash }, isLookupResponse);
 }

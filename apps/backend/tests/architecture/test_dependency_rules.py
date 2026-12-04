@@ -148,7 +148,11 @@ def test_backend_respects_rule(rule: str) -> None:
 
 # ADR-0020: rede só no cliente de saída restrito (allowlist, SSRF, DNS rebinding). Nenhum outro
 # módulo do backend, nem domínio, aplicação ou apresentação, pode abrir conexão.
-NETWORK_ALLOWED_MODULES = frozenset({"verity.trust.infrastructure.regulatory.egress"})
+NETWORK_ALLOWED_MODULES = frozenset({
+    "verity.trust.infrastructure.regulatory.egress",
+    # ADR-0005 (emenda D3) e ADR-0020: leitura somente das redes públicas aprovadas.
+    "verity.transaction_intelligence.infrastructure.evm_rpc",
+})
 
 
 def test_backend_makes_no_network_calls_outside_the_egress_client() -> None:
@@ -195,7 +199,9 @@ def test_canonicalization_lives_only_in_trust_core() -> None:
 def test_third_party_crypto_and_url_parsing_stay_in_infrastructure() -> None:
     allowed = {
         "cryptography": set(),
-        "trust_core.ed25519": {"verity.trust.infrastructure.adapters"},
+        # ADR-0012/ADR-0013 (emenda de 2026-12-04): verificação dos checkpoints assinados.
+        "trust_core.ed25519": {"verity.trust.infrastructure.adapters",
+                               "verity.shared.infrastructure.audit_checkpoints"},
         "ada_url": {"verity.trust.infrastructure.url_parser"},
         # D-TX-DEP-1: Keccak-256 só no adaptador; o domínio recebe a função por porta.
         "Crypto": {"verity.transaction_intelligence.infrastructure.keccak"},

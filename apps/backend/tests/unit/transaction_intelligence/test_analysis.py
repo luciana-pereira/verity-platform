@@ -60,10 +60,13 @@ def rejected(**kwargs: object) -> TransactionRejectedError:
 
 # ------------------------------------------------------------------ validação (§4, 2 a 5)
 
-def test_only_the_local_anvil_chain_is_accepted() -> None:
-    for chain in (1, 11155111, 31338, 0):
+def test_only_the_local_anvil_and_the_d3_networks_are_accepted() -> None:
+    # ADR-0005, emenda D3: Anvil local e as cinco redes públicas; Sepolia e o resto, não.
+    for chain in (11155111, 31338, 0, 10, 43114):
         assert rejected(chain_id=chain).reason is RejectionReason.CHAIN_NOT_ALLOWED
     assert run().transaction.chain_id == 31337
+    for chain in (1, 137, 56, 42161, 8453):
+        assert run(chain_id=chain).transaction.chain_id == chain
 
 
 @pytest.mark.parametrize(("value", "ok"), [

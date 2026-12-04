@@ -86,6 +86,8 @@ class CreateIncidentRequest(BaseModel):
     priority: IncidentPriority
     category: StrictStr = Field(pattern=_CODE_PATTERN)
     source: StrictStr = Field(pattern=_CODE_PATTERN)
+    # ADR-0019: incidente anterior encerrado ao qual esta nova ocorrência se relaciona.
+    related_incident_id: StrictStr | None = Field(default=None, max_length=36)
 
     @field_validator("title", "description")
     @classmethod
@@ -121,6 +123,7 @@ class IncidentOut(BaseModel):
     closed_at: str | None
     version: int
     allowed_transitions: list[IncidentStatus]
+    related_incident_id: str | None = None
 
 
 class IncidentPageOut(BaseModel):
@@ -167,6 +170,7 @@ def _incident_out(incident: Incident) -> IncidentOut:
         created_at=to_rfc3339(incident.created_at), updated_at=to_rfc3339(incident.updated_at),
         closed_at=None if incident.closed_at is None else to_rfc3339(incident.closed_at),
         version=incident.version, allowed_transitions=list(incident.allowed_transitions),
+        related_incident_id=incident.related_incident_id,
     )
 
 
@@ -206,6 +210,7 @@ def create_incident(
     incident = api.create_incident.execute(
         title=body.title, description=body.description, severity=body.severity,
         priority=body.priority, category=body.category, source=body.source,
+        related_incident_id=body.related_incident_id,
     )
     response.headers["Cache-Control"] = "no-store"
     response.headers["Location"] = f"/api/v1/admin/incidents/{incident.id}"
