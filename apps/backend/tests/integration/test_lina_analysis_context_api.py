@@ -174,6 +174,14 @@ def test_a_real_lookup_with_sourcify_is_explained_as_auxiliary(
     assert facts["on_chain"]["status"] == lookup["on_chain"]["status"]
     assert facts["on_chain"]["confirmations"] == lookup["on_chain"]["confirmations"]
     assert [e["kind"] for e in facts["events"]] == [e["kind"] for e in lookup["events"]]
+    # Blockchain Reader (ADR-0026): taxas e bloco reais da leitura, sem o hash do bloco.
+    chain = lookup["on_chain"]
+    assert facts["on_chain"]["gas_limit"] == chain["gas_limit"]
+    assert facts["on_chain"]["execution_fee"]["display"] == chain["execution_fee_display"]
+    assert facts["on_chain"]["block"] == {"number": chain["block"]["number"],
+                                          "time_utc": chain["block"]["time"],
+                                          "transaction_count": chain["block"]["transaction_count"]}
+    assert chain["block"]["hash"][2:] not in json.dumps(gemini[-1])
     ext = facts["external_decoding"]
     assert ext["auxiliary"] is True and ext["match"] == "exact_match"
     assert ext["function"]["signature"] == "approve(address,uint256)"

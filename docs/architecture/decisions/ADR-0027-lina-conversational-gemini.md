@@ -62,7 +62,7 @@ Decisão da responsável pelo produto. A Lina passa a explicar uma análise real
    - Ele guarda em memória uma projeção autorizada e devolve um `analysis_context_id` aleatório na resposta da análise.
    - Com a IA desligada, nada é guardado e as respostas das análises ficam idênticas às anteriores.
 2. **Projeção por allowlist** (`lina_chat/domain/analysis_context.py`):
-   - entram estados, motivos, sinais, regras acionadas e não avaliadas, nível mais alto, permissões, movimentos, assinatura da função, status on-chain, confirmações, eventos (tipo e quantidade) e a decodificação auxiliar do Sourcify (status, correspondência, função e motivos);
+   - entram estados, motivos, sinais, regras acionadas e não avaliadas, nível mais alto, permissões, movimentos, assinatura da função, status on-chain, confirmações, gás, taxas e bloco (ADR-0026), eventos (tipo e quantidade) e a decodificação auxiliar do Sourcify (status, correspondência, função e motivos);
    - textos da própria VERITY entram reduzidos e sem dados pessoais;
    - **não entram** o valor consultado (domínio, e-mail, telefone), o texto da mensagem, os hosts, os endereços e os hashes;
    - nomes vindos de ABI externa só passam como identificador simples, o que impede injeção por metadados;
@@ -79,7 +79,13 @@ Decisão da responsável pelo produto. A Lina passa a explicar uma análise real
    Sem contexto, a Lina diz que não há análise e pede para executá-la. As respostas continuam validadas e rotuladas como IA.
 5. **Mesma integração.** Não há nova chamada HTTP, nova variável nem nova dependência. A ativação continua dupla e desligada por padrão.
 
-**Limites:** o contexto vale para uma instância e se perde ao reiniciar. A consulta on-chain inclui só os campos que existem nesta branch. Gás, taxas e cabeçalho do bloco do Blockchain Reader (ADR-0026, em `feat/blockchain-reader`) ainda não entram, porque essa branch não foi integrada.
+**Blockchain Reader:** com o ADR-0026 integrado ao `master` (PR #45), a consulta on-chain também leva ao contexto:
+- tipo da transação, limite de gás, preço efetivo e taxa de execução;
+- taxa L1, quando a rede informa;
+- número, horário e quantidade de transações do bloco.
+O hash do bloco não entra.
+
+**Limites:** o contexto vale para uma instância e se perde ao reiniciar.
 
 **Implementação:**
 - `lina_chat/domain/analysis_context.py`, `lina_chat/application/analysis_context.py`, `lina_chat/application/conversation.py`, `lina_chat/presentation/api.py`;

@@ -69,7 +69,7 @@ Com a conversa por IA ligada, a Lina pode explicar a última análise feita na t
 - O chat envia só o identificador. O backend entrega ao modelo a projeção autorizada:
   - estados, motivos, sinais, regras e níveis;
   - permissões, movimentos e função;
-  - status on-chain, confirmações e tipos de evento;
+  - status on-chain, confirmações, gás, taxas, bloco e tipos de evento;
   - status e correspondência do Sourcify.
 - **Nunca entram na projeção:** o valor consultado, o texto da mensagem, os hosts, os endereços e os hashes.
 - `context_status` na resposta do chat:
@@ -82,6 +82,10 @@ Com a conversa por IA ligada, a Lina pode explicar a última análise feita na t
 
 **Autoridade:** a Lina só explica. Estado, classificação, nível de risco, motivos e evidências continuam sendo os da VERITY, exibidos na tela da análise.
 
-**Fora do contexto nesta branch:** gás, taxas e bloco do Blockchain Reader (ADR-0026), que estão em outra branch ainda não integrada.
+**Blockchain Reader (ADR-0026):** na consulta on-chain, o contexto também leva:
+- tipo da transação, limite de gás, preço efetivo e taxa de execução;
+- taxa L1, quando a rede informa;
+- número, horário e quantidade de transações do bloco.
+O hash do bloco não entra.
 
 **Ativação:** nenhuma variável nova. Vale a mesma ativação dupla (`GEMINI_*` válido e `LINA_CHAT_AI_ENABLED=true`).

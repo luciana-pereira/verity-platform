@@ -299,6 +299,19 @@ def _external(value: Any) -> dict[str, Any] | None:
     }
 
 
+def _block(value: Any) -> dict[str, Any] | None:
+    """Cabeçalho do bloco (ADR-0026), sem o hash. None: pendente ou indisponível."""
+    if value is None:
+        return None
+    block = _map(value, "BLOCK")
+    time = block.get("time")
+    return {"number": _decimal(block.get("number"), "BLOCK_NUMBER"),
+            "time_utc": time if isinstance(time, str)
+            and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", time)
+            else None,
+            "transaction_count": _int(block.get("transaction_count"), "TX_COUNT")}
+
+
 def _lookup(body: Mapping[str, Any]) -> dict[str, Any]:
     result = _code(body.get("result"), "RESULT")
     facts: dict[str, Any] = {
@@ -319,6 +332,14 @@ def _lookup(body: Mapping[str, Any]) -> dict[str, Any]:
             "destination_has_code": _bool(c.get("destination_has_code"), "HAS_CODE"),
             "contract_creation": c.get("to") is None,
             "rpc_role": _code(c.get("rpc_role"), "ROLE", optional=True),
+            # Blockchain Reader (ADR-0026): gás e taxas como a rede informou; nada estimado.
+            "tx_type": _int(c.get("tx_type"), "TX_TYPE"),
+            "gas_limit": _decimal(c.get("gas_limit"), "GAS_LIMIT"),
+            "effective_gas_price_wei": _decimal(c.get("effective_gas_price"), "GAS_PRICE"),
+            "execution_fee": {"display": _decimal(c.get("execution_fee_display"), "FEE"),
+                              "unit": _ident(c.get("fee_unit"))},
+            "l1_fee_wei": _decimal(c.get("l1_fee"), "L1_FEE"),
+            "block": _block(c.get("block")),
         }
         facts["events"] = [{
             "kind": _code(_map(e, "EVENT").get("kind"), "EVENT_KIND"),
