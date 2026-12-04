@@ -168,3 +168,44 @@ describe("classificação de risco", () => {
     expect(risk.reasons.join(" ")).toMatch(/não quer dizer que a transação é segura/);
   });
 });
+
+// Valores de referência gerados com a implementação anterior (regex), antes da troca por funções
+// lineares: a formatação não muda. Inclui a peculiaridade existente de "1" com 18 casas.
+describe("formatação sem backtracking (Sonar)", () => {
+  it.each([
+    ["0", 18, "0 U"], ["1", 18, "0,000000 U"], ["999", 0, "999 U"], ["1000", 0, "1.000 U"],
+    ["1234567", 0, "1.234.567 U"], ["12345678901234567890", 0, "12.345.678.901.234.567.890 U"],
+    ["1000000000000000000000", 18, "1.000 U"], ["100000000000000000", 18, "0,1 U"],
+    ["123456789012345678901234", 18, "123.456,789012 U"], ["1", 6, "0,000001 U"],
+    ["1500000", 6, "1,5 U"], ["120", 2, "1,2 U"], ["100", 2, "1 U"], ["1000001", 6, "1,000001 U"],
+    ["999999999999", 3, "999.999.999,999 U"],
+  ] as const)("formatUnits(%s, %i) = %s", (raw, decimals, expected) => {
+    expect(formatUnits(raw, decimals, "U")).toBe(expected);
+  });
+
+  it.each([
+    ["https://a.example/", "https://a.example"], ["https://a.example/api//", "https://a.example/api"],
+    ["https://a.example/a/b/", "https://a.example/a/b"], ["https://a.example/a//b", "https://a.example/a//b"],
+    ["http://127.0.0.1:7860/x///", "http://127.0.0.1:7860/x"],
+  ])("simulatorBaseUrl(%s) = %s", (raw, expected) => {
+    expect(simulatorBaseUrl(raw)).toBe(expected);
+  });
+
+  it("entradas longas e adversariais terminam rápido e com o resultado certo", () => {
+    const n = 50_000;
+    const digits = "9".repeat(n);
+    const zeros = "1" + "0".repeat(100_000);
+    const slashes = "https://a.example/" + "/".repeat(200_000) + "x" + "/".repeat(200_000);
+    const started = performance.now();
+    const big = formatUnits(digits, 0, "U");
+    const fraction = formatUnits(zeros, 100_000, "U");
+    const url = simulatorBaseUrl(slashes);
+    const elapsed = performance.now() - started;
+    expect(big.length).toBe(n + Math.floor((n - 1) / 3) + 2);
+    expect(big.startsWith("99.999.999")).toBe(true);
+    expect(fraction).toBe("1 U");
+    expect(url).toBe("https://a.example/" + "/".repeat(200_000) + "x");
+    // Folga ampla para CI lento; com as regex anteriores o caso de barras é quadrático.
+    expect(elapsed).toBeLessThan(2000);
+  });
+});

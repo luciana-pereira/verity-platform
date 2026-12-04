@@ -40,6 +40,21 @@ const DIGITS = /^(0|[1-9][0-9]*)$/;
 const HASH = /^0x[0-9a-fA-F]{64}$/;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
+/** Remove `char` repetido no fim, em tempo linear (sem regex sujeita a backtracking). */
+function trimTrailing(value: string, char: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === char) end -= 1;
+  return value.slice(0, end);
+}
+
+/** Separa milhares com "." numa sequência só de dígitos, da direita para a esquerda. */
+function groupThousands(digits: string): string {
+  const head = digits.length % 3 || 3;
+  const groups = [digits.slice(0, head)];
+  for (let i = head; i < digits.length; i += 3) groups.push(digits.slice(i, i + 3));
+  return groups.join(".");
+}
+
 /** URL base validada: https, ou http só para localhost/127.0.0.1 (desenvolvimento). */
 export function simulatorBaseUrl(raw: string | undefined = import.meta.env.VITE_EVM_SIMULATOR_API_URL): string | null {
   if (!raw) return null;
@@ -48,7 +63,7 @@ export function simulatorBaseUrl(raw: string | undefined = import.meta.env.VITE_
     const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
     if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) return null;
     if (url.username || url.password || url.search || url.hash) return null;
-    return url.origin + url.pathname.replace(/\/+$/, "");
+    return url.origin + trimTrailing(url.pathname, "/");
   } catch {
     return null;
   }
@@ -130,7 +145,7 @@ export function formatUnits(raw: string, decimals: number, unit: string): string
   }
   const value = BigInt(raw);
   const base = 10n ** BigInt(decimals);
-  const whole = (value / base).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  const fraction = (value % base).toString().padStart(decimals, "0").replace(/0+$/, "").slice(0, 6);
+  const whole = groupThousands((value / base).toString());
+  const fraction = trimTrailing((value % base).toString().padStart(decimals, "0"), "0").slice(0, 6);
   return `${whole}${fraction ? "," + fraction : ""} ${unit}`;
 }
