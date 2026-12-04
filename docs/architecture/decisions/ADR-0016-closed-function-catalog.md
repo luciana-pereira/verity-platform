@@ -18,3 +18,10 @@ O seletor de 4 bytes identifica a assinatura da função, não o padrão do cont
 
 ## Nota — 2026-12-02 (decisão D4: ABI externa como evidência adicional)
 Esta nota acrescenta uma regra sem alterar o catálogo fechado. Uma ABI obtida de fonte externa (Sourcify, ADR-0021) pode ser mostrada como **decodificação auxiliar**, rotulada como fonte externa, e nunca amplia o catálogo, nunca confirma o padrão do contrato (a semântica continua exigindo `ContractProfile`) e nunca é prova de legitimidade. Seletor fora do catálogo continua `UNKNOWN_FUNCTION` para as regras de risco.
+
+## Nota — 2026-12-04 (implementação do ADR-0021)
+A decodificação auxiliar por ABI do Sourcify foi implementada sem alterar este catálogo:
+- **Escopo:** ela só aparece em `external_decoding` da consulta de transações publicadas.
+- **Divergência:** havendo divergência, prevalece o catálogo.
+- **Seletor fora do catálogo:** continua `UNKNOWN_FUNCTION` na análise e nas regras de risco, mesmo quando a ABI externa o descreve.
+- **Perfis:** a semântica (quantidade ou `tokenId`, padrão do token) continua exigindo `ContractProfile`.

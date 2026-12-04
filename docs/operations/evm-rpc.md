@@ -103,3 +103,34 @@ Cada consulta faz até 5 chamadas RPC (6 quando o chain ID é conferido de novo)
 - Valores de eventos aparecem em unidade mínima: as casas decimais do token não são lidas do contrato (regra 40-evm).
 - Rate limit e circuit breaker ficam em memória, na instância única.
 - Nenhuma consulta de saldo ou allowance atual nesta versão: a leitura é da transação e do receipt.
+
+## ABI complementar do Sourcify v2 (ADR-0021)
+
+**Situação:** implementado e testado localmente com respostas gravadas e Anvil. **Desligado por padrão.** Não foi validado contra o serviço real nem ativado no Render.
+
+- **Onde aparece:** só na consulta de transação publicada (`POST /api/v1/transactions/lookups`), no campo `external_decoding`. A análise estática (`/analyses`) não consulta o Sourcify.
+- **O que faz:** nomeia a função e os parâmetros da chamada com a ABI verificada, como decodificação auxiliar. A classificação de risco, o nível, os motivos e a decodificação do catálogo não mudam.
+- **Pedido:** `GET https://sourcify.dev/server/v2/contract/{chainId}/{address}?fields=abi,runtimeBytecode.onchainBytecode`, com `User-Agent` `VERITY-transaction-intelligence/1.0 (+https://github.com/luciana-pereira/verity-platform)`.
+- **Dados enviados:** só a rede e o endereço do contrato, que são públicos.
+- **Validação:** rede e endereço iguais aos consultados, `runtimeMatch` presente e hash do bytecode igual ao lido na rede. Caso contrário, a ABI é descartada.
+- **Proxy:**
+  - lê os slots EIP-1967 pelo RPC configurado da rede;
+  - usa a ABI da implementação quando o slot aponta para um contrato com código;
+  - beacon não é resolvido.
+- **Resultados possíveis** (`status`): `DECODED_WITH_EXTERNAL_ABI`, `PARTIAL`, `INCONCLUSIVE`, `NOT_VERIFIED`, `SOURCE_UNAVAILABLE`, `DISABLED` e `NOT_APPLICABLE`. Os motivos ficam em `reasons`.
+
+| Variável | Padrão | Significado |
+|---|---|---|
+| `SOURCIFY_ENABLED` | `false` | Liga a consulta ao Sourcify. Sem ela, nenhum pedido sai para a fonte. |
+| `SOURCIFY_CACHE_TTL_SECONDS` | `21600` (6 h) | TTL do cache em memória das ABIs validadas, de 60 a 604800. "Não verificado" fica no máximo 10 min. |
+
+**Para ativar**, localmente ou no serviço backend do Render:
+1. Defina `SOURCIFY_ENABLED=true`. A leitura da rede (`EVM_RPC_<REDE>_PRIMARY`) precisa estar configurada, porque o código e os slots vêm por RPC.
+2. Valide consultando uma transação conhecida de um contrato verificado. `external_decoding.status` deve vir `DECODED_WITH_EXTERNAL_ABI`, com `match` igual ao mostrado no site do Sourcify.
+3. No log, confira as linhas `sourcify_fetch chain_id=... outcome=...`. Elas não trazem endereço nem conteúdo da resposta.
+
+**Limites:**
+- Parâmetros dinâmicos ou compostos não são interpretados.
+- Só proxies EIP-1967 de implementação são resolvidos.
+- Cache, breaker e limites valem por processo.
+- A disponibilidade e os limites do Sourcify são do serviço público e podem mudar.

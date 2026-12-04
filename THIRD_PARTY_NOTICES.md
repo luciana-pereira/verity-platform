@@ -96,6 +96,12 @@ Versões, hashes e origem (PyPI) em `apps/backend/uv.lock` (Q-DEP-1, Q-DEP-3, Q-
 - `DemoToken.sol`: código próprio, MIT.
 - Dependências Python: as mesmas versões e licenças já listadas para o backend (`fastapi`, `uvicorn`, `httpx`, `pycryptodome` e transitivas), fixadas em `apps/evm-simulator/uv.lock`; `pytest`, `ruff` e `mypy` só no estágio de teste.
 
+## Sourcify API v2 (serviço externo opcional, ADR-0021)
+- **Nenhuma dependência nova:** o adaptador usa a biblioteca padrão e o transporte já existente do cliente EVM.
+- **Serviço:** Sourcify (Argot Collective), em `https://sourcify.dev/server/v2/`. Ele é chamado em tempo de execução só se `SOURCIFY_ENABLED=true` (padrão `false`) e não é incorporado nem distribuído.
+- **Uso justo:** a VERITY segue as regras da documentação oficial: sem varredura, só os campos necessários, `User-Agent` identificável, respostas reaproveitadas e espera depois de 429 ou 5xx.
+- **Conteúdo:** a ABI e o bytecode recebidos são usados só para exibir a decodificação auxiliar de uma consulta. Eles não são redistribuídos nem gravados fora do cache em memória.
+
 ## Gemini API (serviço externo opcional, ADR-0008 e ADR-0020, emendas de 2026-12-04)
 - **Nenhuma dependência nova:** o adaptador usa só a biblioteca padrão do Python (`http.client`, `ssl`, `json`). Nenhum SDK do Google foi adicionado ao `uv.lock`.
 - **Serviço:** Gemini API (Google), acessado em `generativelanguage.googleapis.com`. Ele não é incorporado nem distribuído com a Solução; é um serviço chamado em tempo de execução, só se ativado (`GEMINI_API_ENABLED=true`, desligado por padrão).
