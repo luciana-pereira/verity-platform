@@ -101,3 +101,66 @@ test("o campo é limpo depois do envio, e não é possível enviar mensagem vazi
   fireEvent.click(button);
   await waitFor(() => expect(input.value).toBe(""));
 });
+
+// ---------------------------------------------------------------- Lina conversacional (ADR-0027)
+
+const CONVERSATION = "c".repeat(32);
+const aiReply = {
+  topic: "OUT_OF_SCOPE", text: "A VERITY confere canais num registro assinado.", sources: [],
+  mode: "AI", generated_by_ai: true, ai_status: "OK",
+  label: "Resposta gerada por IA (Gemini). Pode conter erros e não é verificação.",
+  conversation_id: CONVERSATION, conversation_reset: false, redacted: [], clarifying_question: false,
+};
+
+function ask(text: string) {
+  fireEvent.change(screen.getByLabelText("Sua mensagem para a Lina"), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+}
+
+test("resposta da IA aparece marcada e a conversa segue com o mesmo identificador", async () => {
+  const fetchMock = vi.fn(() => Promise.resolve(jsonResponse(aiReply)));
+  vi.stubGlobal("fetch", fetchMock);
+  render(<LinaChat />);
+  ask("O que a VERITY faz?");
+  expect(await screen.findByText(aiReply.text)).toBeTruthy();
+  expect(screen.getByText(/Resposta gerada por IA/)).toBeTruthy();
+  ask("e quanto tempo vale?");
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+  expect(JSON.parse(String(calls[0]![1].body))).toEqual({ message: "O que a VERITY faz?" });
+  expect(JSON.parse(String(calls[1]![1].body))).toEqual({ message: "e quanto tempo vale?", conversation_id: CONVERSATION });
+});
+
+test("IA indisponível: aviso explícito e resposta do catálogo sem rótulo de IA", async () => {
+  mockFetch(jsonResponse({ ...phishingReply, mode: "CATALOG", generated_by_ai: false, ai_status: "PROVIDER_UNAVAILABLE",
+    label: null, conversation_id: CONVERSATION, redacted: [] }));
+  render(<LinaChat />);
+  ask("Recebi um phishing");
+  expect(await screen.findByText(/temporariamente indisponível/)).toBeTruthy();
+  expect(screen.getByText(phishingReply.text)).toBeTruthy();
+  expect(screen.queryByText(/Resposta gerada por IA/)).toBeNull();
+});
+
+test("avisa quais dados pessoais foram removidos, sem repetir os valores", async () => {
+  mockFetch(jsonResponse({ ...aiReply, redacted: ["CPF", "EMAIL"] }));
+  render(<LinaChat />);
+  ask("meu cpf é 123.456.789-09");
+  expect(await screen.findByText(/Removi da sua mensagem antes de processar: CPF, e-mail/)).toBeTruthy();
+});
+
+test("sugestões iniciais enviam a pergunta, mas não limitam a conversa", async () => {
+  const fetchMock = mockFetch(jsonResponse(aiReply));
+  render(<LinaChat />);
+  fireEvent.click(screen.getByRole("button", { name: "O que significa NOT_RECOGNIZED?" }));
+  expect(await screen.findByText(aiReply.text)).toBeTruthy();
+  expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({ message: "O que significa NOT_RECOGNIZED?" });
+  expect(screen.queryByRole("button", { name: "O que significa NOT_RECOGNIZED?" })).toBeNull();
+});
+
+test("resposta incoerente (IA sem marcação) é recusada e vira erro, nunca fala da Lina", async () => {
+  mockFetch(jsonResponse({ ...aiReply, generated_by_ai: false }));
+  render(<LinaChat />);
+  ask("oi");
+  expect(await screen.findByText(/Não consegui responder agora/)).toBeTruthy();
+  expect(screen.queryByText(aiReply.text)).toBeNull();
+});
