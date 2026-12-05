@@ -17,8 +17,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from verity.shared.infrastructure.audit_log import SqlAuditLog
 from verity.shared.kernel.clock import ClockPort, to_rfc3339
+from verity.trust.application.odbl_export import EXPORT_FIELDS
 from verity.trust.application.regulatory_model import (
     DatasetRow,
+    DatasetSnapshot,
     PublishCounts,
     PublishedState,
     RunStatus,
@@ -401,6 +403,23 @@ class SqlRegulatoryStore:
                 )
                 for row in rows
             )
+
+    def snapshot(self) -> tuple[tuple[DatasetSnapshot, ...],
+                                tuple[dict[str, str | None], ...]]:
+        """Base derivada inteira, numa só sessão, para o pacote ODbL."""
+        with self._sessions() as session:
+            datasets = tuple(
+                DatasetSnapshot(row.dataset, row.file_sha256, row.source_updated_at,
+                                row.reference_date, row.published_at, row.record_count)
+                for row in session.execute(
+                    select(TrustRegDatasetRow).order_by(TrustRegDatasetRow.dataset)).scalars())
+            records = tuple(
+                {name: getattr(row, name) for name in EXPORT_FIELDS}
+                for row in session.execute(
+                    select(TrustRegEntityRow).order_by(
+                        TrustRegEntityRow.dataset, TrustRegEntityRow.source_record_key)
+                ).scalars())
+        return datasets, records
 
     def count_current(self, dataset: Dataset) -> int:
         with self._sessions() as session:

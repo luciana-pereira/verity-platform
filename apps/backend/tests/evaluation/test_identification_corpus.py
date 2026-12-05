@@ -2,14 +2,17 @@
 import pytest
 
 from tests.evaluation.identification import (
+    LOCAL_SIGNALS,
+    REPORT,
     CaseOutcome,
-    counts_by_class,
+    conclusive_by_class,
     evaluate,
     load_corpus,
     render,
+    render_markdown,
     report,
+    risk_by_class,
 )
-from verity.trust.domain.correlation import RISK_SIGNALS
 
 CLASSES = {"LEGITIMATE_RECENT", "TYPOSQUATTING", "HOMOGRAPH", "FALSE_POSITIVE_TRAP",
            "FEED_SIGNAL", "UNAVAILABLE_SOURCES"}
@@ -29,18 +32,31 @@ def test_corpus_is_well_formed_and_covers_every_class() -> None:
     assert "SINTÉTICO" in corpus["note"] and "produção" in corpus["note"]
 
 
-def test_every_error_is_a_documented_gap(outcomes: list[CaseOutcome]) -> None:
-    # Divergência sem lacuna documentada, ou lacuna que deixou de existir, falha o teste.
-    assert [(o.case_id, o.kind) for o in outcomes if o.matches_truth == bool(o.known_gap)] == []
+def test_every_detection_error_is_a_documented_gap(outcomes: list[CaseOutcome]) -> None:
+    # Erro sem lacuna documentada, ou lacuna em caso que não é erro, falha o teste.
+    assert [(o.case_id, o.kind) for o in outcomes if o.is_error != bool(o.known_gap)] == []
 
 
-def test_unavailable_sources_are_inconclusive_never_risk_by_absence(
+def test_unavailability_is_abstention_never_negative_nor_risk(
         outcomes: list[CaseOutcome]) -> None:
     for o in outcomes:
+        if not o.complete:
+            assert not o.conclusive, o.case_id  # fonte fora: nunca conclusivo
+            assert o.kind in ("TP", "FP", "ABSTAIN"), o.case_id  # nunca VN nem FN
         if o.expect_inconclusive:
             assert "INCONCLUSIVE" in o.findings, o.case_id
-        if o.truth == "NO_RISK" and o.category == "UNAVAILABLE_SOURCES":
-            assert not o.flagged, o.case_id  # falta de fonte nunca vira sinal de risco
+
+
+def test_risk_with_unavailable_sources_comes_only_from_local_rules(
+        outcomes: list[CaseOutcome]) -> None:
+    for o in outcomes:
+        if o.flagged and not o.complete:
+            assert set(o.signals) & LOCAL_SIGNALS or o.registry_reasons, o.case_id
+
+
+def test_stale_feed_case_is_abstention_not_false_negative(outcomes: list[CaseOutcome]) -> None:
+    stale = {o.case_id: o for o in outcomes}["S-03"]
+    assert (stale.kind, stale.truth, stale.complete) == ("ABSTAIN", "RISK", False)
 
 
 def test_homographs_are_caught_by_the_registry_unicode_signals(
@@ -50,17 +66,22 @@ def test_homographs_are_caught_by_the_registry_unicode_signals(
         assert {"LOOKALIKE_SUSPECTED", "MIXED_SCRIPT"} & set(by_id[case_id].registry_reasons)
 
 
-def test_risk_comes_only_from_listed_risk_signals(outcomes: list[CaseOutcome]) -> None:
-    risky = {s.value for s in RISK_SIGNALS}
-    for o in outcomes:
-        if o.flagged:
-            assert risky & set(o.signals) or o.registry_reasons, o.case_id
-
-
-def test_report_is_labelled_synthetic_and_counts_add_up(outcomes: list[CaseOutcome]) -> None:
-    groups = counts_by_class(outcomes)
-    assert set(groups) == CLASSES | {"TOTAL"}
-    assert groups["TOTAL"].labeled == len(outcomes)
+def test_metrics_add_up_and_report_is_labelled_synthetic(outcomes: list[CaseOutcome]) -> None:
+    risk, conclusive = risk_by_class(outcomes), conclusive_by_class(outcomes)
+    assert set(risk) == set(conclusive) == CLASSES | {"TOTAL"}
+    total = risk["TOTAL"]
+    assert total.decided + total.abstain == len(outcomes)
+    assert conclusive["TOTAL"].complete + conclusive["TOTAL"].partial == len(outcomes)
+    assert conclusive["TOTAL"].conclusive_when_partial == 0
+    for name in CLASSES:
+        assert risk[name].decided + risk[name].abstain == conclusive[name].cases
     data = report(outcomes)
     assert data["synthetic"] is True
     assert "Não é evidência de produção" in render(data)
+
+
+def test_versioned_report_matches_the_generated_one(outcomes: list[CaseOutcome]) -> None:
+    expected = render_markdown(report(outcomes), load_corpus())
+    assert REPORT.read_text("utf-8") == expected, "regenerar docs/delivery/v08-..."
+    assert "Não representam desempenho em produção" in expected
+    assert load_corpus()["version"] in expected

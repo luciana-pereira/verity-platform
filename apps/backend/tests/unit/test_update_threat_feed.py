@@ -117,3 +117,21 @@ def test_check_reports_integrity_and_freshness(tmp_path: Path) -> None:
 def test_key_is_never_accepted_as_an_argument() -> None:
     with pytest.raises(SystemExit):
         feed.main(["--url", "https://feed.example/t", "--dest", "x", "--auth-key", KEY])
+
+
+def test_key_inside_the_url_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    fetch = FakeFetch(FEED)
+    code = feed.main(["--url", f"https://feed.example/{KEY}/texto", "--dest",
+                      str(tmp_path / "f.txt")], fetch=fetch, env={feed.AUTH_ENV: KEY})
+    assert code == 1 and fetch.calls == []
+    err = capsys.readouterr().err
+    assert "FEED_KEY_IN_URL" in err and KEY not in err
+
+
+def test_the_web_service_never_reads_the_feed_key() -> None:
+    from verity.shared.config import Settings
+    assert not [f for f in Settings.model_fields if "auth" in f or "feed_key" in f]
+    src = BACKEND_DIR / "src"
+    hits = [p for p in src.rglob("*.py")
+            if feed.AUTH_ENV in p.read_text("utf-8") or "Auth-Key" in p.read_text("utf-8")]
+    assert hits == []

@@ -16,6 +16,7 @@ from verity.trust.domain.correlation import (
 )
 from verity.trust.domain.entities import Entity, EntityType
 from verity.trust.domain.model import VerificationResult
+from verity.trust.domain.regulatory import attribution
 
 
 def time_out(moment: datetime | None) -> str | None:
@@ -89,31 +90,13 @@ def identification_out(value: EntityIdentification | None) -> dict[str, Any] | N
     }
 
 
-# Proveniência e atribuição dos conjuntos CVM/BCB (ODbL 1.0, metadados CKAN oficiais conferidos
-# em 2026-12-05). A atribuição da cláusula 4.3 acompanha cada resultado que usa a base.
-DATASET_PROVENANCE: dict[str, dict[str, str]] = {
-    "cvm-intermed": {"publisher": "Comissão de Valores Mobiliários (CVM)",
-                     "title": "Participantes Intermediários: Informação Cadastral",
-                     "url": "https://dados.cvm.gov.br/dataset/intermed-cad"},
-    "cvm-cia-aberta": {"publisher": "Comissão de Valores Mobiliários (CVM)",
-                       "title": "Cias Abertas: Informação Cadastral",
-                       "url": "https://dados.cvm.gov.br/dataset/cia_aberta-cad"},
-    "bcb-processos-autorizacao": {
-        "publisher": "Banco Central do Brasil (BCB/Deorf)", "title": "Processos de autorização",
-        "url": "https://dadosabertos.bcb.gov.br/dataset/processos-de-autorizacao"},
-}
-ODBL_URL = "https://opendatacommons.org/licenses/odbl/1-0/"
-
-
 def official_out(dataset: str, legal_name: str, institution_type: str) -> dict[str, Any]:
-    provenance = DATASET_PROVENANCE.get(dataset)
+    """Correspondência na base CVM/BCB com proveniência e atribuição (ODbL 4.3)."""
     body: dict[str, Any] = {"dataset": dataset, "legal_name": legal_name,
                             "institution_type": institution_type}
+    provenance = attribution(dataset)
     if provenance is not None:
-        body["provenance"] = {**provenance, "license": "ODbL-1.0", "license_url": ODBL_URL,
-                              "attribution": (f"Contém informações de {provenance['title']} "
-                                              f"({provenance['publisher']}), disponibilizadas "
-                                              "sob a Open Database License (ODbL) 1.0.")}
+        body["provenance"] = provenance
     return body
 
 
@@ -129,7 +112,8 @@ def route_identification(entity: Entity, value: EntityIdentification,
         body["domain"] = {"host": entity.domain.host, "registrable": entity.domain.registrable,
                           "subdomain": entity.domain.host != entity.domain.registrable,
                           "suffix": entity.domain.suffix,
-                          "restricted_category": entity.domain.restricted_category}
+                          "restricted_category": entity.domain.restricted_category,
+                          "private_suffix": entity.domain.private_suffix}
     if entity.type is EntityType.EVM_ADDRESS:
         body["evm"] = {"value": entity.evm_value}
     return body

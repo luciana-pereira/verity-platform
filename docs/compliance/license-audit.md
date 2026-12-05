@@ -24,7 +24,7 @@ Efeitos:
 |---|---|---|
 | B-1 (`psycopg` e `psycopg-binary` 3.3.9, LGPL-3.0-only, na imagem) | Bloqueio | **Resolvido**: mantidos, sem troca de driver (Q-LIC-1 decidida). A LGPL continua classificada como **copyleft fraco**, não como permissiva. A declaração fica em `THIRD_PARTY_NOTICES.md`, com as bibliotecas nativas do wheel |
 | B-2 (interpretação do edital) | Bloqueio | **Resolvido quanto a LGPL e a ferramentas de desenvolvimento.** MPL-2.0 (`certifi`, `pathspec`, `lightningcss`) aparece só em ferramentas de desenvolvimento e build, fora da imagem e do `dist/`, e está declarada. O esclarecimento não trata das camadas do sistema operacional da imagem base, que seguem como ponto de atenção (P-1) |
-| B-3 (ODbL nos dados CVM/BCB) | Aberto | **Continua aberto.** O esclarecimento não trata de licenças de dados e nenhuma autorização foi recebida. Contenção mantida: o ETL não roda em modo `publish` e o workflow `regulatory-etl.yml` fica desativado |
+| B-3 (ODbL nos dados CVM/BCB) | Aberto | **Política decidida em 2026-12-05 (D-ODBL-1); validação jurídica pendente.** A base derivada fica sob ODbL 1.0, separada, com atribuição nas respostas e pacote público (4.6). O esclarecimento não trata de licenças de dados. Contenção mantida: o ETL não roda em modo `publish` em produção e a fonte fica desligada no roteador |
 | Juice Shop (laboratório) | Fora do produto | Sem mudança: aplicação de treinamento usada só no laboratório isolado, não incorporada nem distribuída com a Solução (P-7) |
 
 ## 1. Resultado em uma página
@@ -264,7 +264,11 @@ Perguntas enviadas:
 2. Fazer a revisão jurídica da leitura de 4.4(c) e 4.5(b) para uma API pública.
 3. Se publicar, acrescentar o aviso às respostas de `/regulatory/lookups` e a qualquer tela futura (mudança de código, fora desta etapa).
 
-Atualização em 2026-12-05: o Roteador de Entidades e a rota principal passaram a trazer proveniência e o aviso 4.3 em cada correspondência, e a base só é consultada com `REGULATORY_CORROBORATION_ENABLED=true` (padrão `false`). `/regulatory/lookups` não mudou. B-3 continua aberto: o aviso não decide share-alike nem publicação. Matriz: `docs/compliance/odbl-cvm-bcb-matrix.md`.
+Atualização em 2026-12-05 (D-ODBL-1, decisão do responsável pelo projeto): a VERITY adota a ODbL 1.0 para a base derivada CVM/BCB, separada da base principal.
+- Implementado: aviso 4.3 em `/regulatory/lookups`, no roteador e na rota principal; pacote público da base derivada com manifesto, base inteira, método de geração e aviso (`GET /api/v1/regulatory/derived-database` e `.../package.zip`).
+- Itens 1 e 3 acima: atendidos pela decisão e pela implementação.
+- Item 2 (revisão jurídica de 4.4(c) e 4.5(b)) continua pendente, junto com os pontos listados em `docs/compliance/odbl-cvm-bcb-matrix.md`.
+- A fonte continua desligada no roteador e o ETL não roda em `publish` em produção.
 
 ### Pendências não bloqueantes
 
@@ -277,6 +281,7 @@ Atualização em 2026-12-05: o Roteador de Entidades e a rota principal passaram
 | P-5 | Tags móveis `python:3.12-slim`, `node:24-slim`, `postgres:17-alpine` (o `uv` está fixado) | Fixar por digest para reproduzir o inventário |
 | P-6 | Bibliotecas nativas do `psycopg-binary` sem licença verificada por metadado | Só relevante se B-1 optar por manter o driver |
 | P-7 | Juice Shop e add-ons do ZAP sem inventário interno | Só se o laboratório for tratado como parte da entrega |
+| P-8 | Public Suffix List (MPL-2.0) incorporada à imagem como arquivo de dados, sem modificação (D-06, 2026-12-05). O esclarecimento de 03/12/2026 cobriu MPL-2.0 só em ferramentas de desenvolvimento | Confirmar com a organização, antes da submissão, que MPL-2.0 em arquivo de dados de execução não conta como reciprocidade obrigatória. Se contar, reverter para a tabela própria anterior (commit `c39d872`) |
 
 ### Observação fora do escopo de licenças
 

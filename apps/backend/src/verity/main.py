@@ -73,6 +73,7 @@ from verity.trust.application.evidence_summary import (
     SummaryOutcome,
 )
 from verity.trust.application.message import VerifyMessage
+from verity.trust.application.odbl_export import ExportDerivedDatabase
 from verity.trust.application.registry_state import TrustRegistryState
 from verity.trust.application.regulatory import LookupRegulatory
 from verity.trust.application.verification import PublicRegistry, VerifyIdentifier
@@ -139,6 +140,9 @@ VERIFICATION_RATE_RULES = (
     RateLimitRule("POST", "/api/v1/verifications/message", "verification"),
     RateLimitRule("POST", "/api/v1/verifications/entities", "verification"),
     RateLimitRule("POST", "/api/v1/regulatory/lookups", "verification"),
+    # Pacote ODbL da base derivada: leitura pública, mesmo balde por cliente.
+    RateLimitRule("GET", "/api/v1/regulatory/derived-database", "verification"),
+    RateLimitRule("GET", "/api/v1/regulatory/derived-database/package.zip", "verification"),
 )
 # P-TX-10: análise de transação com balde próprio, no mesmo limite por cliente.
 TRANSACTION_RATE_RULES = (
@@ -318,8 +322,8 @@ def _build_trust(
     parser, counter = AdaUrlParser(), SqlVerificationCounter(sessions, clock)
     latency = SqlLatencyRecorder(sessions, clock)
     verify = VerifyIdentifier(state, parser, shared_unicode_security(), clock, counter, latency)
-    regulatory = LookupRegulatory(
-        SqlRegulatoryStore(sessions, clock), clock, settings.regulatory_stale_after_days)
+    regulatory_store = SqlRegulatoryStore(sessions, clock)
+    regulatory = LookupRegulatory(regulatory_store, clock, settings.regulatory_stale_after_days)
     # ADR-0028: veredito sempre local; evidências gratuitas só com a opção ligada.
     evidence = settings.identification_evidence_enabled
     entities = VerifyEntities(
@@ -341,6 +345,7 @@ def _build_trust(
         registry=PublicRegistry(state, anchors),
         regulatory=regulatory,
         entities=entities,
+        derived_database=ExportDerivedDatabase(regulatory_store, clock),
     )
 
 

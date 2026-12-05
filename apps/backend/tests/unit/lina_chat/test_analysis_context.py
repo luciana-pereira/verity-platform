@@ -279,14 +279,13 @@ def test_route_identification_keeps_only_allowed_codes() -> None:
     ident = facts["facts"]["identification"]
     assert ident == {
         "findings": ["IDENTIFIED", "RISK_SIGNALS"], "domain_identification": "HOLDER_IDENTIFIED",
-        "institution": "NOT_FOUND",
-        "holder": {"kind": "LEGAL_ENTITY", "name": "Exemplo Ltda", "cnpj": "06990590000123"},
+        "institution": "NOT_FOUND", "holder": {"kind": "LEGAL_ENTITY"},
         "signals": [{"code": "LOOKALIKE_OF_BRAND", "rule": "C_06"}],
         "completeness": "COMPLETE", "subdomain": True,
         "evidence": [{"source": "RDAP", "outcome": "FOUND"}]}
     text = json.dumps(facts)
     for forbidden in ("exemplo-golpe", "login.", SENDER, "rdap.registro.br", "marca-exemplo",
-                      "com.br"):
+                      "com.br", "Exemplo Ltda", "06990590000123", "11222333000181"):
         assert forbidden not in text
 
 
@@ -319,3 +318,17 @@ def test_route_identification_in_message_items_drops_text_and_values() -> None:
 def test_route_identification_rejects_non_code_values(bad: Any) -> None:
     with pytest.raises(ContextRejectedError):
         project("VERIFICATION", {**VERIFICATION, "identification": bad})
+
+
+def test_entity_projection_keeps_only_the_holder_kind() -> None:
+    body = {"rejected": None, "evidence_enabled": True, "entities": [{
+        "type": "DOMAIN", "origin": None,
+        "registry": {"state": "NOT_RECOGNIZED", "reason_codes": ["NO_MATCH"]},
+        "pix": None, "local_signals": [],
+        "identification": {**ROUTE_IDENTIFICATION,
+                           "holder": {"kind": "LEGAL_ENTITY", "name": "Maria Souza 12345678900",
+                                      "cnpj": "11222333000181"}}}]}
+    [entity] = project("ENTITY_VERIFICATION", body)["facts"]["entities"]
+    assert entity["identification"]["holder"] == {"kind": "LEGAL_ENTITY"}
+    text = json.dumps(entity)
+    assert "Maria" not in text and "11222333000181" not in text and "12345678900" not in text

@@ -296,7 +296,12 @@ class VerifyEntities:
         if entity.type is EntityType.REGISTRABLE_DOMAIN and entity.domain is not None:
             registrable = entity.domain.registrable
             jobs: dict[SourceKind, Callable[[], EvidenceItem]] = {}
-            if self._rdap is not None:
+            if self._rdap is not None and entity.domain.private_suffix:
+                # Sufixo PRIVATE da PSL (ex.: github.io): o titular do registro de domínio é o
+                # da plataforma, não o do endereço. Nenhuma consulta; fonte "não se aplica".
+                jobs[SourceKind.RDAP] = lambda: EvidenceItem(
+                    SourceKind.RDAP, "RDAP", now, 0, EvidenceOutcome.NOT_APPLICABLE)
+            elif self._rdap is not None:
                 rdap = self._rdap
                 jobs[SourceKind.RDAP] = lambda: self._cached(
                     "RDAP", registrable, lambda: rdap.lookup(registrable, self._timeout_s),

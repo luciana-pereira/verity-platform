@@ -15,8 +15,15 @@ Uso pela operação, nunca durante um pedido de usuário:
     python3 scripts/update-threat-feed.py --check --dest /var/lib/verity/threat-feed.txt
 
 A chave de acesso, quando o provedor exige, vem só da variável `THREAT_FEED_AUTH_KEY` e vai no
-cabeçalho `Auth-Key`. Ela nunca é aceita por argumento, nunca é escrita em log, manifesto ou
-mensagem de erro. Validações antes da troca: tamanho máximo, uma URL ou domínio por linha,
+cabeçalho `Auth-Key`. Ela nunca é aceita por argumento (nem dentro da URL), nunca é escrita em
+log, manifesto ou mensagem de erro. A API do serviço web não lê essa variável.
+
+Termos: a API comunitária da abuse.ch (URLhaus) é gratuita sob política de uso justo; uso
+comercial ou com fins lucrativos pode exigir assinatura específica, e os termos da abuse.ch
+vedam uso comercial do conteúdo sem licença. Este script não presume autorização: confirme os
+termos aplicáveis antes de usar.
+
+Validações antes da troca: tamanho máximo, uma URL, domínio ou IP por linha,
 proporção mínima de linhas válidas, número mínimo de entradas e SHA-256 esperado (opcional). A
 troca é atômica (`os.replace`) e grava `<dest>.manifest.json` com hash, tamanho, contagem e
 horário. Arquivo reprovado nunca substitui o anterior.
@@ -192,6 +199,9 @@ def main(argv: list[str] | None = None, fetch: Fetch = _http_fetch,
             key = environ.get(AUTH_ENV)
             headers = {"User-Agent": "verity-threat-feed-updater"}
             if key:
+                if key in args.url:
+                    # A chave só vai no cabeçalho; na URL ela acabaria em argv e no manifesto.
+                    raise FeedError("FEED_KEY_IN_URL")
                 headers["Auth-Key"] = key
             data, source = fetch(args.url, headers), source_label(args.url)
         else:

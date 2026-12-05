@@ -301,8 +301,10 @@ def test_lina_projection_keeps_codes_and_drops_consulted_values(make_client: Fac
     facts = project("ENTITY_VERIFICATION", body)["facts"]
     [entity] = facts["entities"]
     assert entity["registry"]["state"] == "NOT_RECOGNIZED"
-    assert entity["identification"]["holder"]["cnpj"] == "06990590000123"
-    assert "www.google.com.br" not in json.dumps(facts)
+    assert entity["identification"]["holder"] == {"kind": "LEGAL_ENTITY"}
+    text = json.dumps(facts)
+    for forbidden in ("google.com.br", "06990590000123", "Google Brasil"):
+        assert forbidden not in text
 
 
 def test_invalid_requests_are_rejected_without_echo(make_client: Factory, net: Net) -> None:
@@ -335,7 +337,7 @@ def test_main_route_returns_dynamic_evidence_for_a_site(make_client: Factory, ne
     ident = body["identification"]
     assert ident["domain"] == {"host": "www.google.com.br", "registrable": "google.com.br",
                                "subdomain": True, "suffix": "com.br",
-                               "restricted_category": None}
+                               "restricted_category": None, "private_suffix": False}
     assert ident["domain_identification"] == "HOLDER_IDENTIFIED"
     assert ident["holder"]["cnpj"] == "06990590000123"
     assert ident["findings"] == ["IDENTIFIED"]
@@ -480,3 +482,32 @@ def test_route_projection_for_lina_drops_domain_and_wallet(make_client: Factory,
     assert by_type["URL_ORIGIN"]["identification"]["domain_identification"] == \
         "HOLDER_IDENTIFIED"
     assert by_type["WALLET"]["evidence_limitation"] == "WALLET_NETWORK_NOT_SELECTED"
+
+
+def test_lina_never_receives_consulted_values_or_personal_data(make_client: Factory,
+                                                               net: Net) -> None:
+    client = make_client(identification_evidence_enabled=True)
+    text = ("Oi Maria Souza, CPF 123.456.789-09. Pague para 0x" + "ab" * 20 +
+            " ou fale com joao.silva@google.com.br ou +5511999990000, site "
+            "https://www.google.com.br/login")
+    message = client.post(f"{VERIFICATIONS}/message", json={"text": text, "chain_id": 1}).json()
+    single = verify(client, "EMAIL", "joao.silva@google.com.br")
+    for kind, body in (("MESSAGE_VERIFICATION", message), ("VERIFICATION", single)):
+        projected = json.dumps(project(kind, body)["facts"])
+        for forbidden in ("google.com.br", "www.", "joao", "ab" * 20, "5511999990000",
+                          "Maria", "123.456.789", "Pague", "06990590000123", "Google Brasil",
+                          "rdap.registro.br", "cloudflare"):
+            assert forbidden not in projected, (kind, forbidden)
+
+
+def test_private_psl_suffix_is_never_sent_to_rdap(make_client: Factory, net: Net) -> None:
+    # D-06: em github.io o titular do registro de domínio é a plataforma, não o endereço.
+    body = verify(make_client(identification_evidence_enabled=True), "DOMAIN",
+                  "bancoexemplo.github.io")
+    ident = body["identification"]
+    assert ident["domain"]["registrable"] == "bancoexemplo.github.io"
+    assert ident["domain"]["private_suffix"] is True
+    [rdap] = [e for e in ident["evidence"] if e["source"] == "RDAP"]
+    assert rdap["outcome"] == "NOT_APPLICABLE"
+    assert ident["domain_identification"] == "NOT_REQUESTED"
+    assert not [u for u in net.urls if "rdap" in u or "iana" in u]

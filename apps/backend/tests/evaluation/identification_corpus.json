@@ -1,6 +1,6 @@
 {
-  "version": "identification-corpus-1",
-  "note": "Corpus SINTÉTICO de identificação dinâmica (V-08). Domínios, marcas, titulares e respostas de fonte são fictícios e montados em memória; nenhuma consulta real. As métricas medem só as regras CorrelationRuleSet v1 e os sinais Unicode locais contra rótulos escritos pela equipe. Não são evidência de desempenho em produção.",
+  "version": "identification-corpus-3",
+  "note": "Corpus SINTÉTICO de identificação dinâmica (V-08). Domínios, marcas, titulares e respostas de fonte são fictícios e montados em memória; nenhuma consulta real. As métricas medem só as regras CorrelationRuleSet v1 e os sinais Unicode locais contra rótulos escritos pela equipe. Não são evidência de desempenho em produção. Sem RISK_SIGNALS e com fonte indisponível, o caso é abstenção: não conta como VN nem como FN.",
   "brands": [
     {"name": "Banco Exemplo", "tokens": ["bancoexemplo"], "official_domains": ["bancoexemplo.com.br"]},
     {"name": "Corretora Teste", "tokens": ["corretorateste"], "official_domains": ["corretorateste.com.br"]}
@@ -33,6 +33,7 @@
     {"id": "T-08", "class": "TYPOSQUATTING", "host": "corretorateste-investimentos.com", "truth": "RISK"},
     {"id": "T-09", "class": "TYPOSQUATTING", "host": "crretorateste.com.br", "truth": "RISK"},
     {"id": "T-10", "class": "TYPOSQUATTING", "host": "bancoexemplo1.com.br", "truth": "RISK", "rdap": {"outcome": "OK", "holder": "UNDISCLOSED", "registered_days": 3}},
+    {"id": "T-11", "class": "TYPOSQUATTING", "host": "bancoexemplo.github.io", "truth": "RISK", "rdap": {"outcome": "NOT_APPLICABLE"}, "note": "sufixo PRIVATE da PSL: o domínio registrável é bancoexemplo.github.io e o RDAP não se aplica"},
 
     {"id": "H-01", "class": "HOMOGRAPH", "host": "b\u0430ncoexemplo.com.br", "truth": "RISK"},
     {"id": "H-02", "class": "HOMOGRAPH", "host": "bancoexempl\u043e.com.br", "truth": "RISK"},
@@ -51,7 +52,7 @@
 
     {"id": "S-01", "class": "FEED_SIGNAL", "host": "golpe-feed-exemplo.com.br", "truth": "RISK", "feed": {"outcome": "OK", "listed": true}},
     {"id": "S-02", "class": "FEED_SIGNAL", "host": "promo-feed-exemplo.com", "truth": "RISK", "rdap": {"outcome": "OK", "holder": "UNDISCLOSED", "registered_days": 200}, "feed": {"outcome": "OK", "listed": true}},
-    {"id": "S-03", "class": "FEED_SIGNAL", "host": "listado-vencido-exemplo.com.br", "truth": "RISK", "feed": {"outcome": "UNAVAILABLE"}, "expect_inconclusive": true, "known_gap": "feed vencido ou ausente fica indisponível (nunca 'não listado'); o sinal se perde até a atualização do arquivo"},
+    {"id": "S-03", "class": "FEED_SIGNAL", "host": "listado-vencido-exemplo.com.br", "truth": "RISK", "feed": {"outcome": "UNAVAILABLE"}, "expect_inconclusive": true, "note": "feed vencido ou ausente fica UNAVAILABLE (comportamento correto): o caso vira abstenção, não falso negativo; o sinal só volta com o arquivo atualizado"},
     {"id": "S-04", "class": "FEED_SIGNAL", "host": "nao-listado-exemplo.com.br", "truth": "NO_RISK"},
     {"id": "S-05", "class": "FEED_SIGNAL", "host": "sem-feed-exemplo.com.br", "truth": "NO_RISK", "feed": {"outcome": "UNAVAILABLE"}, "expect_inconclusive": true},
 

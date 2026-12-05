@@ -85,3 +85,15 @@ class PublishCounts:
 
 # conjunto, fonte, data de referência, atualização da fonte, publicação, último sucesso
 DatasetRow = tuple[str, str, str | None, str | None, str | None, str | None]
+
+
+@dataclass(frozen=True)
+class DatasetSnapshot:
+    """Versão publicada de um conjunto, para o manifesto da base derivada (ODbL 4.6)."""
+
+    dataset: str
+    file_sha256: str | None
+    source_updated_at: str | None
+    reference_date: str | None
+    published_at: str | None
+    record_count: int

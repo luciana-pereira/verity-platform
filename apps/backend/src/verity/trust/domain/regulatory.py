@@ -10,6 +10,7 @@ import hashlib
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
+from typing import Final
 
 
 class RegulatorySource(StrEnum):
@@ -113,3 +114,38 @@ POLICY_EXCLUSIONS = frozenset(
 # Limites de sanidade de uma carga (parâmetros iniciais, a medir).
 MAX_REJECTION_RATIO = 0.02
 MAX_SHRINK_RATIO = 0.30
+
+
+# Proveniência e licença dos conjuntos (ODbL 1.0), conferidas nos metadados CKAN oficiais em
+# 2026-12-05. `data_url` é o endereço que o ETL lê. A atribuição da cláusula 4.3 acompanha cada
+# resultado público que usa a base, e o pacote da base derivada (cláusula 4.6).
+ODBL_ID: Final = "ODbL-1.0"
+ODBL_URL: Final = "https://opendatacommons.org/licenses/odbl/1-0/"
+DATASET_PROVENANCE: Final[dict[str, dict[str, str]]] = {
+    Dataset.CVM_INTERMED.value: {
+        "publisher": "Comissão de Valores Mobiliários (CVM)",
+        "title": "Participantes Intermediários: Informação Cadastral",
+        "url": "https://dados.cvm.gov.br/dataset/intermed-cad",
+        "data_url": "https://dados.cvm.gov.br/dados/INTERMED/CAD/DADOS/cad_intermed.zip"},
+    Dataset.CVM_CIA_ABERTA.value: {
+        "publisher": "Comissão de Valores Mobiliários (CVM)",
+        "title": "Cias Abertas: Informação Cadastral",
+        "url": "https://dados.cvm.gov.br/dataset/cia_aberta-cad",
+        "data_url": "https://dados.cvm.gov.br/dados/CIA_ABERTA/CAD/DADOS/cad_cia_aberta.csv"},
+    Dataset.BCB_PROCESSOS_AUTORIZACAO.value: {
+        "publisher": "Banco Central do Brasil (BCB/Deorf)",
+        "title": "Processos de autorização",
+        "url": "https://dadosabertos.bcb.gov.br/dataset/processos-de-autorizacao",
+        "data_url": "https://olinda.bcb.gov.br/olinda/servico/Processos_Autorizacao/versao/v1/"
+                    "odata/"},
+}
+
+
+def attribution(dataset: str) -> dict[str, str] | None:
+    """Proveniência, licença e frase de atribuição (ODbL 4.3) de um conjunto conhecido."""
+    meta = DATASET_PROVENANCE.get(dataset)
+    if meta is None:
+        return None
+    return {**meta, "license": ODBL_ID, "license_url": ODBL_URL,
+            "attribution": (f"Contém informações de {meta['title']} ({meta['publisher']}), "
+                            "disponibilizadas sob a Open Database License (ODbL) 1.0.")}

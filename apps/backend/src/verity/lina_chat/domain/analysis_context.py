@@ -386,16 +386,11 @@ def _lookup(body: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _holder(value: Any) -> dict[str, Any] | None:
-    """Razão social e CNPJ só de pessoa jurídica; nada de pessoa física."""
+    """Só o tipo de titular. Razão social e CNPJ não entram: a explicação usa o código
+    `domain_identification`, e o nome de empresário individual (MEI) é nome de pessoa física."""
     if value is None:
         return None
-    holder = _map(value, "HOLDER")
-    kind = _code(holder.get("kind"), "HOLDER_KIND")
-    legal = kind == "LEGAL_ENTITY"
-    cnpj = holder.get("cnpj")
-    return {"kind": kind, "name": _text(holder.get("name")) if legal else None,
-            "cnpj": cnpj if legal and isinstance(cnpj, str) and re.fullmatch(r"[0-9]{14}", cnpj)
-            else None}
+    return {"kind": _code(_map(value, "HOLDER").get("kind"), "HOLDER_KIND")}
 
 
 def _entity_signals(value: Any) -> list[dict[str, Any]]:
