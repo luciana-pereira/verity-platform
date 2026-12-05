@@ -264,6 +264,8 @@ Perguntas enviadas:
 2. Fazer a revisão jurídica da leitura de 4.4(c) e 4.5(b) para uma API pública.
 3. Se publicar, acrescentar o aviso às respostas de `/regulatory/lookups` e a qualquer tela futura (mudança de código, fora desta etapa).
 
+Atualização em 2026-12-05: o Roteador de Entidades e a rota principal passaram a trazer proveniência e o aviso 4.3 em cada correspondência, e a base só é consultada com `REGULATORY_CORROBORATION_ENABLED=true` (padrão `false`). `/regulatory/lookups` não mudou. B-3 continua aberto: o aviso não decide share-alike nem publicação. Matriz: `docs/compliance/odbl-cvm-bcb-matrix.md`.
+
 ### Pendências não bloqueantes
 
 | ID | Pendência | Ação |

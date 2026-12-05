@@ -323,10 +323,13 @@ def _build_trust(
     # ADR-0028: veredito sempre local; evidências gratuitas só com a opção ligada.
     evidence = settings.identification_evidence_enabled
     entities = VerifyEntities(
-        verify, state, anchors, verify_signature, parser, clock, regulatory=regulatory,
+        verify, state, anchors, verify_signature, parser, clock,
+        # Base ODbL só com autorização explícita (B-3); sem ela, a fonte aparece desligada.
+        regulatory=regulatory if settings.regulatory_corroboration_enabled else None,
         rdap=RdapAdapter(clock.now) if evidence else None,
         dns=DohAdapter(clock.now) if evidence else None,
-        feed=LocalThreatFeed(settings.threat_feed_path, clock.now)
+        feed=LocalThreatFeed(settings.threat_feed_path, clock.now,
+                             max_age_s=settings.threat_feed_max_age_hours * 3600)
         if evidence and settings.threat_feed_path is not None else None,
         evm=evm if evidence else None, evidence_enabled=evidence,
         deadline_s=settings.identification_deadline_seconds,

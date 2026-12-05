@@ -130,6 +130,32 @@ def _amount(value: Any) -> dict[str, Any] | None:
             "unit": unit if isinstance(unit, str) and _IDENT.fullmatch(unit) else None}
 
 
+# ---------------------------------------------------------------- identificação (ADR-0028)
+
+
+def _route_identification(value: Any) -> dict[str, Any] | None:
+    """Bloco `identification` das rotas principais, só com códigos. Ficam de fora o domínio,
+    o host, o endereço da carteira, os nomes de fonte e qualquer valor consultado."""
+    if value is None:
+        return None
+    ident = _map(value, "IDENTIFICATION")
+    return {
+        "findings": _codes(ident.get("findings"), "FINDING"),
+        "domain_identification": _code(ident.get("domain_identification"), "IDENT"),
+        "institution": _code(ident.get("institution"), "INSTITUTION"),
+        "holder": _holder(ident.get("holder")),
+        # Só código e regra: o detalhe (marca da lista, categoria) fica de fora da projeção.
+        "signals": [{"code": _code(_map(s, "SIGNAL").get("code"), "SIGNAL"),
+                     "rule": _rule(s.get("rule"))} for s in _list(ident.get("signals"), "SIGNALS")],
+        "completeness": _code(ident.get("completeness"), "COMPLETENESS"),
+        "subdomain": _bool(_map(ident["domain"], "DOMAIN").get("subdomain"), "SUBDOMAIN")
+        if ident.get("domain") is not None else None,
+        "evidence": [{"source": _code(_map(e, "EVIDENCE").get("source"), "SOURCE"),
+                      "outcome": _code(e.get("outcome"), "OUTCOME")}
+                     for e in _list(ident.get("evidence"), "EVIDENCE")],
+    }
+
+
 # ---------------------------------------------------------------- verificação de canais
 
 
@@ -145,6 +171,7 @@ def _verification(body: Mapping[str, Any]) -> dict[str, Any]:
         "registry_sequence": None if version is None
         else _int(_map(version, "VERSION").get("sequence"), "SEQUENCE"),
         "next_safe_action": _text(body.get("next_safe_action")),
+        "identification": _route_identification(body.get("identification")),
         "reference_code_channels": [{
             "channel_type": _code(_map(c, "CHANNEL").get("channel_type"), "CHANNEL"),
             "state": _code(c.get("state"), "STATE"),
@@ -181,7 +208,10 @@ def _message(body: Mapping[str, Any]) -> dict[str, Any]:
         "items": [{
             "input_type": _code(_map(item, "ITEM").get("input_type"), "INPUT_TYPE"),
             "state": _code(item.get("state"), "STATE"),
-            "reason_codes": _codes(item.get("reason_codes"), "REASON")}
+            "reason_codes": _codes(item.get("reason_codes"), "REASON"),
+            "identification": _route_identification(item.get("identification")),
+            "evidence_limitation": _code(item.get("evidence_limitation"), "LIMITATION",
+                                         optional=True)}
             for item in _list(body.get("items"), "ITEMS")],
         "phishing_analysis": heuristic,
     }

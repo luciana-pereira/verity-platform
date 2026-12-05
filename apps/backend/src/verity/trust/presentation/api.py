@@ -22,7 +22,11 @@ from verity.trust.domain.cadastral_evidence import (
     assess_cadastral,
 )
 from verity.trust.domain.cnpj import InvalidCnpjError, normalize_cnpj
-from verity.trust.domain.model import MessageVerificationResult, VerificationResult
+from verity.trust.domain.model import (
+    ChannelType,
+    MessageVerificationResult,
+    VerificationResult,
+)
 from verity.trust.domain.phishing_model import PhishingAnalysis
 from verity.trust.presentation.identification_out import route_identification
 
@@ -99,6 +103,8 @@ class MessageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     # Limite de payload; o limite de domínio (P-TR-05, 10 000) gera INPUT_INVALID.
     text: str = Field(max_length=20_000)
+    # Rede para as carteiras encontradas no texto (ADR-0028). Sem ela, nenhuma rede é consultada.
+    chain_id: StrictInt | None = Field(default=None, ge=1, le=2**32)
 
 
 class MessageItemOut(VerificationResponse):
@@ -106,6 +112,8 @@ class MessageItemOut(VerificationResponse):
     value_normalized: str | None
     start: int
     end: int
+    # Motivo de não haver evidência para o item (ex.: carteira sem rede escolhida).
+    evidence_limitation: str | None = None
 
 
 class IndicatorOut(BaseModel):
@@ -221,12 +229,21 @@ def verify_message(body: MessageRequest, trust: TrustDep, response: Response) ->
     verified = trust.message.execute(body.text)
     result = _message_response(verified)
     if trust.entities is not None and trust.entities.evidence_enabled:
-        # Só os identificadores já extraídos e normalizados; o texto nunca sai da VERITY.
-        requests = [(item.input_type.value, item.value_normalized, item.result)
-                    for item in verified.items if item.value_normalized is not None]
-        positions = [i for i, item in enumerate(verified.items)
-                     if item.value_normalized is not None]
-        for index, found in zip(positions, trust.entities.identify_identifiers(requests),
+        # Só os identificadores já extraídos; o texto nunca sai da VERITY. Carteira só com a rede
+        # escolhida: nenhuma consulta multi-rede implícita.
+        requests, positions = [], []
+        for index, item in enumerate(verified.items):
+            if item.input_type is ChannelType.WALLET:
+                if body.chain_id is None:
+                    result.items[index].evidence_limitation = "WALLET_NETWORK_NOT_SELECTED"
+                    continue
+                requests.append(("WALLET", body.text[item.start:item.end], item.result))
+                positions.append(index)
+            elif item.value_normalized is not None:
+                requests.append((item.input_type.value, item.value_normalized, item.result))
+                positions.append(index)
+        for index, found in zip(positions,
+                                trust.entities.identify_identifiers(requests, body.chain_id),
                                 strict=True):
             if found is not None:
                 result.items[index].identification = route_identification(

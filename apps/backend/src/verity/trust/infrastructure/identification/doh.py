@@ -84,4 +84,4 @@ class DohAdapter:
             has_mx=bool(_answers(mx, "MX")),
             has_spf=any("v=spf1" in t.lower() for t in _answers(txt, "TXT")),
             has_dmarc=any("v=dmarc1" in t.lower() for t in _answers(dmarc, "TXT")),
-            dnssec_validated=bool(address.get("AD")) if "AD" in address else None))
+            dnssec_resolver_ad=bool(address.get("AD")) if "AD" in address else None))

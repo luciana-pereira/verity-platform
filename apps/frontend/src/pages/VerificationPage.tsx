@@ -74,6 +74,8 @@ export function VerificationPage() {
   const [inputType, setInputType] = useState<InputType>("URL_ORIGIN");
   const [value, setValue] = useState("");
   const [walletChain, setWalletChain] = useState<number>(WALLET_NETWORKS[0]!.chainId);
+  // Rede das carteiras citadas na mensagem; sem escolha, nenhuma rede é consultada.
+  const [messageChain, setMessageChain] = useState<number | null>(null);
   const [outcome, setOutcome] = useState<Outcome>({ kind: "idle" });
   const resultHeading = useRef<HTMLHeadingElement>(null);
 
@@ -92,7 +94,7 @@ export function VerificationPage() {
         setOutcome({ kind: "channel", result: await verifyIdentifier(inputType, value.trim(), inputType === "WALLET" ? walletChain : null) });
       } else {
         const [message, codeResult] = await Promise.all([
-          text.trim() ? verifyMessage(text) : Promise.resolve(null),
+          text.trim() ? verifyMessage(text, messageChain) : Promise.resolve(null),
           code.trim() ? verifyIdentifier("INSTITUTION_REFERENCE_CODE", code.trim()) : Promise.resolve(null),
         ]);
         setOutcome({ kind: "message", message, code: codeResult });
@@ -148,6 +150,19 @@ export function VerificationPage() {
               <p id="message-help" className="field-help">
                 {text.length.toLocaleString("pt-BR")} de {MESSAGE_LIMIT.toLocaleString("pt-BR")} caracteres. O texto não é armazenado.
               </p>
+              <label htmlFor="message-wallet-network">Rede das carteiras citadas na mensagem (opcional)</label>
+              <select
+                id="message-wallet-network"
+                value={messageChain ?? ""}
+                onChange={(event) => setMessageChain(event.target.value ? Number(event.target.value) : null)}
+                aria-describedby="message-wallet-help"
+              >
+                <option value="">Não consultar carteiras</option>
+                {WALLET_NETWORKS.map((network) => (
+                  <option key={network.chainId} value={network.chainId}>{network.label} (chain ID {network.chainId})</option>
+                ))}
+              </select>
+              <p id="message-wallet-help" className="field-help">Sem rede escolhida, carteiras da mensagem não são consultadas em nenhuma rede.</p>
               <label htmlFor="message-code">Código de referência institucional (opcional)</label>
               <input
                 id="message-code"

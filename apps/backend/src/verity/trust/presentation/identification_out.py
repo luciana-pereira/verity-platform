@@ -57,12 +57,13 @@ def evidence_out(item: EvidenceItem) -> dict[str, Any]:
         d = item.dns
         body["dns"] = {"resolves": d.resolves, "nameserver_count": d.nameserver_count,
                        "has_mx": d.has_mx, "has_spf": d.has_spf, "has_dmarc": d.has_dmarc,
-                       "dnssec_validated": d.dnssec_validated}
+                       "dnssec_resolver_ad": d.dnssec_resolver_ad,
+                       "dnssec_scope": "RESOLVER_INDICATION_ONLY"}
     if item.feed_listed is not None:
         body["feed_listed"] = item.feed_listed
     if item.official:
-        body["official"] = [{"dataset": m.dataset, "legal_name": m.legal_name,
-                             "institution_type": m.institution_type} for m in item.official]
+        body["official"] = [official_out(m.dataset, m.legal_name, m.institution_type)
+                            for m in item.official]
     if item.evm is not None:
         e = item.evm
         body["evm"] = {"found": e.found, "has_code": e.has_code, "tx_status": e.tx_status,
@@ -79,14 +80,41 @@ def identification_out(value: EntityIdentification | None) -> dict[str, Any] | N
         "institution": value.institution.value,
         "holder": None if holder is None else {"kind": holder.kind.value, "name": holder.name,
                                                "cnpj": holder.cnpj},
-        "official_matches": [{"dataset": m.dataset, "legal_name": m.legal_name,
-                              "institution_type": m.institution_type}
+        "official_matches": [official_out(m.dataset, m.legal_name, m.institution_type)
                              for m in value.official_matches],
         "signals": [signal_out(s) for s in value.signals],
         "completeness": value.completeness.value,
         "unavailable_sources": list(value.unavailable_sources),
         "evidence": [evidence_out(e) for e in value.evidence],
     }
+
+
+# Proveniência e atribuição dos conjuntos CVM/BCB (ODbL 1.0, metadados CKAN oficiais conferidos
+# em 2026-12-05). A atribuição da cláusula 4.3 acompanha cada resultado que usa a base.
+DATASET_PROVENANCE: dict[str, dict[str, str]] = {
+    "cvm-intermed": {"publisher": "Comissão de Valores Mobiliários (CVM)",
+                     "title": "Participantes Intermediários: Informação Cadastral",
+                     "url": "https://dados.cvm.gov.br/dataset/intermed-cad"},
+    "cvm-cia-aberta": {"publisher": "Comissão de Valores Mobiliários (CVM)",
+                       "title": "Cias Abertas: Informação Cadastral",
+                       "url": "https://dados.cvm.gov.br/dataset/cia_aberta-cad"},
+    "bcb-processos-autorizacao": {
+        "publisher": "Banco Central do Brasil (BCB/Deorf)", "title": "Processos de autorização",
+        "url": "https://dadosabertos.bcb.gov.br/dataset/processos-de-autorizacao"},
+}
+ODBL_URL = "https://opendatacommons.org/licenses/odbl/1-0/"
+
+
+def official_out(dataset: str, legal_name: str, institution_type: str) -> dict[str, Any]:
+    provenance = DATASET_PROVENANCE.get(dataset)
+    body: dict[str, Any] = {"dataset": dataset, "legal_name": legal_name,
+                            "institution_type": institution_type}
+    if provenance is not None:
+        body["provenance"] = {**provenance, "license": "ODbL-1.0", "license_url": ODBL_URL,
+                              "attribution": (f"Contém informações de {provenance['title']} "
+                                              f"({provenance['publisher']}), disponibilizadas "
+                                              "sob a Open Database License (ODbL) 1.0.")}
+    return body
 
 
 def route_identification(entity: Entity, value: EntityIdentification,

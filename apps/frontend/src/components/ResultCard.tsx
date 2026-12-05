@@ -1,5 +1,5 @@
 import type { MessageResponse, RegistryVersion, VerificationResponse, VerificationState } from "../api";
-import { INPUT_TYPE_LABEL, STATE_LABEL, STATE_TEXT, WARNING_REASONS, reasonText } from "../content";
+import { EVIDENCE_LIMITATION_TEXT, INPUT_TYPE_LABEL, STATE_LABEL, STATE_TEXT, WARNING_REASONS, reasonText } from "../content";
 import { PhishingAnalysisPanel } from "./PhishingAnalysisPanel";
 import { IdentificationPanel } from "./IdentificationPanel";
 
@@ -141,6 +141,9 @@ export function MessageResult({ result }: { result: MessageResponse }) {
               result={item}
               title={`${INPUT_TYPE_LABEL[item.input_type] ?? item.input_type}: ${item.value_normalized ?? "valor não normalizado"}`}
             />
+            {item.evidence_limitation && EVIDENCE_LIMITATION_TEXT[item.evidence_limitation] && (
+              <p className="muted" role="note" data-limitation={item.evidence_limitation}>{EVIDENCE_LIMITATION_TEXT[item.evidence_limitation]}</p>
+            )}
           </li>
         ))}
       </ol>

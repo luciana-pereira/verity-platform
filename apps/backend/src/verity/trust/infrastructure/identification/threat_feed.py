@@ -35,8 +35,12 @@ class LocalThreatFeed:
     """Implementa `ThreatFeedPort`. Recarrega quando o arquivo muda."""
 
     def __init__(self, path: Path, clock: Callable[[], datetime],
-                 monotonic: Callable[[], float] = time.monotonic) -> None:
+                 monotonic: Callable[[], float] = time.monotonic,
+                 max_age_s: int | None = None,
+                 wall_clock: Callable[[], float] = time.time) -> None:
         self._path = path
+        self._max_age_s = max_age_s
+        self._wall_clock = wall_clock
         self._clock = clock
         self._monotonic = monotonic
         self._mtime: float | None = None
@@ -48,6 +52,8 @@ class LocalThreatFeed:
             stat = self._path.stat()
         except OSError:
             return None
+        if self._max_age_s is not None and self._wall_clock() - stat.st_mtime > self._max_age_s:
+            return None  # feed vencido: indisponível, nunca "não listado"
         with self._lock:
             if self._mtime == stat.st_mtime:
                 return self._domains

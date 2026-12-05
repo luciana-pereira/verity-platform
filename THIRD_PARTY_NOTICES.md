@@ -302,4 +302,11 @@ Versões, hashes de integridade e origem (registro npm) em `apps/frontend/packag
 - Licença: Open Data Commons Open Database License (ODbL), identificada nos metadados dos portais em 2026-12-02 e 2026-12-03 (`odc-odbl`, http://www.opendefinition.org/licenses/odc-odbl).
 - Uso: a VERITY baixa os conjuntos em tempo de execução e mantém uma base derivada (`trust_reg_entities`). Nenhum dado das fontes está no repositório; os testes usam fixtures sintéticas.
 - Atribuição: dados da CVM e do Banco Central do Brasil, sob ODbL. A base derivada deve manter a atribuição e, se for redistribuída ou publicada como base, seguir a ODbL (compartilhamento pela mesma licença). Revisão jurídica pendente antes de qualquer redistribuição.
-- Detalhes: `docs/domain/regulatory-sources.md`.
+- Proveniência conferida em 2026-12-05 pela API CKAN (`package_show`), todos com `license_id` `odc-odbl`:
+  - CVM, Participantes Intermediários: Informação Cadastral, https://dados.cvm.gov.br/dataset/intermed-cad;
+  - CVM, Cias Abertas: Informação Cadastral, https://dados.cvm.gov.br/dataset/cia_aberta-cad;
+  - BCB (Deorf), Processos de autorização, https://dadosabertos.bcb.gov.br/dataset/processos-de-autorizacao.
+- Texto da licença: https://opendatacommons.org/licenses/odbl/1-0/.
+- Atribuição nas respostas: com `REGULATORY_CORROBORATION_ENABLED=true` (padrão `false`), cada correspondência do Roteador de Entidades e da rota principal traz órgão, conjunto, URL, licença e a frase "Contém informações de <conjunto> (<órgão>), disponibilizadas sob a Open Database License (ODbL) 1.0." Isso atende só ao aviso da cláusula 4.3; share-alike e publicação da base continuam pendentes (B-3).
+- A ODbL cobre os dados, não o código da VERITY, cuja licença não muda.
+- Matriz e pendências: `docs/compliance/odbl-cvm-bcb-matrix.md`. Detalhes das fontes: `docs/domain/regulatory-sources.md`.
