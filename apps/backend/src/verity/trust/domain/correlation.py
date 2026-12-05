@@ -215,7 +215,8 @@ def correlate_domain(parts: RegistrableParts, evidence: tuple[EvidenceItem, ...]
     # C-03: titular pela fonte autoritativa (RDAP).
     rdap = by_source.get(SourceKind.RDAP)
     holder: Holder | None = None
-    if rdap is None or rdap.outcome is EvidenceOutcome.DISABLED:
+    if rdap is None or rdap.outcome in (EvidenceOutcome.DISABLED,
+                                        EvidenceOutcome.NOT_APPLICABLE):
         identification = DomainIdentification.NOT_REQUESTED
     elif rdap.outcome is EvidenceOutcome.NOT_FOUND:
         identification = DomainIdentification.DOMAIN_NOT_FOUND

@@ -85,3 +85,36 @@ class PublishCounts:
 
 # conjunto, fonte, data de referência, atualização da fonte, publicação, último sucesso
 DatasetRow = tuple[str, str, str | None, str | None, str | None, str | None]
+
+
+@dataclass(frozen=True)
+class DatasetSnapshot:
+    """Versão publicada de um conjunto, para o manifesto da base derivada (ODbL 4.6)."""
+
+    dataset: str
+    file_sha256: str | None
+    source_updated_at: str | None
+    reference_date: str | None
+    published_at: str | None
+    record_count: int
+    # Execução publicada: só invalida o cache. Não entra no manifesto nem em `version.id`,
+    # porque muda a cada publicação mesmo com conteúdo idêntico.
+    run_id: str | None = None
+
+
+@dataclass(frozen=True)
+class GeneratorInfo:
+    """Versão do código que gera a base derivada. `commit` é "unknown" quando o ambiente não
+    informa a revisão; nunca é inventado."""
+
+    project: str
+    project_version: str
+    commit: str
+    commit_source: str
+    # SHA-256 do conteúdo dos arquivos que geram a base (`GENERATOR_SOURCES`), lidos da árvore
+    # que está rodando. Distingue árvores diferentes mesmo sem commit. "unknown" se faltar arquivo.
+    code_sha256: str = "unknown"
+    code_files: int = 0
+    # A aplicação nunca confere se a árvore corresponde ao commit; a conferência é feita fora,
+    # por scripts/odbl-generator-identity.py. Por isso o valor em execução é sempre este.
+    tree_state: str = "not_verified"

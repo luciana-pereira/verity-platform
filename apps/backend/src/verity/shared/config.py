@@ -36,6 +36,14 @@ class Settings(BaseSettings):
     trust_clock_skew_seconds: int = Field(default=60, ge=0, le=60)
     # P-TR-11: 30 verificações por minuto por IP. O contador é local ao processo (instância única).
     rate_limit_verification_per_minute: int = Field(default=30, ge=1, le=10_000)
+    # Pacote público da base derivada CVM/BCB (ODbL 4.6): balde próprio, separado das
+    # verificações, para que um download não consuma a franquia de consultas e vice-versa.
+    rate_limit_odbl_export_per_minute: int = Field(default=20, ge=1, le=10_000)
+    # Revisão do código, registrada no manifesto da base derivada. VERITY_GIT_COMMIT tem
+    # precedência; RENDER_GIT_COMMIT é lido se a plataforma o fornecer. Sem nenhum dos dois, ou
+    # com valor que não é um hash Git, o manifesto diz "unknown".
+    verity_git_commit: str | None = None
+    render_git_commit: str | None = None
     # Quantos proxies confiáveis estão à frente da aplicação. Com 0, o cabeçalho
     # X-Forwarded-For é ignorado, porque o cliente poderia forjá-lo para fugir do limite.
     trusted_proxy_hops: int = Field(default=0, ge=0, le=5)

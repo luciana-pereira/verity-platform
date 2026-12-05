@@ -17,8 +17,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from verity.shared.infrastructure.audit_log import SqlAuditLog
 from verity.shared.kernel.clock import ClockPort, to_rfc3339
+from verity.trust.application.odbl_export import EXPORT_FIELDS
 from verity.trust.application.regulatory_model import (
     DatasetRow,
+    DatasetSnapshot,
     PublishCounts,
     PublishedState,
     RunStatus,
@@ -401,6 +403,36 @@ class SqlRegulatoryStore:
                 )
                 for row in rows
             )
+
+    @staticmethod
+    def _dataset_snapshots(session: Session) -> tuple[DatasetSnapshot, ...]:
+        return tuple(
+            DatasetSnapshot(row.dataset, row.file_sha256, row.source_updated_at,
+                            row.reference_date, row.published_at, row.record_count,
+                            row.current_run_id)
+            for row in session.execute(
+                select(TrustRegDatasetRow).order_by(TrustRegDatasetRow.dataset)).scalars())
+
+    def datasets_snapshot(self) -> tuple[DatasetSnapshot, ...]:
+        with self._sessions() as session:
+            return self._dataset_snapshots(session)
+
+    def snapshot(self) -> tuple[tuple[DatasetSnapshot, ...],
+                                tuple[dict[str, str | None], ...]]:
+        """Base derivada inteira, numa só transação, para o pacote ODbL. No PostgreSQL a leitura
+        é REPEATABLE READ: metadados e registros vêm do mesmo instante. No SQLite a transação de
+        leitura já vê um único instante."""
+        with self._sessions() as session:
+            if session.get_bind().dialect.name == "postgresql":
+                session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+            datasets = self._dataset_snapshots(session)
+            records = tuple(
+                {name: getattr(row, name) for name in EXPORT_FIELDS}
+                for row in session.execute(
+                    select(TrustRegEntityRow).order_by(
+                        TrustRegEntityRow.dataset, TrustRegEntityRow.source_record_key)
+                ).scalars())
+        return datasets, records
 
     def count_current(self, dataset: Dataset) -> int:
         with self._sessions() as session:

@@ -7,7 +7,8 @@ Esclarecimento da organização de 03/12/2026 (`docs/compliance/license-audit.md
 - A vedação alcança **componentes incorporados à Solução**. Nas tabelas, "execução" marca o que vai na imagem publicada ou no `dist/` do frontend.
 - Ferramentas usadas só em desenvolvimento, compilação e testes locais ("desenvolvimento" nas tabelas) podem ser usadas, desde que não sejam incorporadas nem distribuídas e sejam declaradas com sua licença, como nesta lista. É o caso das dependências MPL-2.0 (`certifi`, `pathspec`, `lightningcss`), que ficam fora da imagem e do `dist/`.
 - **LGPL:** `psycopg` e `psycopg-binary` 3.3.9 (LGPL-3.0-only) são componentes de execução. A LGPL é copyleft fraco, não licença permissiva. Segundo a interpretação comunicada pela organização, ela não está entre as licenças vedadas, e o uso foi mantido como biblioteca, sem modificação.
-- **ODbL:** a licença dos dados abertos da CVM e do Banco Central (seção ao fim) não foi tratada pelo esclarecimento. Não há autorização registrada, e nenhuma base derivada é publicada.
+- **ODbL:** a licença dos dados abertos da CVM e do Banco Central (seção ao fim) não foi tratada pelo esclarecimento. Por decisão do projeto (D-ODBL-1, 2026-12-05), a base derivada desses dados fica sob ODbL 1.0, separada do restante; a licença MIT do código não muda. Validação jurídica pendente (`docs/compliance/odbl-cvm-bcb-matrix.md`).
+- **MPL-2.0 em execução:** a cópia da Public Suffix List (seção "Public Suffix List") vai na imagem publicada, como arquivo de dados sem modificação. A organização confirmou expressamente: "É permitido utilizar e distribuir a Public Suffix List sob MPL-2.0." (`docs/compliance/license-audit.md`, seção 0 e P-8). A confirmação vale para esse componente; não se estende a outras licenças.
 - O OWASP Juice Shop é usado só no laboratório isolado e não é incorporado nem distribuído com a Solução.
 
 ## JSON Canonicalization Scheme: vetores de teste
@@ -297,16 +298,22 @@ Versões, hashes de integridade e origem (registro npm) em `apps/frontend/packag
 | xmlchars | 2.2.0 | MIT | desenvolvimento |
 
 `pip-audit` 2.10.1 é executado via `uvx` e não faz parte do lock. Nenhuma fonte de terceiros está incluída: o frontend usa fontes do sistema. As imagens de terceiros são somente as da Lina, descritas acima. `npm audit` e `pip-audit` são executados manualmente e não fazem parte dos locks.
+## Public Suffix List
+- Arquivo: `apps/backend/src/verity/trust/domain/data/public_suffix_list.dat`, cópia sem modificação, incluída na imagem publicada (componente de execução).
+- Origem: https://publicsuffix.org/list/public_suffix_list.dat, obtida em 2026-12-05.
+- Versão: `2026-12-04_14-00-15_UTC`, commit `ac5bc7fb4ad642a1911190bed1d4d059e7db1ed0`, SHA-256 `e9de58df2a953240db833fd0a7d7c173ac75e5b3c09a69e93cd85ca0b76eeb2c`.
+- Licença: Mozilla Public License 2.0, conferida no cabeçalho do arquivo na fonte oficial: "This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/." O aviso é mantido no arquivo.
+- Copyright: contribuidores da Public Suffix List (https://publicsuffix.org/; repositório https://github.com/publicsuffix/list). O arquivo não traz linha de copyright própria além do aviso MPL.
+- Uso: cálculo do domínio registrável (`registrable.py`), sem download em execução. Atualização por `scripts/update-public-suffix-list.py` (`docs/operations/entity-identification.md`, seção "Sufixos públicos").
+- A MPL-2.0 vale só para esse arquivo; o código da VERITY continua sob MIT.
+
 ## Dados abertos da CVM e do Banco Central
-- Conjuntos: Participantes Intermediários e Companhias Abertas (Comissão de Valores Mobiliários, `dados.cvm.gov.br`) e Processos de autorização (Banco Central do Brasil, `olinda.bcb.gov.br`).
-- Licença: Open Data Commons Open Database License (ODbL), identificada nos metadados dos portais em 2026-12-02 e 2026-12-03 (`odc-odbl`, http://www.opendefinition.org/licenses/odc-odbl).
-- Uso: a VERITY baixa os conjuntos em tempo de execução e mantém uma base derivada (`trust_reg_entities`). Nenhum dado das fontes está no repositório; os testes usam fixtures sintéticas.
-- Atribuição: dados da CVM e do Banco Central do Brasil, sob ODbL. A base derivada deve manter a atribuição e, se for redistribuída ou publicada como base, seguir a ODbL (compartilhamento pela mesma licença). Revisão jurídica pendente antes de qualquer redistribuição.
-- Proveniência conferida em 2026-12-05 pela API CKAN (`package_show`), todos com `license_id` `odc-odbl`:
+- Conjuntos:
   - CVM, Participantes Intermediários: Informação Cadastral, https://dados.cvm.gov.br/dataset/intermed-cad;
   - CVM, Cias Abertas: Informação Cadastral, https://dados.cvm.gov.br/dataset/cia_aberta-cad;
   - BCB (Deorf), Processos de autorização, https://dadosabertos.bcb.gov.br/dataset/processos-de-autorizacao.
-- Texto da licença: https://opendatacommons.org/licenses/odbl/1-0/.
-- Atribuição nas respostas: com `REGULATORY_CORROBORATION_ENABLED=true` (padrão `false`), cada correspondência do Roteador de Entidades e da rota principal traz órgão, conjunto, URL, licença e a frase "Contém informações de <conjunto> (<órgão>), disponibilizadas sob a Open Database License (ODbL) 1.0." Isso atende só ao aviso da cláusula 4.3; share-alike e publicação da base continuam pendentes (B-3).
-- A ODbL cobre os dados, não o código da VERITY, cuja licença não muda.
-- Matriz e pendências: `docs/compliance/odbl-cvm-bcb-matrix.md`. Detalhes das fontes: `docs/domain/regulatory-sources.md`.
+- Licença das fontes: Open Data Commons Open Database License (ODbL) 1.0, `license_id` `odc-odbl` na API CKAN, conferido em 2026-12-02, 2026-12-03 e 2026-12-05. Texto: https://opendatacommons.org/licenses/odbl/1-0/.
+- Uso: a VERITY baixa os conjuntos pelo ETL e mantém uma base derivada (`trust_reg_entities`), separada das tabelas próprias. Nenhum dado das fontes está no repositório; os testes usam fixtures sintéticas.
+- **Base derivada sob ODbL 1.0** (D-ODBL-1): disponível em `GET /api/v1/regulatory/derived-database` (manifesto) e `GET /api/v1/regulatory/derived-database/package.zip` (base inteira, método de geração e aviso). Só essa base fica sob ODbL; o código e as demais tabelas da VERITY não.
+- Atribuição nas respostas: cada correspondência traz órgão, conjunto, URL, licença e a frase "Contém informações de <conjunto> (<órgão>), disponibilizadas sob a Open Database License (ODbL) 1.0."
+- Matriz, obrigações (4.3 a 4.7) e pendências jurídicas: `docs/compliance/odbl-cvm-bcb-matrix.md`. Detalhes das fontes: `docs/domain/regulatory-sources.md`.

@@ -10,6 +10,7 @@ import hashlib
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
+from typing import Final
 
 
 class RegulatorySource(StrEnum):
@@ -113,3 +114,74 @@ POLICY_EXCLUSIONS = frozenset(
 # Limites de sanidade de uma carga (parâmetros iniciais, a medir).
 MAX_REJECTION_RATIO = 0.02
 MAX_SHRINK_RATIO = 0.30
+
+
+# Proveniência e licença dos conjuntos (ODbL 1.0), conferidas nos metadados CKAN oficiais em
+# 2026-12-05. `data_url` é o endereço que o ETL lê. A atribuição da cláusula 4.3 acompanha cada
+# resultado público que usa a base, e o pacote da base derivada (cláusula 4.6).
+ODBL_ID: Final = "ODbL-1.0"
+ODBL_URL: Final = "https://opendatacommons.org/licenses/odbl/1-0/"
+DATASET_PROVENANCE: Final[dict[str, dict[str, str]]] = {
+    Dataset.CVM_INTERMED.value: {
+        "publisher": "Comissão de Valores Mobiliários (CVM)",
+        "title": "Participantes Intermediários: Informação Cadastral",
+        "url": "https://dados.cvm.gov.br/dataset/intermed-cad",
+        "data_url": "https://dados.cvm.gov.br/dados/INTERMED/CAD/DADOS/cad_intermed.zip"},
+    Dataset.CVM_CIA_ABERTA.value: {
+        "publisher": "Comissão de Valores Mobiliários (CVM)",
+        "title": "Cias Abertas: Informação Cadastral",
+        "url": "https://dados.cvm.gov.br/dataset/cia_aberta-cad",
+        "data_url": "https://dados.cvm.gov.br/dados/CIA_ABERTA/CAD/DADOS/cad_cia_aberta.csv"},
+    Dataset.BCB_PROCESSOS_AUTORIZACAO.value: {
+        "publisher": "Banco Central do Brasil (BCB/Deorf)",
+        "title": "Processos de autorização",
+        "url": "https://dadosabertos.bcb.gov.br/dataset/processos-de-autorizacao",
+        "data_url": "https://olinda.bcb.gov.br/olinda/servico/Processos_Autorizacao/versao/v1/"
+                    "odata/"},
+}
+
+
+def attribution(dataset: str) -> dict[str, str] | None:
+    """Proveniência, licença e frase de atribuição (ODbL 4.3) de um conjunto conhecido."""
+    meta = DATASET_PROVENANCE.get(dataset)
+    if meta is None:
+        return None
+    return {**meta, "license": ODBL_ID, "license_url": ODBL_URL,
+            "attribution": (f"Contém informações de {meta['title']} ({meta['publisher']}), "
+                            "disponibilizadas sob a Open Database License (ODbL) 1.0.")}
+
+
+# Dicionários de dados oficiais (recursos CKAN conferidos em 2026-12-05). Só referência: os termos
+# de redistribuição desses documentos não foram confirmados, e eles não são copiados no pacote.
+DATASET_DOCUMENTATION: Final[dict[str, dict[str, str]]] = {
+    Dataset.CVM_INTERMED.value: {
+        "title": "Dicionário de Dados (meta_cad_intermed.zip)",
+        "url": "https://dados.cvm.gov.br/dados/INTERMED/CAD/META/meta_cad_intermed.zip",
+        "catalog_modified": "2022-09-15T18:22:13"},
+    Dataset.CVM_CIA_ABERTA.value: {
+        "title": "Dicionário de Dados (meta_cad_cia_aberta.txt)",
+        "url": "https://dados.cvm.gov.br/dados/CIA_ABERTA/CAD/META/meta_cad_cia_aberta.txt",
+        "catalog_modified": "2022-09-15T18:32:15"},
+    Dataset.BCB_PROCESSOS_AUTORIZACAO.value: {
+        "title": "Documentação do serviço OData Processos_Autorizacao v1",
+        "url": "https://olinda.bcb.gov.br/olinda/servico/Processos_Autorizacao/versao/v1/"
+               "documentacao",
+        "catalog_modified": "2025-01-21T20:20:39"},
+}
+
+# Endereço público do pacote da base derivada (ODbL 4.6), relativo à API publicada.
+DERIVED_DATABASE_MANIFEST_PATH: Final = "/api/v1/regulatory/derived-database"
+DERIVED_DATABASE_PACKAGE_PATH: Final = "/api/v1/regulatory/derived-database/package.zip"
+
+
+def derived_database_notice() -> dict[str, str]:
+    """Aviso da base derivada da VERITY, à parte da atribuição às fontes originais."""
+    return {
+        "name": "Base derivada regulatória da VERITY (CVM/BCB)",
+        "license": ODBL_ID, "license_url": ODBL_URL,
+        "manifest_url": DERIVED_DATABASE_MANIFEST_PATH,
+        "package_url": DERIVED_DATABASE_PACKAGE_PATH,
+        "notice": ("Resultado obtido da base derivada da VERITY, gerada a partir dos conjuntos da "
+                   "CVM e do Banco Central e disponibilizada gratuitamente sob a Open Database "
+                   f"License (ODbL) 1.0 em {DERIVED_DATABASE_MANIFEST_PATH}."),
+    }

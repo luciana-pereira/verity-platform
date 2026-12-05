@@ -12,6 +12,7 @@ from trust_core import b64url_encode
 
 from verity.trust.application.entity_router import VerifyEntities
 from verity.trust.application.message import VerifyMessage
+from verity.trust.application.odbl_export import ExportDerivedDatabase
 from verity.trust.application.regulatory import LookupRegulatory
 from verity.trust.application.verification import PublicRegistry, VerifyIdentifier
 from verity.trust.domain.cadastral_evidence import (
@@ -28,6 +29,7 @@ from verity.trust.domain.model import (
     VerificationResult,
 )
 from verity.trust.domain.phishing_model import PhishingAnalysis
+from verity.trust.domain.regulatory import attribution, derived_database_notice
 from verity.trust.presentation.identification_out import route_identification
 
 router = APIRouter(prefix="/api/v1", tags=["trust"])
@@ -48,6 +50,8 @@ class TrustApi:
     publish_context: ContextPublisher | None = None
     # Roteador Unificado de Entidades (ADR-0028); rota em `entity_api.py`.
     entities: VerifyEntities | None = None
+    # Pacote público da base derivada CVM/BCB (ODbL 4.6, D-ODBL-1).
+    derived_database: ExportDerivedDatabase | None = None
 
 
 def _api(request: Request) -> TrustApi:
@@ -302,6 +306,8 @@ class RegulatoryMatchOut(BaseModel):
     valid_until: str | None
     reference_date: str | None
     source_updated_at: str | None
+    # Proveniência, licença e atribuição do conjunto (ODbL 4.3).
+    provenance: dict[str, str] | None = None
 
 
 class CadastralFindingOut(BaseModel):
@@ -332,11 +338,15 @@ class CnpjLookupResponse(BaseModel):
     datasets: list[DatasetFreshnessOut]
     checked_at: str
     notice: str
+    # Base derivada da VERITY (ODbL 1.0) e endereço público do pacote, à parte da atribuição
+    # às fontes originais em `provenance`.
+    derived_database: dict[str, str] = Field(default_factory=derived_database_notice)
 
 
 LOOKUP_NOTICE = (
     "Consulta à base cadastral local (CVM e Banco Central, licença ODbL). É evidência "
-    "complementar sobre a entidade, não aprovação, garantia de segurança nem prova de fraude."
+    "complementar sobre a entidade, não aprovação, garantia de segurança nem prova de fraude. "
+    "A base derivada está disponível sob a ODbL 1.0 em /api/v1/regulatory/derived-database."
 )
 
 
@@ -348,7 +358,7 @@ def _freshness_out(item: DatasetFreshness) -> DatasetFreshnessOut:
 
 
 def _match_out(match: RegulatoryMatch) -> RegulatoryMatchOut:
-    return RegulatoryMatchOut(**match.__dict__)
+    return RegulatoryMatchOut(**match.__dict__, provenance=attribution(match.dataset))
 
 
 def _lookup_response(assessment: CadastralAssessment, matches: tuple[RegulatoryMatch, ...],
@@ -396,3 +406,38 @@ def regulatory_status(trust: TrustDep, response: Response) -> list[DatasetFreshn
     """Idade dos dados por conjunto, para monitoramento externo da ingestão diária."""
     response.headers["Cache-Control"] = "no-store"
     return [_freshness_out(item) for item in trust.regulatory.freshness()]
+
+
+DERIVED_UNAVAILABLE = {"detail": "DERIVED_DATABASE_UNAVAILABLE"}
+
+
+@router.get("/regulatory/derived-database")
+def derived_database_manifest(trust: TrustDep, response: Response) -> Any:
+    """Manifesto da base derivada CVM/BCB (ODbL 1.0): licença, proveniência, versões,
+    transformações, método de geração e hash do arquivo de registros."""
+    if trust.derived_database is None:
+        return JSONResponse(DERIVED_UNAVAILABLE, status_code=503)
+    try:
+        package = trust.derived_database.execute()
+    except Exception:  # banco fora ou leitura inconsistente: indisponível, sem detalhe interno
+        return JSONResponse(DERIVED_UNAVAILABLE, status_code=503)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["ETag"] = f'"{package.zip_sha256}"'
+    return {**package.manifest,
+            "package_url": "/api/v1/regulatory/derived-database/package.zip",
+            "package_sha256": package.zip_sha256}
+
+
+@router.get("/regulatory/derived-database/package.zip")
+def derived_database_package(trust: TrustDep) -> Response:
+    """Base derivada inteira em ZIP: manifest.json, records.jsonl e NOTICE.txt."""
+    if trust.derived_database is None:
+        return JSONResponse(DERIVED_UNAVAILABLE, status_code=503)
+    try:
+        package = trust.derived_database.execute()
+        data = package.zip_bytes
+    except Exception:
+        return JSONResponse(DERIVED_UNAVAILABLE, status_code=503)
+    return Response(data, media_type="application/zip", headers={
+        "Cache-Control": "no-store", "ETag": f'"{package.zip_sha256}"',
+        "Content-Disposition": 'attachment; filename="verity-odbl-cvm-bcb.zip"'})
