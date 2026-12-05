@@ -16,7 +16,7 @@ from verity.trust.domain.correlation import (
 )
 from verity.trust.domain.entities import Entity, EntityType
 from verity.trust.domain.model import VerificationResult
-from verity.trust.domain.regulatory import attribution
+from verity.trust.domain.regulatory import attribution, derived_database_notice
 
 
 def time_out(moment: datetime | None) -> str | None:
@@ -96,7 +96,8 @@ def official_out(dataset: str, legal_name: str, institution_type: str) -> dict[s
                             "institution_type": institution_type}
     provenance = attribution(dataset)
     if provenance is not None:
-        body["provenance"] = provenance
+        body["provenance"] = provenance  # fonte original (CVM/BCB)
+        body["derived_database"] = derived_database_notice()  # base derivada da VERITY
     return body
 
 

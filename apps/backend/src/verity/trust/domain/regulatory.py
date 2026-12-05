@@ -149,3 +149,39 @@ def attribution(dataset: str) -> dict[str, str] | None:
     return {**meta, "license": ODBL_ID, "license_url": ODBL_URL,
             "attribution": (f"Contém informações de {meta['title']} ({meta['publisher']}), "
                             "disponibilizadas sob a Open Database License (ODbL) 1.0.")}
+
+
+# Dicionários de dados oficiais (recursos CKAN conferidos em 2026-12-05). Só referência: os termos
+# de redistribuição desses documentos não foram confirmados, e eles não são copiados no pacote.
+DATASET_DOCUMENTATION: Final[dict[str, dict[str, str]]] = {
+    Dataset.CVM_INTERMED.value: {
+        "title": "Dicionário de Dados (meta_cad_intermed.zip)",
+        "url": "https://dados.cvm.gov.br/dados/INTERMED/CAD/META/meta_cad_intermed.zip",
+        "catalog_modified": "2022-09-15T18:22:13"},
+    Dataset.CVM_CIA_ABERTA.value: {
+        "title": "Dicionário de Dados (meta_cad_cia_aberta.txt)",
+        "url": "https://dados.cvm.gov.br/dados/CIA_ABERTA/CAD/META/meta_cad_cia_aberta.txt",
+        "catalog_modified": "2022-09-15T18:32:15"},
+    Dataset.BCB_PROCESSOS_AUTORIZACAO.value: {
+        "title": "Documentação do serviço OData Processos_Autorizacao v1",
+        "url": "https://olinda.bcb.gov.br/olinda/servico/Processos_Autorizacao/versao/v1/"
+               "documentacao",
+        "catalog_modified": "2025-01-21T20:20:39"},
+}
+
+# Endereço público do pacote da base derivada (ODbL 4.6), relativo à API publicada.
+DERIVED_DATABASE_MANIFEST_PATH: Final = "/api/v1/regulatory/derived-database"
+DERIVED_DATABASE_PACKAGE_PATH: Final = "/api/v1/regulatory/derived-database/package.zip"
+
+
+def derived_database_notice() -> dict[str, str]:
+    """Aviso da base derivada da VERITY, à parte da atribuição às fontes originais."""
+    return {
+        "name": "Base derivada regulatória da VERITY (CVM/BCB)",
+        "license": ODBL_ID, "license_url": ODBL_URL,
+        "manifest_url": DERIVED_DATABASE_MANIFEST_PATH,
+        "package_url": DERIVED_DATABASE_PACKAGE_PATH,
+        "notice": ("Resultado obtido da base derivada da VERITY, gerada a partir dos conjuntos da "
+                   "CVM e do Banco Central e disponibilizada gratuitamente sob a Open Database "
+                   f"License (ODbL) 1.0 em {DERIVED_DATABASE_MANIFEST_PATH}."),
+    }

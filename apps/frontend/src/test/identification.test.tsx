@@ -118,3 +118,29 @@ test("correspondência na base oficial mostra a atribuição ODbL e a fonte", ()
   expect(screen.getByRole("link", { name: "Conjunto de dados" }).getAttribute("href")).toBe("https://dados.cvm.gov.br/dataset/intermed-cad");
   expect(screen.getByRole("link", { name: /Licença ODbL-1.0/ }).getAttribute("href")).toBe("https://opendatacommons.org/licenses/odbl/1-0/");
 });
+
+test("a correspondência distingue a fonte original da base derivada da VERITY e aponta o pacote", () => {
+  const derived = { name: "Base derivada regulatória da VERITY (CVM/BCB)", license: "ODbL-1.0", license_url: "https://opendatacommons.org/licenses/odbl/1-0/",
+    manifest_url: "/api/v1/regulatory/derived-database", package_url: "/api/v1/regulatory/derived-database/package.zip",
+    notice: "Resultado obtido da base derivada da VERITY, disponibilizada sob a Open Database License (ODbL) 1.0." };
+  const match = { dataset: "cvm-intermed", legal_name: "Exemplo S.A.", institution_type: "BANCO", derived_database: derived,
+    provenance: { publisher: "CVM", title: "Participantes", url: "https://dados.cvm.gov.br/dataset/intermed-cad", license: "ODbL-1.0",
+      license_url: "https://opendatacommons.org/licenses/odbl/1-0/", attribution: "Contém informações de Participantes (CVM)." } };
+  render(<ResultCard result={{ ...verdict, identification: { ...identification, official_matches: [match] } } as VerificationResponse} title="Site" />);
+  expect(screen.getByText(/Fonte original: Contém informações de Participantes/)).toBeTruthy();
+  expect(screen.getByText(/Base derivada da VERITY:/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Manifesto da base derivada" }).getAttribute("href")).toBe("/api/v1/regulatory/derived-database");
+  const zip = screen.getByRole("link", { name: "Baixar pacote ODbL (ZIP)" });
+  expect(zip.getAttribute("href")).toBe("/api/v1/regulatory/derived-database/package.zip");
+  expect(zip.hasAttribute("download")).toBe(true);
+});
+
+test("endereço da base derivada fora da API da VERITY não vira link", () => {
+  const match = { dataset: "cvm-intermed", legal_name: "Exemplo S.A.", institution_type: "BANCO",
+    derived_database: { name: "x", license: "ODbL-1.0", license_url: "x", manifest_url: "javascript:alert(1)", package_url: "https://outro.example/p.zip", notice: "n" },
+    provenance: { publisher: "CVM", title: "P", url: "https://dados.cvm.gov.br/dataset/intermed-cad", license: "ODbL-1.0",
+      license_url: "https://opendatacommons.org/licenses/odbl/1-0/", attribution: "Contém informações." } };
+  render(<ResultCard result={{ ...verdict, identification: { ...identification, official_matches: [match] } } as VerificationResponse} title="Site" />);
+  expect(screen.queryByRole("link", { name: "Manifesto da base derivada" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /Baixar pacote/ })).toBeNull();
+});

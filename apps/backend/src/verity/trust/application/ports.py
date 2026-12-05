@@ -131,6 +131,10 @@ class RegulatoryReadStore(Protocol):
 
 
 class DerivedDatabaseSource(Protocol):
+    def datasets_snapshot(self) -> tuple[DatasetSnapshot, ...]:
+        """Metadados publicados de cada conjunto (versão lógica da base)."""
+        ...
+
     def snapshot(self) -> tuple[tuple[DatasetSnapshot, ...],
                                 tuple[dict[str, str | None], ...]]:
         """Metadados de cada conjunto e todas as linhas da base derivada (ODbL 4.6)."""

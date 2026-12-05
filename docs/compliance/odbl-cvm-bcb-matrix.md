@@ -69,21 +69,34 @@ Nem todo resultado da API é base derivada. A separação adotada:
 
 ## Obrigações e situação
 
+Situação conferida na auditoria de 2026-12-05 (`docs/compliance/odbl-final-assessment.md`, com evidências e sonda). Tudo abaixo vale para a branch `feat/dynamic-verification`; **nada está publicado em produção**.
+
 | Cláusula | Obrigação | Situação |
 |---|---|---|
-| 4.2 e 4.3 | Manter avisos de licença e atribuir a fonte em uso público, com link para a licença e a base | Implementado: `provenance` nas respostas, `NOTICE.txt` e manifesto. Testes: `test_lookups_carry_attribution...`, `test_package_is_complete...`, `test_official_provenance.py` |
-| 4.4 | Base derivada usada publicamente sob ODbL (ou compatível) | Adotado por D-ODBL-1; a licença é declarada no manifesto e no pacote |
-| 4.4(d) e 4.5(a) | Separar a base derivada do restante do banco coletivo | Implementado por tabelas separadas; exportação só de `trust_reg_entities` |
-| 4.5(b) | Produced Work não cria base derivada | Seguido na classificação acima; validação jurídica pendente (ponto 2) |
-| 4.6 | Oferecer a base derivada ou o método de alteração a quem recebe o uso público | Implementado: manifesto e ZIP públicos com base inteira e método |
-| 4.7 | Não aplicar medidas técnicas que restrinjam o uso sem oferecer versão sem restrição | Pacote sem DRM nem cifragem; só o limite de taxa por cliente (ponto 4) |
+| 4.2(a) e (b) | Transmitir sob ODbL, com a licença ou o URI junto da base e na documentação | ATENDIDO na branch |
+| 4.2(c) | Preservar avisos de copyright e direito sobre a base das fontes | NÃO CONFIRMADO: avisos dos arquivos de origem não verificados |
+| 4.3 | Aviso em Produced Work público | ATENDIDO na branch: `lookups`, roteador e tela nomeiam a fonte original e a base derivada da VERITY, com links. Qual base o aviso deve nomear: DEPENDE DE VALIDAÇÃO JURÍDICA |
+| 4.4 | Base derivada sob ODbL quando usada publicamente (4.4(c)) | ATENDIDO pela decisão D-ODBL-1 e pelo manifesto |
+| 4.4(d) e 4.5(a) | Separar a base derivada; não licenciar a base coletiva | ATENDIDO |
+| 4.5(b) | Produced Work não cria base derivada | DEPENDE DE VALIDAÇÃO JURÍDICA quanto a consultas em volume |
+| 4.6 | Oferecer a base inteira ou o método, gratuitamente, a quem recebe o uso público | ATENDIDO na branch: base inteira, pacote determinístico, gerador e revisão do código no manifesto (`unknown` quando o ambiente não informa), dicionários referenciados, oferta em todas as respostas. NÃO ATENDIDO em produção (não publicado) |
+| 4.7 | Sem medidas técnicas que restrinjam os direitos | Sem autenticação, cobrança ou cifragem. Balde próprio de 20/min por cliente, separado das verificações, com cache por versão. A compatibilidade de qualquer limite: DEPENDE DE VALIDAÇÃO JURÍDICA |
 
-## Pendências de validação jurídica
+## Pendências
 
-1. **4.4(c) e 4.5(b) numa API pública:** se respostas individuais em volume podem configurar uso público da base derivada além de Produced Work. A classificação acima segue 4.5(b); falta revisão jurídica.
-2. **Momento do uso público:** se a demonstração com `/regulatory/lookups` ativo, mas com a base vazia, já conta como uso público.
-3. **Registros com `absent_since`:** se o histórico de registros que sumiram da fonte precisa ficar no pacote (hoje fica, por cautela) ou se pode ser omitido.
-4. **Limite de taxa no pacote (4.7):** se o limite por cliente conta como restrição técnica.
-5. **Edital (B-2, pergunta 3):** se licença de dados com share-alike conta como "reciprocidade obrigatória".
+Técnicas (detalhe na avaliação final, seções 7 e 12):
+- feitas na branch: revisão do código no manifesto; link para a base derivada; balde próprio e cache; testes de `absent_since` e de estabilidade; referência aos dicionários;
+- feitas na revisão final: identidade determinística do código gerador (`code_sha256`), script de conferência árvore x commit, invalidação do cache por publicação com validade máxima de 300 s, leitura consistente e testes em PostgreSQL (105 passed, 1 skipped);
+- abertas: publicação da branch e conferência em produção; confirmação dos termos dos portais e dos avisos das fontes.
 
-Até essas validações, a fonte continua desligada no roteador. Não executar o ETL em modo `publish` em produção.
+De validação jurídica (perguntas completas na avaliação final, seção 8):
+1. Consultas em volume: Produced Work (4.5(b)) ou extração de parte substancial (4.4(b))?
+2. A rota ativa com a base vazia já configura uso público?
+3. O aviso de 4.3 deve nomear a base original, a derivada ou as duas?
+4. O histórico `absent_since` deve ficar no pacote?
+5. O limite de taxa por cliente é compatível com 4.7(a)?
+6. Risco de LGPD em registros de empresário individual.
+7. Condições adicionais nos termos dos portais.
+8. Edital (B-2, pergunta 3): licença de dados com share-alike conta como "reciprocidade obrigatória"?
+
+Até essas validações, a fonte continua desligada no roteador, o workflow `regulatory-etl.yml` continua desativado (`disabled_manually`, 0 execuções na API do GitHub em 2026-12-05) e o ETL não roda em modo `publish` em produção.

@@ -134,6 +134,8 @@ Dados de titular pessoa física do RDAP são descartados no adaptador.
 | `IDENTIFICATION_EVIDENCE_ENABLED` | `false` | Liga RDAP, DNS sobre HTTPS, feed local e evidências EVM. Valor inválido desliga. |
 | `THREAT_FEED_PATH` | vazio | Arquivo do feed comunitário já baixado (ADR-0033). Fica vazio até a confirmação dos termos do URLhaus |
 | `THREAT_FEED_MAX_AGE_HOURS` | `48` | Idade máxima do arquivo do feed, de 1 a 720 h; acima disso a fonte fica indisponível |
+| `RATE_LIMIT_ODBL_EXPORT_PER_MINUTE` | `20` | Limite por cliente das rotas do pacote ODbL (`/regulatory/derived-database`), separado das verificações; de 1 a 10 000 |
+| `VERITY_GIT_COMMIT` | vazio | Revisão do código registrada no manifesto da base derivada. Sem ela, vale `RENDER_GIT_COMMIT` se a plataforma fornecer; sem nenhum dos dois, o manifesto diz `unknown` |
 | `REGULATORY_CORROBORATION_ENABLED` | `false` | Usa a base local CVM/BCB (ODbL) como corroboração. Não ligar em produção antes da validação jurídica pendente (matriz ODbL). Valor inválido desliga |
 | `IDENTIFICATION_DEADLINE_SECONDS` | `7.5` | Prazo interno da coleta, de 1 a 9 s; a resposta cabe nos 10 s do cliente web |
 | `IDENTIFICATION_SOURCE_TIMEOUT_SECONDS` | `2.5` | Timeout por fonte, de 0,5 a 3 s |

@@ -321,7 +321,7 @@ def test_route_identification_rejects_non_code_values(bad: Any) -> None:
 
 
 def test_entity_projection_keeps_only_the_holder_kind() -> None:
-    body = {"rejected": None, "evidence_enabled": True, "entities": [{
+    body: dict[str, Any] = {"rejected": None, "evidence_enabled": True, "entities": [{
         "type": "DOMAIN", "origin": None,
         "registry": {"state": "NOT_RECOGNIZED", "reason_codes": ["NO_MATCH"]},
         "pix": None, "local_signals": [],

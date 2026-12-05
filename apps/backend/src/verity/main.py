@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.types import Scope
 
+from verity import __version__
 from verity.incident_response.application.commands import CreateIncident, TransitionIncident
 from verity.incident_response.application.queries import (
     GetIncident,
@@ -73,9 +74,10 @@ from verity.trust.application.evidence_summary import (
     SummaryOutcome,
 )
 from verity.trust.application.message import VerifyMessage
-from verity.trust.application.odbl_export import ExportDerivedDatabase
+from verity.trust.application.odbl_export import GENERATOR_SOURCES, ExportDerivedDatabase
 from verity.trust.application.registry_state import TrustRegistryState
 from verity.trust.application.regulatory import LookupRegulatory
+from verity.trust.application.regulatory_model import GeneratorInfo
 from verity.trust.application.verification import PublicRegistry, VerifyIdentifier
 from verity.trust.domain.phishing import PhishingAnalyzer
 from verity.trust.domain.validation import ValidationParams
@@ -101,6 +103,7 @@ from verity.trust.infrastructure.incident_events import (
     REQUIRED_EVENT_TYPES,
     incident_lifecycle_handlers,
 )
+from verity.trust.infrastructure.regulatory.generator_identity import code_fingerprint
 from verity.trust.infrastructure.regulatory.store import SqlRegulatoryStore
 from verity.trust.infrastructure.sql_trust_state import SqlTrustStateStore
 from verity.trust.infrastructure.unicode_security import shared_unicode_security
@@ -140,9 +143,12 @@ VERIFICATION_RATE_RULES = (
     RateLimitRule("POST", "/api/v1/verifications/message", "verification"),
     RateLimitRule("POST", "/api/v1/verifications/entities", "verification"),
     RateLimitRule("POST", "/api/v1/regulatory/lookups", "verification"),
-    # Pacote ODbL da base derivada: leitura pública, mesmo balde por cliente.
-    RateLimitRule("GET", "/api/v1/regulatory/derived-database", "verification"),
-    RateLimitRule("GET", "/api/v1/regulatory/derived-database/package.zip", "verification"),
+)
+# Pacote ODbL da base derivada (4.6): balde próprio, para que downloads e verificações não
+# consumam a franquia um do outro. O pacote é servido do cache por versão.
+ODBL_EXPORT_RATE_RULES = (
+    RateLimitRule("GET", "/api/v1/regulatory/derived-database", "odbl_export"),
+    RateLimitRule("GET", "/api/v1/regulatory/derived-database/package.zip", "odbl_export"),
 )
 # P-TX-10: análise de transação com balde próprio, no mesmo limite por cliente.
 TRANSACTION_RATE_RULES = (
@@ -302,6 +308,26 @@ def build_lina_conversation(settings: Settings) -> ConverseWithLina:
     return ConverseWithLina(setup.adapter, unavailable=setup.unavailable, contexts=contexts)
 
 
+_GIT_COMMIT = re.compile(r"[0-9a-f]{7,40}")
+
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]  # src/verity/main.py -> raiz do backend
+
+
+def generator_info(settings: Settings, backend_root: Path = BACKEND_ROOT) -> GeneratorInfo:
+    """Versão do projeto, revisão informada e impressão digital da árvore que está rodando.
+    Nada é inventado: sem revisão válida, o commit é "unknown"; a árvore nunca é declarada
+    igual ao commit (`tree_state` "not_verified")."""
+    code_sha256, files, _ = code_fingerprint(backend_root, GENERATOR_SOURCES)
+    commit, origin = "unknown", "unavailable"
+    for source, value in (("VERITY_GIT_COMMIT", settings.verity_git_commit),
+                          ("RENDER_GIT_COMMIT", settings.render_git_commit)):
+        if value is not None and _GIT_COMMIT.fullmatch(value.strip().lower()):
+            commit, origin = value.strip().lower(), source
+            break
+    return GeneratorInfo("verity-backend", __version__, commit, origin, code_sha256, files)
+
+
 def _build_trust(
     settings: Settings, clock: ClockPort, sessions: sessionmaker[Session],
     evm: EvmEvidenceAdapter | None = None,
@@ -345,7 +371,7 @@ def _build_trust(
         registry=PublicRegistry(state, anchors),
         regulatory=regulatory,
         entities=entities,
-        derived_database=ExportDerivedDatabase(regulatory_store, clock),
+        derived_database=ExportDerivedDatabase(regulatory_store, generator_info(settings)),
     )
 
 
@@ -460,9 +486,11 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
                 clock, settings.rate_limit_verification_per_minute),
             "incident": SlidingWindowRateLimiter(
                 clock, settings.rate_limit_verification_per_minute),
+            "odbl_export": SlidingWindowRateLimiter(
+                clock, settings.rate_limit_odbl_export_per_minute),
         },
         rules=(VERIFICATION_RATE_RULES + TRANSACTION_RATE_RULES + LINA_CHAT_RATE_RULES
-               + EVIDENCE_SUMMARY_RATE_RULES + INCIDENT_RATE_RULES),
+               + EVIDENCE_SUMMARY_RATE_RULES + INCIDENT_RATE_RULES + ODBL_EXPORT_RATE_RULES),
         trusted_proxy_hops=settings.trusted_proxy_hops,
         client_ip_header=settings.client_ip_header,
     )

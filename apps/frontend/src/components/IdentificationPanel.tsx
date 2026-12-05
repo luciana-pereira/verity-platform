@@ -73,17 +73,33 @@ function safeUrl(value: string): string | null {
   return /^https:\/\//.test(value) ? value : null;
 }
 
+// Endereços da base derivada: só caminhos da própria API da VERITY.
+function derivedUrl(value: string): string | null {
+  return /^\/api\/v1\/regulatory\/derived-database(\/package\.zip)?$/.test(value) ? value : null;
+}
+
 // Atribuição ODbL 1.0 (cláusula 4.3) de cada correspondência na base CVM/BCB.
 function OfficialSource({ match }: { match: OfficialMatch }) {
   const prov = match.provenance;
   if (!prov) return <li>{match.legal_name}</li>;
   const dataset = safeUrl(prov.url);
   const license = safeUrl(prov.license_url);
+  const derived = match.derived_database;
+  const manifest = derived ? derivedUrl(derived.manifest_url) : null;
+  const zip = derived ? derivedUrl(derived.package_url) : null;
   return (
     <li data-dataset={match.dataset}>
-      {match.legal_name}. <span className="muted">{prov.attribution}</span>
+      {match.legal_name}.
+      <span className="muted"> Fonte original: {prov.attribution}</span>
       {dataset && <> <a href={dataset} target="_blank" rel="noopener noreferrer">Conjunto de dados</a></>}
       {license && <> · <a href={license} target="_blank" rel="noopener noreferrer">Licença {prov.license}</a></>}
+      {derived && manifest && (
+        <span className="muted" data-derived-database="">
+          {" "}Base derivada da VERITY: {derived.notice}{" "}
+          <a href={manifest} target="_blank" rel="noopener noreferrer">Manifesto da base derivada</a>
+          {zip && <> · <a href={zip} download>Baixar pacote ODbL (ZIP)</a></>}
+        </span>
+      )}
     </li>
   );
 }

@@ -29,7 +29,7 @@ from verity.trust.domain.model import (
     VerificationResult,
 )
 from verity.trust.domain.phishing_model import PhishingAnalysis
-from verity.trust.domain.regulatory import attribution
+from verity.trust.domain.regulatory import attribution, derived_database_notice
 from verity.trust.presentation.identification_out import route_identification
 
 router = APIRouter(prefix="/api/v1", tags=["trust"])
@@ -338,6 +338,9 @@ class CnpjLookupResponse(BaseModel):
     datasets: list[DatasetFreshnessOut]
     checked_at: str
     notice: str
+    # Base derivada da VERITY (ODbL 1.0) e endereço público do pacote, à parte da atribuição
+    # às fontes originais em `provenance`.
+    derived_database: dict[str, str] = Field(default_factory=derived_database_notice)
 
 
 LOOKUP_NOTICE = (
@@ -416,11 +419,13 @@ def derived_database_manifest(trust: TrustDep, response: Response) -> Any:
         return JSONResponse(DERIVED_UNAVAILABLE, status_code=503)
     try:
         package = trust.derived_database.execute()
-    except Exception:  # banco fora: indisponível, sem detalhe interno
+    except Exception:  # banco fora ou leitura inconsistente: indisponível, sem detalhe interno
         return JSONResponse(DERIVED_UNAVAILABLE, status_code=503)
     response.headers["Cache-Control"] = "no-store"
+    response.headers["ETag"] = f'"{package.zip_sha256}"'
     return {**package.manifest,
-            "package_url": "/api/v1/regulatory/derived-database/package.zip"}
+            "package_url": "/api/v1/regulatory/derived-database/package.zip",
+            "package_sha256": package.zip_sha256}
 
 
 @router.get("/regulatory/derived-database/package.zip")
@@ -429,9 +434,10 @@ def derived_database_package(trust: TrustDep) -> Response:
     if trust.derived_database is None:
         return JSONResponse(DERIVED_UNAVAILABLE, status_code=503)
     try:
-        data = trust.derived_database.execute().zip_bytes()
+        package = trust.derived_database.execute()
+        data = package.zip_bytes
     except Exception:
         return JSONResponse(DERIVED_UNAVAILABLE, status_code=503)
     return Response(data, media_type="application/zip", headers={
-        "Cache-Control": "no-store",
+        "Cache-Control": "no-store", "ETag": f'"{package.zip_sha256}"',
         "Content-Disposition": 'attachment; filename="verity-odbl-cvm-bcb.zip"'})

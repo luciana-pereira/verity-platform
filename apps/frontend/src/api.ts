@@ -71,6 +71,8 @@ export interface OfficialMatch {
   legal_name: string;
   institution_type: string;
   provenance?: { publisher: string; title: string; url: string; license: string; license_url: string; attribution: string };
+  // Base derivada da VERITY (ODbL 1.0) e endereço público do pacote, à parte da fonte original.
+  derived_database?: { name: string; license: string; license_url: string; manifest_url: string; package_url: string; notice: string };
 }
 
 export interface MessageItem extends VerificationResponse {

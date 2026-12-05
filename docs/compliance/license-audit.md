@@ -18,6 +18,10 @@ Resumo registrado pela equipe a partir da comunicação recebida em 03/12/2026:
    - as ferramentas sejam declaradas com suas licenças.
 3. A LGPL não foi mencionada entre as licenças vedadas. Segundo a interpretação comunicada, seu uso é autorizado.
 
+**Confirmação posterior sobre a Public Suffix List (P-8).** Consulta preparada em 2026-12-05: se é permitido distribuir a PSL sob MPL-2.0 como componente estático, sem modificação, da aplicação publicada. Resposta expressa da organização, transcrita como recebida pela equipe: "É permitido utilizar e distribuir a Public Suffix List sob MPL-2.0." Registrada em 2026-12-05. A data e o canal da resposta não foram informados no registro e não estão documentados aqui. Guardar a comunicação original junto com os documentos da submissão.
+
+Alcance: vale para a PSL no uso descrito na consulta (arquivo `apps/backend/src/verity/trust/domain/data/public_suffix_list.dat`, versão `2026-12-04_14-00-15_UTC`, sem modificação). Não resolve outras licenças nem outras pendências: B-3 (ODbL) e os pontos jurídicos de `docs/compliance/odbl-cvm-bcb-matrix.md`, P-1 (imagem base) e os demais itens continuam como estão.
+
 Efeitos:
 
 | Item | Antes | Depois do esclarecimento |
@@ -281,7 +285,7 @@ Atualização em 2026-12-05 (D-ODBL-1, decisão do responsável pelo projeto): a
 | P-5 | Tags móveis `python:3.12-slim`, `node:24-slim`, `postgres:17-alpine` (o `uv` está fixado) | Fixar por digest para reproduzir o inventário |
 | P-6 | Bibliotecas nativas do `psycopg-binary` sem licença verificada por metadado | Só relevante se B-1 optar por manter o driver |
 | P-7 | Juice Shop e add-ons do ZAP sem inventário interno | Só se o laboratório for tratado como parte da entrega |
-| P-8 | Public Suffix List (MPL-2.0) incorporada à imagem como arquivo de dados, sem modificação (D-06, 2026-12-05). O esclarecimento de 03/12/2026 cobriu MPL-2.0 só em ferramentas de desenvolvimento | Confirmar com a organização, antes da submissão, que MPL-2.0 em arquivo de dados de execução não conta como reciprocidade obrigatória. Se contar, reverter para a tabela própria anterior (commit `c39d872`) |
+| P-8 | Public Suffix List (MPL-2.0) incorporada à imagem como arquivo de dados, sem modificação (D-06, 2026-12-05). O esclarecimento de 03/12/2026 cobriu MPL-2.0 só em ferramentas de desenvolvimento | **Resolvido** para o uso consultado (cópia estática, sem modificação, distribuída na aplicação publicada). Confirmação expressa da organização: "É permitido utilizar e distribuir a Public Suffix List sob MPL-2.0." Registrada pela equipe em 2026-12-05; data e canal da resposta não foram informados no registro. Ver seção 0 |
 
 ### Observação fora do escopo de licenças
 
