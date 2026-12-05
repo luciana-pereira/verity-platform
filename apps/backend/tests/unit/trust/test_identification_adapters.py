@@ -209,6 +209,19 @@ def test_local_feed_matches_registrable_domains_and_reloads(tmp_path: Path) -> N
     assert (missing.outcome, missing.feed_listed) == (EvidenceOutcome.UNAVAILABLE, None)
 
 
+def test_stale_feed_is_unavailable_never_not_listed(tmp_path: Path) -> None:
+    path = tmp_path / "feed.txt"
+    path.write_text("golpe-exemplo.com.br\n")
+    mtime = path.stat().st_mtime
+    fresh = LocalThreatFeed(path, lambda: NOW, max_age_s=3600, wall_clock=lambda: mtime + 60)
+    assert fresh.check("golpe-exemplo.com.br").feed_listed is True
+    stale = LocalThreatFeed(path, lambda: NOW, max_age_s=3600,
+                            wall_clock=lambda: mtime + 3601)
+    for domain in ("golpe-exemplo.com.br", "google.com.br"):
+        item = stale.check(domain)
+        assert (item.outcome, item.feed_listed) == (EvidenceOutcome.UNAVAILABLE, None)
+
+
 # ---------------------------------------------------------------- EVM
 
 

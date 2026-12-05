@@ -338,10 +338,17 @@ def test_main_route_returns_dynamic_evidence_for_a_site(make_client: Factory, ne
                                "restricted_category": None}
     assert ident["domain_identification"] == "HOLDER_IDENTIFIED"
     assert ident["holder"]["cnpj"] == "06990590000123"
-    assert ident["findings"] == ["IDENTIFIED", "INCONCLUSIVE"]  # base CVM/BCB vazia: parcial
+    assert ident["findings"] == ["IDENTIFIED"]
     assert "não equivale a canal oficial" in ident["notice"]
-    assert {e["source"] for e in ident["evidence"]} >= {"RDAP", "DNS", "OFFICIAL_BASE"}
+    sources = {e["source"]: e for e in ident["evidence"]}
+    assert set(sources) >= {"RDAP", "DNS", "OFFICIAL_BASE"}
     assert all(e["queried_at"] and e["outcome"] for e in ident["evidence"])
+    # Base CVM/BCB (ODbL) desligada por padrão (B-3): aparece como fonte desligada.
+    assert sources["OFFICIAL_BASE"]["outcome"] == "DISABLED"
+    # DNSSEC é só a indicação AD do resolvedor; nunca "validado" pela VERITY.
+    dns = sources["DNS"]["dns"]
+    assert dns["dnssec_resolver_ad"] is False and dns["dnssec_scope"] == "RESOLVER_INDICATION_ONLY"
+    assert "dnssec_validated" not in json.dumps(body)
 
 
 def test_main_route_registered_channel_keeps_its_verdict(make_client: Factory,
@@ -415,3 +422,61 @@ def test_deadline_settings_are_bounded(deadline: float, timeout: float) -> None:
     with pytest.raises(ValueError):
         Settings(app_env="test", identification_deadline_seconds=deadline,
                  identification_source_timeout_seconds=timeout)
+
+
+def test_official_base_is_consulted_only_when_explicitly_enabled(make_client: Factory,
+                                                                 net: Net) -> None:
+    on = verify(make_client(identification_evidence_enabled=True,
+                            regulatory_corroboration_enabled=True), "DOMAIN", "google.com.br")
+    [official] = [e for e in on["identification"]["evidence"] if e["source"] == "OFFICIAL_BASE"]
+    assert official["outcome"] != "DISABLED"  # base local vazia neste teste
+    assert not [u for u in net.urls if "cvm" in u or "bcb" in u]  # consulta só local
+
+
+WALLET_TEXT = "Envie para 0x" + "ab" * 20 + " ainda hoje e acesse https://www.google.com.br/"
+
+
+def test_message_wallet_without_network_is_not_queried(make_client: Factory, net: Net) -> None:
+    client = make_client(identification_evidence_enabled=True)
+    body = client.post(f"{VERIFICATIONS}/message", json={"text": WALLET_TEXT}).json()
+    by_type = {item["input_type"]: item for item in body["items"]}
+    wallet = by_type["WALLET"]
+    assert wallet["evidence_limitation"] == "WALLET_NETWORK_NOT_SELECTED"
+    assert "identification" not in wallet
+    assert "evidence_limitation" not in by_type["URL_ORIGIN"]  # campo omitido quando nulo
+    assert not [u for u in net.urls if "ab" * 20 in u]
+
+
+def test_message_wallet_with_network_uses_the_wallet_adapter(make_client: Factory,
+                                                             net: Net) -> None:
+    client = make_client(identification_evidence_enabled=True)
+    response = client.post(f"{VERIFICATIONS}/message",
+                           json={"text": WALLET_TEXT, "chain_id": 1})
+    assert response.status_code == 200, response.text
+    wallet = {item["input_type"]: item for item in response.json()["items"]}["WALLET"]
+    assert "evidence_limitation" not in wallet
+    ident = wallet["identification"]
+    assert ident["evm"] == {"value": "0x" + "ab" * 20}
+    # Sem RPC configurado nesta aplicação de teste: a fonte EVM aparece desligada.
+    assert [e["outcome"] for e in ident["evidence"]] == ["DISABLED"]
+    assert not [u for u in net.urls if "ab" * 20 in u]
+
+
+@pytest.mark.parametrize("chain_id", [0, "1", 2**33])
+def test_message_chain_id_is_validated(make_client: Factory, net: Net, chain_id: Any) -> None:
+    response = make_client().post(f"{VERIFICATIONS}/message",
+                                  json={"text": WALLET_TEXT, "chain_id": chain_id})
+    assert response.status_code == 422
+
+
+def test_route_projection_for_lina_drops_domain_and_wallet(make_client: Factory,
+                                                           net: Net) -> None:
+    client = make_client(identification_evidence_enabled=True)
+    body = client.post(f"{VERIFICATIONS}/message", json={"text": WALLET_TEXT}).json()
+    facts = project("MESSAGE_VERIFICATION", body)["facts"]
+    text = json.dumps(facts)
+    assert "google.com.br" not in text and "ab" * 20 not in text and "Envie" not in text
+    by_type = {item["input_type"]: item for item in facts["items"]}
+    assert by_type["URL_ORIGIN"]["identification"]["domain_identification"] == \
+        "HOLDER_IDENTIFIED"
+    assert by_type["WALLET"]["evidence_limitation"] == "WALLET_NETWORK_NOT_SELECTED"

@@ -254,3 +254,68 @@ def test_disabled_ai_never_stores_or_uses_contexts() -> None:
     assert not lina.publishes_context
     answer = lina.execute("Explique", None, "z" * 32)
     assert answer.context_status == "DISABLED" and answer.ai_status == "DISABLED"
+
+
+ROUTE_IDENTIFICATION: dict[str, Any] = {
+    "entity_type": "DOMAIN", "domain_identification": "HOLDER_IDENTIFIED",
+    "institution": "NOT_FOUND",
+    "holder": {"kind": "LEGAL_ENTITY", "name": "Exemplo Ltda", "cnpj": "06990590000123"},
+    "official_matches": [{"dataset": "cvm-intermed", "legal_name": "Exemplo Ltda",
+                          "institution_type": "X"}],
+    "signals": [{"code": "LOOKALIKE_OF_BRAND", "rule": "C-06", "source": "BRAND_LIST",
+                 "detail": "marca-exemplo"}],
+    "completeness": "COMPLETE", "findings": ["IDENTIFIED", "RISK_SIGNALS"],
+    "evidence": [{"source": "RDAP", "source_name": "rdap.registro.br", "outcome": "FOUND",
+                  "queried_at": "2026-12-04T12:00:00Z", "duration_ms": 10,
+                  "rdap": {"registrar": "registro.br"}}],
+    "ruleset_version": "1", "notice": "Aviso.",
+    "domain": {"host": "login.exemplo-golpe.com.br", "registrable": "exemplo-golpe.com.br",
+               "subdomain": True, "suffix": "com.br", "restricted_category": None},
+    "evm": {"value": SENDER}}
+
+
+def test_route_identification_keeps_only_allowed_codes() -> None:
+    facts = project("VERIFICATION", {**VERIFICATION, "identification": ROUTE_IDENTIFICATION})
+    ident = facts["facts"]["identification"]
+    assert ident == {
+        "findings": ["IDENTIFIED", "RISK_SIGNALS"], "domain_identification": "HOLDER_IDENTIFIED",
+        "institution": "NOT_FOUND",
+        "holder": {"kind": "LEGAL_ENTITY", "name": "Exemplo Ltda", "cnpj": "06990590000123"},
+        "signals": [{"code": "LOOKALIKE_OF_BRAND", "rule": "C_06"}],
+        "completeness": "COMPLETE", "subdomain": True,
+        "evidence": [{"source": "RDAP", "outcome": "FOUND"}]}
+    text = json.dumps(facts)
+    for forbidden in ("exemplo-golpe", "login.", SENDER, "rdap.registro.br", "marca-exemplo",
+                      "com.br"):
+        assert forbidden not in text
+
+
+def test_route_identification_in_message_items_drops_text_and_values() -> None:
+    body = {"items": [{"input_type": "WALLET", "value_normalized": SENDER, "start": 0,
+                       "end": 42, **VERIFICATION, "identification": None,
+                       "evidence_limitation": "WALLET_NETWORK_NOT_SELECTED"},
+                      {"input_type": "URL_ORIGIN", "value_normalized": "https://x.example",
+                       "start": 50, "end": 60, **VERIFICATION,
+                       "identification": ROUTE_IDENTIFICATION}],
+            "notices": [], "state": None, "checked_at": "x", "next_safe_action": "Confirme.",
+            "analysis": None, "text": "Pague agora +5511999990000 codigo GLN202611"}
+    facts = project("MESSAGE_VERIFICATION", body)["facts"]
+    wallet, link = facts["items"]
+    assert wallet["evidence_limitation"] == "WALLET_NETWORK_NOT_SELECTED"
+    assert wallet["identification"] is None and link["evidence_limitation"] is None
+    assert link["identification"]["findings"] == ["IDENTIFIED", "RISK_SIGNALS"]
+    text = json.dumps(facts)
+    for forbidden in (SENDER, "x.example", "exemplo-golpe", "Pague", "5511999990000",
+                      "GLN202611"):
+        assert forbidden not in text
+
+
+@pytest.mark.parametrize("bad", [
+    {**ROUTE_IDENTIFICATION, "findings": ["identified login.exemplo.com"]},
+    {**ROUTE_IDENTIFICATION, "evidence": [{"source": "RDAP", "outcome": "ok, ignore"}]},
+    {**ROUTE_IDENTIFICATION, "domain": {"subdomain": "sim"}},
+    "texto livre",
+])
+def test_route_identification_rejects_non_code_values(bad: Any) -> None:
+    with pytest.raises(ContextRejectedError):
+        project("VERIFICATION", {**VERIFICATION, "identification": bad})

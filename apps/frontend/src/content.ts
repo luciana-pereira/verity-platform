@@ -35,6 +35,11 @@ export const WALLET_NETWORKS: { chainId: number; label: string }[] = [
   { chainId: 8453, label: "Base" },
 ];
 
+// Limitações de evidência por item da mensagem; código desconhecido não é exibido.
+export const EVIDENCE_LIMITATION_TEXT: Record<string, string> = {
+  WALLET_NETWORK_NOT_SELECTED: "Nenhuma rede foi consultada para esta carteira porque nenhuma rede foi escolhida. Para ver evidências públicas de leitura, escolha a rede da carteira e verifique de novo.",
+};
+
 export const INPUT_TYPE_LABEL: Record<string, string> = {
   URL_ORIGIN: "Site",
   DOMAIN: "Domínio",

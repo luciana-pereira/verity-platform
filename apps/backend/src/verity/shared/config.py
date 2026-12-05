@@ -102,6 +102,11 @@ class Settings(BaseSettings):
     # esta opção as evidências gratuitas são coletadas (RDAP, DNS sobre HTTPS, feed local, RPC
     # já configurado e Sourcify se ligado). Desligada por padrão; valor inválido também desliga.
     identification_evidence_enabled: bool = False
+    # Base local CVM/BCB (ODbL) como corroboração do roteador. Desligada até a decisão sobre
+    # share-alike e publicação (B-3, docs/compliance/license-audit.md).
+    regulatory_corroboration_enabled: bool = False
+    # Idade máxima do feed local de ameaça; acima disso, a fonte fica indisponível.
+    threat_feed_max_age_hours: int = Field(default=48, ge=1, le=720)
     # Prazo interno da coleta e timeout por fonte, em segundos (ADR-0020). Os tetos mantêm a
     # resposta inteira abaixo dos 10 s do cliente web.
     identification_deadline_seconds: float = Field(default=7.5, ge=1.0, le=9.0)
@@ -136,7 +141,8 @@ class Settings(BaseSettings):
         return self
 
     @field_validator("gemini_api_enabled", "lina_chat_ai_enabled",
-                     "identification_evidence_enabled", mode="before")
+                     "identification_evidence_enabled", "regulatory_corroboration_enabled",
+                     mode="before")
     @classmethod
     def _gemini_flag(cls, value: object) -> bool:
         # Só "true" (ou True/1) liga; qualquer outro valor, inclusive inválido, deixa desligado

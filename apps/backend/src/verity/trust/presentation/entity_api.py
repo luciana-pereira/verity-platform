@@ -21,6 +21,7 @@ from verity.trust.domain.entities import EntityType, InputKind
 from verity.trust.presentation.api import TrustDep
 from verity.trust.presentation.identification_out import (
     identification_out,
+    official_out,
     registry_out,
     signal_out,
     time_out,
@@ -59,8 +60,8 @@ def _entity(item: EntityResult) -> dict[str, Any]:
         body["seal"] = {"key_id": entity.seal.key_id, "issued_at": time_out(entity.seal.issued_at),
                         "expires_at": time_out(entity.seal.expires_at)}
     body["local_signals"] = [signal_out(s) for s in item.local_signals]
-    body["official_matches"] = [{"dataset": m.dataset, "legal_name": m.legal_name,
-                                 "institution_type": m.institution_type} for m in item.official]
+    body["official_matches"] = [official_out(m.dataset, m.legal_name, m.institution_type)
+                                for m in item.official]
     body["identification"] = identification_out(item.identification)
     return body
 

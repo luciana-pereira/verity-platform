@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { type VerificationResponse, verifyIdentifier, verifyMessage } from "../api";
-import { ResultCard } from "../components/ResultCard";
+import { MessageResult, ResultCard } from "../components/ResultCard";
 import { VerificationPage } from "../pages/VerificationPage";
 import { jsonResponse } from "./fixtures";
 
@@ -81,4 +81,40 @@ test("a tela oferece carteira com seletor de rede", () => {
   fireEvent.change(screen.getByLabelText("Tipo de identificador"), { target: { value: "WALLET" } });
   const network = screen.getByLabelText("Rede da carteira") as HTMLSelectElement;
   expect(Array.from(network.options).map((o) => o.value)).toEqual(["1", "137", "8453"]);
+});
+
+test("mensagem sem rede escolhida envia só o texto; com rede, envia chain_id", async () => {
+  const fetchMock = mockFetch({ items: [], notices: ["NO_IDENTIFIER_FOUND"], state: "UNABLE_TO_CONFIRM", checked_at: "x", next_safe_action: "Confirme." });
+  await verifyMessage("texto");
+  await verifyMessage("texto", 8453);
+  const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+  expect(JSON.parse(String(calls[0]![1].body))).toEqual({ text: "texto" });
+  expect(JSON.parse(String(calls[1]![1].body))).toEqual({ text: "texto", chain_id: 8453 });
+});
+
+test("a tela de mensagem oferece rede opcional, sem rede por padrão", () => {
+  render(<VerificationPage />);
+  const network = screen.getByLabelText(/Rede das carteiras citadas na mensagem/) as HTMLSelectElement;
+  expect(network.value).toBe("");
+  expect(Array.from(network.options).map((o) => o.value)).toEqual(["", "1", "137", "8453"]);
+});
+
+test("carteira da mensagem sem rede mostra a limitação, sem bloco de identificação", () => {
+  const wallet = { ...verdict, state: "UNABLE_TO_CONFIRM", reason_codes: ["INPUT_TYPE_NOT_SUPPORTED"], input_type: "WALLET",
+    value_normalized: "0x" + "ab".repeat(20), start: 0, end: 42, evidence_limitation: "WALLET_NETWORK_NOT_SELECTED" };
+  render(<MessageResult result={{ items: [wallet], notices: [], state: null, checked_at: "2026-12-04T12:00:00Z", next_safe_action: "Confirme." } as never} />);
+  expect(screen.getByText(/Nenhuma rede foi consultada para esta carteira/)).toBeTruthy();
+  expect(screen.queryByText(/Identificação técnica/)).toBeNull();
+});
+
+test("correspondência na base oficial mostra a atribuição ODbL e a fonte", () => {
+  const match = { dataset: "cvm-intermed", legal_name: "Exemplo S.A.", institution_type: "BANCO",
+    provenance: { publisher: "Comissão de Valores Mobiliários (CVM)", title: "Participantes Intermediários: Informação Cadastral",
+      url: "https://dados.cvm.gov.br/dataset/intermed-cad", license: "ODbL-1.0", license_url: "https://opendatacommons.org/licenses/odbl/1-0/",
+      attribution: "Contém informações de Participantes Intermediários: Informação Cadastral (Comissão de Valores Mobiliários (CVM)), disponibilizadas sob a Open Database License (ODbL) 1.0." } };
+  render(<ResultCard result={{ ...verdict, identification: { ...identification, official_matches: [match] } } as VerificationResponse} title="Site" />);
+  expect(screen.getByText(/Base oficial: fonte e licença/)).toBeTruthy();
+  expect(screen.getByText(/disponibilizadas sob a Open Database License/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Conjunto de dados" }).getAttribute("href")).toBe("https://dados.cvm.gov.br/dataset/intermed-cad");
+  expect(screen.getByRole("link", { name: /Licença ODbL-1.0/ }).getAttribute("href")).toBe("https://opendatacommons.org/licenses/odbl/1-0/");
 });

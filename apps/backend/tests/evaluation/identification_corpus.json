@@ -1,0 +1,65 @@
+{
+  "version": "identification-corpus-1",
+  "note": "Corpus SINTÉTICO de identificação dinâmica (V-08). Domínios, marcas, titulares e respostas de fonte são fictícios e montados em memória; nenhuma consulta real. As métricas medem só as regras CorrelationRuleSet v1 e os sinais Unicode locais contra rótulos escritos pela equipe. Não são evidência de desempenho em produção.",
+  "brands": [
+    {"name": "Banco Exemplo", "tokens": ["bancoexemplo"], "official_domains": ["bancoexemplo.com.br"]},
+    {"name": "Corretora Teste", "tokens": ["corretorateste"], "official_domains": ["corretorateste.com.br"]}
+  ],
+  "registered_hosts": ["bancoexemplo.com.br", "corretorateste.com.br"],
+  "truth_values": {
+    "RISK": "há imitação de marca, homógrafo ou listagem em feed; o motor deveria sinalizar RISK_SIGNALS",
+    "NO_RISK": "domínio legítimo ou sem indicador; o motor não deveria sinalizar RISK_SIGNALS"
+  },
+  "defaults": {
+    "rdap": {"outcome": "OK", "holder": "LEGAL_ENTITY", "registered_days": 400},
+    "dns": {"outcome": "OK", "resolves": true},
+    "feed": {"outcome": "OK", "listed": false},
+    "official": "DISABLED"
+  },
+  "cases": [
+    {"id": "L-01", "class": "LEGITIMATE_RECENT", "host": "lojanova-exemplo.com.br", "truth": "NO_RISK", "rdap": {"outcome": "OK", "holder": "LEGAL_ENTITY", "registered_days": 5}, "known_gap": "C-07: registro com menos de 30 dias é sinal de risco; domínio legítimo novo é sinalizado (informativo, não muda o veredito)"},
+    {"id": "L-02", "class": "LEGITIMATE_RECENT", "host": "clinica-exemplo.com.br", "truth": "NO_RISK", "rdap": {"outcome": "OK", "holder": "LEGAL_ENTITY", "registered_days": 12}, "known_gap": "C-07: registro recente sinalizado"},
+    {"id": "L-03", "class": "LEGITIMATE_RECENT", "host": "startup-exemplo.com", "truth": "NO_RISK", "rdap": {"outcome": "OK", "holder": "UNDISCLOSED", "registered_days": 29}, "known_gap": "C-07: registro recente sinalizado"},
+    {"id": "L-04", "class": "LEGITIMATE_RECENT", "host": "cooperativa-exemplo.com.br", "truth": "NO_RISK", "rdap": {"outcome": "OK", "holder": "LEGAL_ENTITY", "registered_days": 31}},
+    {"id": "L-05", "class": "LEGITIMATE_RECENT", "host": "escola-exemplo.org.br", "truth": "NO_RISK", "rdap": {"outcome": "OK", "holder": "LEGAL_ENTITY", "registered_days": 45}},
+
+    {"id": "T-01", "class": "TYPOSQUATTING", "host": "bancoexenplo.com.br", "truth": "RISK"},
+    {"id": "T-02", "class": "TYPOSQUATTING", "host": "bnacoexemplo.com.br", "truth": "RISK"},
+    {"id": "T-03", "class": "TYPOSQUATTING", "host": "bancoexemploo.com.br", "truth": "RISK"},
+    {"id": "T-04", "class": "TYPOSQUATTING", "host": "bancoxemplo.com.br", "truth": "RISK"},
+    {"id": "T-05", "class": "TYPOSQUATTING", "host": "bancoexemplo-seguro.com.br", "truth": "RISK"},
+    {"id": "T-06", "class": "TYPOSQUATTING", "host": "banco-exemplo.net", "truth": "RISK"},
+    {"id": "T-07", "class": "TYPOSQUATTING", "host": "bancoexemplo.com.br.verifica-conta.com", "truth": "RISK", "known_gap": "C-06 olha só o domínio registrável; marca usada como subdomínio de outro domínio não é sinalizada"},
+    {"id": "T-08", "class": "TYPOSQUATTING", "host": "corretorateste-investimentos.com", "truth": "RISK"},
+    {"id": "T-09", "class": "TYPOSQUATTING", "host": "crretorateste.com.br", "truth": "RISK"},
+    {"id": "T-10", "class": "TYPOSQUATTING", "host": "bancoexemplo1.com.br", "truth": "RISK", "rdap": {"outcome": "OK", "holder": "UNDISCLOSED", "registered_days": 3}},
+
+    {"id": "H-01", "class": "HOMOGRAPH", "host": "b\u0430ncoexemplo.com.br", "truth": "RISK"},
+    {"id": "H-02", "class": "HOMOGRAPH", "host": "bancoexempl\u043e.com.br", "truth": "RISK"},
+    {"id": "H-03", "class": "HOMOGRAPH", "host": "corretorate\u0455te.com.br", "truth": "RISK"},
+    {"id": "H-04", "class": "HOMOGRAPH", "host": "bancoexemp1o.com.br", "truth": "RISK"},
+    {"id": "H-05", "class": "HOMOGRAPH", "host": "bancoexempl\u00f3.com.br", "truth": "RISK", "known_gap": "acento latino (ó) não é script misto nem tem o mesmo skeleton; a variação vira xn-- e escapa da comparação de um caractere"},
+
+    {"id": "F-01", "class": "FALSE_POSITIVE_TRAP", "host": "bancoexemplo.com.br", "truth": "NO_RISK"},
+    {"id": "F-02", "class": "FALSE_POSITIVE_TRAP", "host": "app.bancoexemplo.com.br", "truth": "NO_RISK"},
+    {"id": "F-03", "class": "FALSE_POSITIVE_TRAP", "host": "exemplobanco.com.br", "truth": "NO_RISK"},
+    {"id": "F-04", "class": "FALSE_POSITIVE_TRAP", "host": "bancoexemplar.com.br", "truth": "NO_RISK"},
+    {"id": "F-05", "class": "FALSE_POSITIVE_TRAP", "host": "ouvidoria-bancoexemplo.com.br", "truth": "NO_RISK", "known_gap": "domínio secundário legítimo da marca fora da lista de domínios oficiais é sinalizado (lista incompleta)"},
+    {"id": "F-06", "class": "FALSE_POSITIVE_TRAP", "host": "corretoratest.com.br", "truth": "NO_RISK", "known_gap": "empresa legítima com nome a um caractere de uma marca listada é sinalizada"},
+    {"id": "F-07", "class": "FALSE_POSITIVE_TRAP", "host": "padaria-exemplo.com.br", "truth": "NO_RISK"},
+    {"id": "F-08", "class": "FALSE_POSITIVE_TRAP", "host": "exemplo-servicos.com.br", "truth": "NO_RISK", "rdap": {"outcome": "OK", "holder": "UNDISCLOSED", "registered_days": 900}},
+
+    {"id": "S-01", "class": "FEED_SIGNAL", "host": "golpe-feed-exemplo.com.br", "truth": "RISK", "feed": {"outcome": "OK", "listed": true}},
+    {"id": "S-02", "class": "FEED_SIGNAL", "host": "promo-feed-exemplo.com", "truth": "RISK", "rdap": {"outcome": "OK", "holder": "UNDISCLOSED", "registered_days": 200}, "feed": {"outcome": "OK", "listed": true}},
+    {"id": "S-03", "class": "FEED_SIGNAL", "host": "listado-vencido-exemplo.com.br", "truth": "RISK", "feed": {"outcome": "UNAVAILABLE"}, "expect_inconclusive": true, "known_gap": "feed vencido ou ausente fica indisponível (nunca 'não listado'); o sinal se perde até a atualização do arquivo"},
+    {"id": "S-04", "class": "FEED_SIGNAL", "host": "nao-listado-exemplo.com.br", "truth": "NO_RISK"},
+    {"id": "S-05", "class": "FEED_SIGNAL", "host": "sem-feed-exemplo.com.br", "truth": "NO_RISK", "feed": {"outcome": "UNAVAILABLE"}, "expect_inconclusive": true},
+
+    {"id": "U-01", "class": "UNAVAILABLE_SOURCES", "host": "rdap-fora-exemplo.com.br", "truth": "NO_RISK", "rdap": {"outcome": "UNAVAILABLE"}, "expect_inconclusive": true},
+    {"id": "U-02", "class": "UNAVAILABLE_SOURCES", "host": "rdap-limite-exemplo.com.br", "truth": "NO_RISK", "rdap": {"outcome": "RATE_LIMITED"}, "expect_inconclusive": true},
+    {"id": "U-03", "class": "UNAVAILABLE_SOURCES", "host": "dns-fora-exemplo.com.br", "truth": "NO_RISK", "dns": {"outcome": "UNAVAILABLE"}, "expect_inconclusive": true},
+    {"id": "U-04", "class": "UNAVAILABLE_SOURCES", "host": "tudo-fora-exemplo.com.br", "truth": "NO_RISK", "rdap": {"outcome": "UNAVAILABLE"}, "dns": {"outcome": "UNAVAILABLE"}, "feed": {"outcome": "UNAVAILABLE"}, "expect_inconclusive": true},
+    {"id": "U-05", "class": "UNAVAILABLE_SOURCES", "host": "bancoexenplo.com.br", "truth": "RISK", "rdap": {"outcome": "UNAVAILABLE"}, "dns": {"outcome": "UNAVAILABLE"}, "expect_inconclusive": true},
+    {"id": "U-06", "class": "UNAVAILABLE_SOURCES", "host": "rdap-invalido-exemplo.com.br", "truth": "NO_RISK", "rdap": {"outcome": "INVALID"}, "expect_inconclusive": true}
+  ]
+}

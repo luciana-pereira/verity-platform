@@ -72,7 +72,9 @@ class DnsFacts:
     has_mx: bool
     has_spf: bool
     has_dmarc: bool
-    dnssec_validated: bool | None
+    # Indicação AD do resolvedor DNS sobre HTTPS: a validação da cadeia é do resolvedor. A VERITY
+    # não valida DNSKEY, DS e RRSIG localmente, por isso o nome não diz "validado".
+    dnssec_resolver_ad: bool | None
 
 
 @dataclass(frozen=True)

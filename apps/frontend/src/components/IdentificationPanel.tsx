@@ -1,7 +1,7 @@
 // Bloco "Identificação técnica" (ADR-0028): evidências dinâmicas mostradas à parte do resultado do
 // registro. Só exibe o que a API devolveu; nada é inferido no navegador. O resultado oficial de
 // reconhecimento continua sendo o estado do registro assinado, mostrado acima no cartão.
-import type { Identification, IdentificationEvidence } from "../api";
+import type { Identification, IdentificationEvidence, OfficialMatch } from "../api";
 
 const FINDING_TEXT: Record<string, string> = {
   REGISTERED: "Registrado: o canal consta do registro institucional assinado.",
@@ -69,6 +69,25 @@ function EvidenceRow({ item }: { item: IdentificationEvidence }) {
   );
 }
 
+function safeUrl(value: string): string | null {
+  return /^https:\/\//.test(value) ? value : null;
+}
+
+// Atribuição ODbL 1.0 (cláusula 4.3) de cada correspondência na base CVM/BCB.
+function OfficialSource({ match }: { match: OfficialMatch }) {
+  const prov = match.provenance;
+  if (!prov) return <li>{match.legal_name}</li>;
+  const dataset = safeUrl(prov.url);
+  const license = safeUrl(prov.license_url);
+  return (
+    <li data-dataset={match.dataset}>
+      {match.legal_name}. <span className="muted">{prov.attribution}</span>
+      {dataset && <> <a href={dataset} target="_blank" rel="noopener noreferrer">Conjunto de dados</a></>}
+      {license && <> · <a href={license} target="_blank" rel="noopener noreferrer">Licença {prov.license}</a></>}
+    </li>
+  );
+}
+
 export function IdentificationPanel({ identification }: { identification: Identification }) {
   const { holder, domain } = identification;
   return (
@@ -102,6 +121,12 @@ export function IdentificationPanel({ identification }: { identification: Identi
               <li key={`${signal.code}-${signal.detail ?? ""}`}>{SIGNAL_TEXT[signal.code] ?? signal.code}{signal.detail ? ` (${signal.detail})` : ""}</li>
             ))}
           </ul>
+        </>
+      )}
+      {identification.official_matches && identification.official_matches.length > 0 && (
+        <>
+          <h5>Base oficial: fonte e licença</h5>
+          <ul className="reason-list">{identification.official_matches.map((match) => <OfficialSource key={`${match.dataset}-${match.legal_name}`} match={match} />)}</ul>
         </>
       )}
       <h5>Fontes consultadas</h5>

@@ -62,6 +62,15 @@ export interface Identification {
   evidence: IdentificationEvidence[];
   domain?: { host: string; registrable: string; subdomain: boolean; suffix: string; restricted_category: string | null };
   evm?: { value: string };
+  official_matches?: OfficialMatch[];
+}
+
+// Correspondência na base CVM/BCB (ODbL 1.0): a atribuição acompanha o resultado (cláusula 4.3).
+export interface OfficialMatch {
+  dataset: string;
+  legal_name: string;
+  institution_type: string;
+  provenance?: { publisher: string; title: string; url: string; license: string; license_url: string; attribution: string };
 }
 
 export interface MessageItem extends VerificationResponse {
@@ -69,6 +78,8 @@ export interface MessageItem extends VerificationResponse {
   value_normalized: string | null;
   start: number;
   end: number;
+  // Motivo de não haver evidência dinâmica para o item (ex.: WALLET_NETWORK_NOT_SELECTED).
+  evidence_limitation?: string | null;
 }
 
 // Análise heurística de phishing (ADR-0023): complementar, não é estado de verificação.
@@ -255,8 +266,10 @@ function isAnalysis(value: unknown): value is PhishingAnalysis {
     && value.indicators.every((i) => isRecord(i) && typeof i.code === "string" && typeof i.justification === "string")
     && value.links.every((l) => isRecord(l) && typeof l.host === "string" && Array.isArray(l.signals) && typeof l.justification === "string");
 }
-export async function verifyMessage(text: string): Promise<MessageResponse> {
-  const result = await postJson("/api/v1/verifications/message", { text }, isMessage);
+// Carteiras da mensagem só são consultadas na rede escolhida; sem rede, nenhuma rede é consultada.
+export async function verifyMessage(text: string, chainId?: number | null): Promise<MessageResponse> {
+  const body = chainId ? { text, chain_id: chainId } : { text };
+  const result = await postJson("/api/v1/verifications/message", body, isMessage);
   publishAnalysisContext(result, "MESSAGE_VERIFICATION", result.state ? `estado ${result.state}` : null);
   const { analysis, ...rest } = { ...result, items: result.items.map(withIdentification) };
   return isAnalysis(analysis) ? { ...rest, analysis } : rest;
