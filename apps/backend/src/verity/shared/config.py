@@ -102,6 +102,10 @@ class Settings(BaseSettings):
     # esta opção as evidências gratuitas são coletadas (RDAP, DNS sobre HTTPS, feed local, RPC
     # já configurado e Sourcify se ligado). Desligada por padrão; valor inválido também desliga.
     identification_evidence_enabled: bool = False
+    # Prazo interno da coleta e timeout por fonte, em segundos (ADR-0020). Os tetos mantêm a
+    # resposta inteira abaixo dos 10 s do cliente web.
+    identification_deadline_seconds: float = Field(default=7.5, ge=1.0, le=9.0)
+    identification_source_timeout_seconds: float = Field(default=2.5, ge=0.5, le=3.0)
     # Feed comunitário de ameaça já baixado pela operação (uma URL ou domínio por linha).
     threat_feed_path: Path | None = None
     gemini_api_key: SecretStr | None = None

@@ -284,13 +284,14 @@ def test_a_slow_source_is_cut_by_the_deadline(make_client: Factory, net: Net) ->
     assert body["entities"][0]["registry"]["state"] == "NOT_RECOGNIZED"
 
 
-def test_the_deterministic_routes_are_identical_with_evidence_on(make_client: Factory,
-                                                                 net: Net) -> None:
+def test_the_verdict_is_identical_with_evidence_on(make_client: Factory, net: Net) -> None:
+    # A rota principal ganha só o bloco aditivo `identification`; o veredito não muda.
     request = {"input_type": "URL_ORIGIN", "value": "https://www.google.com.br/"}
     off = make_client().post("/api/v1/verifications", json=request).json()
     on = make_client(identification_evidence_enabled=True).post("/api/v1/verifications",
                                                                 json=request).json()
-    assert off == on
+    assert "identification" not in off and "identification" in on
+    assert {k: v for k, v in on.items() if k != "identification"} == off
 
 
 def test_lina_projection_keeps_codes_and_drops_consulted_values(make_client: Factory,
@@ -312,3 +313,105 @@ def test_invalid_requests_are_rejected_without_echo(make_client: Factory, net: N
         assert response.status_code == 422 and "<script>" not in response.text
     rejected = post(client, "LINK", "http://glina.example")
     assert (rejected["rejected"], rejected["entities"]) == ("UNSUPPORTED_SCHEME", [])
+
+
+# ---------------------------------------------------------------- rota principal do frontend
+
+VERIFICATIONS = "/api/v1/verifications"
+
+
+def verify(client: TestClient, input_type: str, value: str, **extra: Any) -> dict[str, Any]:
+    response = client.post(VERIFICATIONS, json={"input_type": input_type, "value": value,
+                                                **extra})
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def test_main_route_returns_dynamic_evidence_for_a_site(make_client: Factory, net: Net) -> None:
+    body = verify(make_client(identification_evidence_enabled=True), "URL_ORIGIN",
+                  "https://www.google.com.br/")
+    assert (body["state"], body["reason_codes"]) == ("NOT_RECOGNIZED", ["NO_MATCH"])
+    ident = body["identification"]
+    assert ident["domain"] == {"host": "www.google.com.br", "registrable": "google.com.br",
+                               "subdomain": True, "suffix": "com.br",
+                               "restricted_category": None}
+    assert ident["domain_identification"] == "HOLDER_IDENTIFIED"
+    assert ident["holder"]["cnpj"] == "06990590000123"
+    assert ident["findings"] == ["IDENTIFIED", "INCONCLUSIVE"]  # base CVM/BCB vazia: parcial
+    assert "não equivale a canal oficial" in ident["notice"]
+    assert {e["source"] for e in ident["evidence"]} >= {"RDAP", "DNS", "OFFICIAL_BASE"}
+    assert all(e["queried_at"] and e["outcome"] for e in ident["evidence"])
+
+
+def test_main_route_registered_channel_keeps_its_verdict(make_client: Factory,
+                                                         net: Net) -> None:
+    body = verify(make_client(identification_evidence_enabled=True), "DOMAIN", "glina.example")
+    assert body["state"] == "RECOGNIZED"
+    assert "REGISTERED" in body["identification"]["findings"]
+
+
+def test_email_is_analysed_by_its_domain_only(make_client: Factory, net: Net) -> None:
+    body = verify(make_client(identification_evidence_enabled=True), "EMAIL",
+                  "joao.silva@google.com.br")
+    assert body["identification"]["domain"]["registrable"] == "google.com.br"
+    assert not [u for u in net.urls if "joao" in u]
+
+
+def test_phone_and_reference_code_stay_local(make_client: Factory, net: Net) -> None:
+    client = make_client(identification_evidence_enabled=True)
+    phone = verify(client, "PHONE_TEST", "+5511999990000")
+    code = verify(client, "INSTITUTION_REFERENCE_CODE", "GLN202611")
+    assert phone["state"] == code["state"] == "RECOGNIZED"
+    assert "identification" not in phone and "identification" not in code
+    assert net.urls == []
+
+
+def test_wallet_gets_evm_evidence_without_a_registry_verdict(make_client: Factory,
+                                                             net: Net) -> None:
+    body = verify(make_client(identification_evidence_enabled=True), "WALLET",
+                  "0x" + "ab" * 20, chain_id=1)
+    assert (body["state"], body["reason_codes"]) == ("UNABLE_TO_CONFIRM",
+                                                    ["INPUT_TYPE_NOT_SUPPORTED"])
+    ident = body["identification"]
+    assert ident["evm"] == {"value": "0x" + "ab" * 20}
+    # Sem RPC configurado nesta aplicação de teste: a fonte aparece desligada, sem inferência.
+    assert [e["outcome"] for e in ident["evidence"]] == ["DISABLED"]
+    assert "INCONCLUSIVE" in ident["findings"] and net.urls == []
+
+
+def test_message_items_get_evidence_without_sending_the_text(make_client: Factory,
+                                                             net: Net) -> None:
+    client = make_client(identification_evidence_enabled=True)
+    text = "Fulano, seu acesso vence hoje: https://www.google.com.br/login ou ligue +5511999990000"
+    body = client.post(f"{VERIFICATIONS}/message", json={"text": text}).json()
+    by_type = {item["input_type"]: item for item in body["items"]}
+    assert by_type["URL_ORIGIN"]["identification"]["domain_identification"] == \
+        "HOLDER_IDENTIFIED"
+    assert "identification" not in by_type["PHONE_TEST"]
+    sent = " ".join(net.urls)
+    assert "Fulano" not in sent and "vence" not in sent and "5511999990000" not in sent
+
+
+def test_unavailable_sources_keep_the_main_verdict(make_client: Factory, net: Net) -> None:
+    net.fail = True
+    body = verify(make_client(identification_evidence_enabled=True), "DOMAIN", "google.com.br")
+    assert body["state"] == "NOT_RECOGNIZED"
+    assert body["identification"]["completeness"] == "PARTIAL"
+    assert body["identification"]["findings"] == ["INCONCLUSIVE"]
+
+
+@pytest.mark.parametrize("payload", [
+    {"input_type": "WALLET", "value": "0x" + "ab" * 20, "chain_id": 0},
+    {"input_type": "WALLET", "value": "0x" + "ab" * 20, "chain_id": "1"},
+])
+def test_invalid_chain_ids_are_rejected(make_client: Factory, net: Net,
+                                        payload: dict[str, Any]) -> None:
+    assert make_client().post(VERIFICATIONS, json=payload).status_code == 422
+
+
+@pytest.mark.parametrize(("deadline", "timeout"), [(9.5, 2.5), (7.5, 3.5), (0.5, 2.5)])
+def test_deadline_settings_are_bounded(deadline: float, timeout: float) -> None:
+    with pytest.raises(ValueError):
+        Settings(app_env="test", identification_deadline_seconds=deadline,
+                 identification_source_timeout_seconds=timeout)

@@ -7,7 +7,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from trust_core import b64url_encode
 
 from verity.trust.application.entity_router import VerifyEntities
@@ -24,6 +24,7 @@ from verity.trust.domain.cadastral_evidence import (
 from verity.trust.domain.cnpj import InvalidCnpjError, normalize_cnpj
 from verity.trust.domain.model import MessageVerificationResult, VerificationResult
 from verity.trust.domain.phishing_model import PhishingAnalysis
+from verity.trust.presentation.identification_out import route_identification
 
 router = APIRouter(prefix="/api/v1", tags=["trust"])
 
@@ -58,6 +59,8 @@ class VerificationRequest(BaseModel):
     input_type: str = Field(max_length=32)
     # Limite de payload; o limite de domínio (P-TR-04, 2048) gera INPUT_INVALID.
     value: str = Field(max_length=8192)
+    # Rede da carteira (`WALLET`), só para as evidências de leitura pública (ADR-0028).
+    chain_id: StrictInt | None = Field(default=None, ge=1, le=2**32)
 
 
 class RegistryVersionOut(BaseModel):
@@ -87,6 +90,9 @@ class VerificationResponse(BaseModel):
     reference_code: ReferenceCodeOut | None = None
     # Só presente com a Lina conversacional ligada (ADR-0027, Fase 4).
     analysis_context_id: str | None = None
+    # Só presente com IDENTIFICATION_EVIDENCE_ENABLED (ADR-0028): evidências dinâmicas, à parte
+    # do veredito. Nunca altera `state`, `reason_codes` nem `next_safe_action`.
+    identification: dict[str, Any] | None = None
 
 
 class MessageRequest(BaseModel):
@@ -192,7 +198,13 @@ def _message_response(result: MessageVerificationResult) -> MessageResponse:
 @router.post("/verifications", response_model_exclude_unset=True)
 def verify(body: VerificationRequest, trust: TrustDep, response: Response) -> VerificationResponse:
     response.headers["Cache-Control"] = "no-store"
-    result = VerificationResponse(**_fields(trust.verify.execute(body.input_type, body.value)))
+    verdict = trust.verify.execute(body.input_type, body.value)
+    result = VerificationResponse(**_fields(verdict))
+    if trust.entities is not None and trust.entities.evidence_enabled:
+        [found] = trust.entities.identify_identifiers(
+            [(body.input_type, body.value, verdict)], body.chain_id)
+        if found is not None:
+            result.identification = route_identification(found[0], found[1], verdict)
     if trust.publish_context is not None:
         # O valor consultado nunca vai para o contexto; só o tipo pedido e o resultado.
         context_id = trust.publish_context(
@@ -206,7 +218,19 @@ def verify(body: VerificationRequest, trust: TrustDep, response: Response) -> Ve
 def verify_message(body: MessageRequest, trust: TrustDep, response: Response) -> MessageResponse:
     # SQ-02: o texto não é persistido nem registrado; a resposta é sempre JSON (T-21).
     response.headers["Cache-Control"] = "no-store"
-    result = _message_response(trust.message.execute(body.text))
+    verified = trust.message.execute(body.text)
+    result = _message_response(verified)
+    if trust.entities is not None and trust.entities.evidence_enabled:
+        # Só os identificadores já extraídos e normalizados; o texto nunca sai da VERITY.
+        requests = [(item.input_type.value, item.value_normalized, item.result)
+                    for item in verified.items if item.value_normalized is not None]
+        positions = [i for i, item in enumerate(verified.items)
+                     if item.value_normalized is not None]
+        for index, found in zip(positions, trust.entities.identify_identifiers(requests),
+                                strict=True):
+            if found is not None:
+                result.items[index].identification = route_identification(
+                    found[0], found[1], verified.items[index].result)
     if trust.publish_context is not None:
         context_id = trust.publish_context("MESSAGE_VERIFICATION", result.model_dump())
         if context_id is not None:

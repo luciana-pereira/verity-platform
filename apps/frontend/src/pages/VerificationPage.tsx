@@ -14,7 +14,7 @@ import { ShieldMark } from "../components/Logo";
 import { MessageResult, ResultCard } from "../components/ResultCard";
 import { AiSummary } from "../features/lina-summary/AiSummary";
 import { type EvidenceInput, evidenceFrom, evidenceFromVerification } from "../features/lina-summary/api";
-import { DISCLAIMER, INPUT_TYPES, UNAVAILABLE_TEXT, rateLimitedText } from "../content";
+import { DISCLAIMER, INPUT_TYPES, UNAVAILABLE_TEXT, WALLET_NETWORKS, rateLimitedText } from "../content";
 import { type LinaContext, linaGuide } from "../linaContext";
 
 type Mode = "message" | "channel";
@@ -73,6 +73,7 @@ export function VerificationPage() {
   const [code, setCode] = useState("");
   const [inputType, setInputType] = useState<InputType>("URL_ORIGIN");
   const [value, setValue] = useState("");
+  const [walletChain, setWalletChain] = useState<number>(WALLET_NETWORKS[0]!.chainId);
   const [outcome, setOutcome] = useState<Outcome>({ kind: "idle" });
   const resultHeading = useRef<HTMLHeadingElement>(null);
 
@@ -88,7 +89,7 @@ export function VerificationPage() {
     setOutcome({ kind: "loading" });
     try {
       if (mode === "channel") {
-        setOutcome({ kind: "channel", result: await verifyIdentifier(inputType, value.trim()) });
+        setOutcome({ kind: "channel", result: await verifyIdentifier(inputType, value.trim(), inputType === "WALLET" ? walletChain : null) });
       } else {
         const [message, codeResult] = await Promise.all([
           text.trim() ? verifyMessage(text) : Promise.resolve(null),
@@ -164,6 +165,16 @@ export function VerificationPage() {
                   <option key={option.value} value={option.value}>{option.label}</option>
                 ))}
               </select>
+              {inputType === "WALLET" && (
+                <>
+                  <label htmlFor="wallet-network">Rede da carteira</label>
+                  <select id="wallet-network" value={walletChain} onChange={(event) => setWalletChain(Number(event.target.value))}>
+                    {WALLET_NETWORKS.map((network) => (
+                      <option key={network.chainId} value={network.chainId}>{network.label} (chain ID {network.chainId})</option>
+                    ))}
+                  </select>
+                </>
+              )}
               <label htmlFor="channel-value">Valor recebido</label>
               <input
                 id="channel-value"

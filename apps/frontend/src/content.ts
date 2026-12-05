@@ -24,6 +24,15 @@ export const INPUT_TYPES: { value: InputType; label: string; placeholder: string
   { value: "EMAIL", label: "E-mail", placeholder: "atendimento@banco.example" },
   { value: "PHONE_TEST", label: "Telefone (ambiente de teste)", placeholder: "+5511999990000" },
   { value: "INSTITUTION_REFERENCE_CODE", label: "Código de referência", placeholder: "Código fornecido pela instituição" },
+  { value: "WALLET", label: "Carteira (endereço EVM)", placeholder: "0x…" },
+];
+
+// Redes para as evidências de carteira (leitura pública, ADR-0028). O servidor só consulta as que
+// estiverem habilitadas e configuradas.
+export const WALLET_NETWORKS: { chainId: number; label: string }[] = [
+  { chainId: 1, label: "Ethereum" },
+  { chainId: 137, label: "Polygon" },
+  { chainId: 8453, label: "Base" },
 ];
 
 export const INPUT_TYPE_LABEL: Record<string, string> = {

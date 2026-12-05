@@ -10,23 +10,21 @@ não são ecoados; o domínio e o endereço EVM, sim, porque são o assunto da i
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from verity.trust.application.entity_router import EntityResult, EntityVerification
-from verity.trust.domain.correlation import (
-    IDENTIFICATION_NOTICE,
-    RULESET_VERSION,
-    EntityIdentification,
-    EvidenceItem,
-    SignalItem,
-)
+from verity.trust.domain.correlation import IDENTIFICATION_NOTICE, RULESET_VERSION
 from verity.trust.domain.entities import EntityType, InputKind
-from verity.trust.domain.model import VerificationResult
 from verity.trust.presentation.api import TrustDep
+from verity.trust.presentation.identification_out import (
+    identification_out,
+    registry_out,
+    signal_out,
+    time_out,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["trust"])
 
@@ -38,83 +36,12 @@ class EntityRequest(BaseModel):
     chain_id: StrictInt | None = Field(default=None, ge=1, le=2**32)
 
 
-def _time(moment: datetime | None) -> str | None:
-    return None if moment is None else moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _registry(result: VerificationResult | None) -> dict[str, Any] | None:
-    if result is None:
-        return None
-    version = result.registry_version
-    return {"state": result.state.value,
-            "reason_codes": [r.value for r in result.reason_codes],
-            "registry_version": None if version is None else {
-                "trust_epoch": version.trust_epoch, "sequence": version.sequence},
-            "checked_at": _time(result.checked_at),
-            "next_safe_action": result.next_safe_action}
-
-
-def _signal(item: SignalItem) -> dict[str, Any]:
-    return {"code": item.code.value, "rule": item.rule, "source": item.source,
-            "detail": item.detail}
-
-
-def _evidence(item: EvidenceItem) -> dict[str, Any]:
-    body: dict[str, Any] = {"source": item.source.value, "source_name": item.source_name,
-                            "queried_at": _time(item.queried_at),
-                            "duration_ms": item.duration_ms, "outcome": item.outcome.value,
-                            "cache_age_s": item.cache_age_s}
-    if item.rdap is not None:
-        holder = item.rdap.holder
-        body["rdap"] = {
-            "status_active": item.rdap.status_active,
-            "holder": {"kind": holder.kind.value, "name": holder.name, "cnpj": holder.cnpj},
-            "registered_at": _time(item.rdap.registered_at),
-            "expires_at": _time(item.rdap.expires_at), "registrar": item.rdap.registrar,
-            "nameserver_count": item.rdap.nameserver_count,
-            "dnssec_signed": item.rdap.dnssec_signed}
-    if item.dns is not None:
-        d = item.dns
-        body["dns"] = {"resolves": d.resolves, "nameserver_count": d.nameserver_count,
-                       "has_mx": d.has_mx, "has_spf": d.has_spf, "has_dmarc": d.has_dmarc,
-                       "dnssec_validated": d.dnssec_validated}
-    if item.feed_listed is not None:
-        body["feed_listed"] = item.feed_listed
-    if item.official:
-        body["official"] = [{"dataset": m.dataset, "legal_name": m.legal_name,
-                             "institution_type": m.institution_type} for m in item.official]
-    if item.evm is not None:
-        e = item.evm
-        body["evm"] = {"found": e.found, "has_code": e.has_code, "tx_status": e.tx_status,
-                       "confirmations": e.confirmations, "source_match": e.source_match}
-    return body
-
-
-def _identification(value: EntityIdentification | None) -> dict[str, Any] | None:
-    if value is None:
-        return None
-    holder = value.holder
-    return {
-        "domain_identification": value.domain_identification.value,
-        "institution": value.institution.value,
-        "holder": None if holder is None else {"kind": holder.kind.value, "name": holder.name,
-                                               "cnpj": holder.cnpj},
-        "official_matches": [{"dataset": m.dataset, "legal_name": m.legal_name,
-                              "institution_type": m.institution_type}
-                             for m in value.official_matches],
-        "signals": [_signal(s) for s in value.signals],
-        "completeness": value.completeness.value,
-        "unavailable_sources": list(value.unavailable_sources),
-        "evidence": [_evidence(e) for e in value.evidence],
-    }
-
-
 def _entity(item: EntityResult) -> dict[str, Any]:
     entity = item.entity
     body: dict[str, Any] = {"type": entity.type.value,
                             "network_eligible": entity.network_eligible,
                             "origin": None if entity.origin is None else entity.origin.value,
-                            "registry": _registry(item.registry)}
+                            "registry": registry_out(item.registry)}
     if entity.domain is not None:
         body["domain"] = {"host": entity.domain.host, "registrable": entity.domain.registrable,
                           "suffix": entity.domain.suffix,
@@ -129,12 +56,12 @@ def _entity(item: EntityResult) -> dict[str, Any]:
                        "merchant_name_present": p.merchant_name_present,
                        "txid_present": p.txid_present, "has_location": p.location_host is not None}
     if entity.seal is not None:
-        body["seal"] = {"key_id": entity.seal.key_id, "issued_at": _time(entity.seal.issued_at),
-                        "expires_at": _time(entity.seal.expires_at)}
-    body["local_signals"] = [_signal(s) for s in item.local_signals]
+        body["seal"] = {"key_id": entity.seal.key_id, "issued_at": time_out(entity.seal.issued_at),
+                        "expires_at": time_out(entity.seal.expires_at)}
+    body["local_signals"] = [signal_out(s) for s in item.local_signals]
     body["official_matches"] = [{"dataset": m.dataset, "legal_name": m.legal_name,
                                  "institution_type": m.institution_type} for m in item.official]
-    body["identification"] = _identification(item.identification)
+    body["identification"] = identification_out(item.identification)
     return body
 
 
@@ -147,7 +74,7 @@ def entity_response(result: EntityVerification) -> dict[str, Any]:
         "evidence_enabled": result.evidence_enabled,
         "ruleset_version": RULESET_VERSION,
         "identification_notice": IDENTIFICATION_NOTICE,
-        "checked_at": _time(result.checked_at),
+        "checked_at": time_out(result.checked_at),
     }
 
 

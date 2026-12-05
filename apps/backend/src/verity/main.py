@@ -328,7 +328,9 @@ def _build_trust(
         dns=DohAdapter(clock.now) if evidence else None,
         feed=LocalThreatFeed(settings.threat_feed_path, clock.now)
         if evidence and settings.threat_feed_path is not None else None,
-        evm=evm if evidence else None, evidence_enabled=evidence)
+        evm=evm if evidence else None, evidence_enabled=evidence,
+        deadline_s=settings.identification_deadline_seconds,
+        source_timeout_s=settings.identification_source_timeout_seconds)
     return TrustApi(
         verify=verify,
         message=VerifyMessage(verify, state, parser, clock, counter, latency,

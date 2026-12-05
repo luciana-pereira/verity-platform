@@ -1,0 +1,84 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { type VerificationResponse, verifyIdentifier, verifyMessage } from "../api";
+import { ResultCard } from "../components/ResultCard";
+import { VerificationPage } from "../pages/VerificationPage";
+import { jsonResponse } from "./fixtures";
+
+// Formato real do bloco `identification` de POST /api/v1/verifications (ADR-0028).
+const identification = {
+  ruleset_version: "correlation-v1",
+  notice: "Identificação técnica não equivale a canal oficial nem a segurança.",
+  findings: ["IDENTIFIED", "INCONCLUSIVE"],
+  domain_identification: "HOLDER_IDENTIFIED",
+  institution: "CORROBORATION_UNAVAILABLE",
+  holder: { kind: "LEGAL_ENTITY", name: "Google Brasil Internet Ltda", cnpj: "06990590000123" },
+  official_matches: [],
+  signals: [{ code: "LOOKALIKE_OF_BRAND", rule: "C-06", source: "BRAND_LIST", detail: "Itaú" }],
+  completeness: "PARTIAL",
+  unavailable_sources: ["OFFICIAL_BASE:CVM_BCB_LOCAL"],
+  evidence: [
+    { source: "RDAP", source_name: "rdap.registro.br", queried_at: "2026-12-04T12:00:00Z", duration_ms: 120, outcome: "OK", cache_age_s: null },
+    { source: "OFFICIAL_BASE", source_name: "CVM_BCB_LOCAL", queried_at: "2026-12-04T12:00:00Z", duration_ms: 1, outcome: "UNAVAILABLE", cache_age_s: null },
+  ],
+  domain: { host: "www.google.com.br", registrable: "google.com.br", subdomain: true, suffix: "com.br", restricted_category: null },
+};
+const verdict = {
+  state: "NOT_RECOGNIZED", reason_codes: ["NO_MATCH"], registry_version: { trust_epoch: 1, sequence: 4 },
+  checked_at: "2026-12-04T12:00:00Z", next_safe_action: "Confirme por um canal oficial.", reference_code: null,
+};
+
+function mockFetch(body: unknown) {
+  const fn = vi.fn<typeof fetch>(() => Promise.resolve(jsonResponse(body)));
+  vi.stubGlobal("fetch", fn);
+  return fn;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+test("o bloco de identificação aparece separado do veredito do registro", () => {
+  render(<ResultCard result={{ ...verdict, identification } as VerificationResponse} title="Site" />);
+  expect(screen.getByText("Identificação técnica (evidências dinâmicas)")).toBeTruthy();
+  expect(screen.getByText(/não equivale a canal oficial/)).toBeTruthy();
+  expect(screen.getByText(/Google Brasil Internet Ltda \(CNPJ 06\.990\.590\/0001-23\)/)).toBeTruthy();
+  expect(screen.getByText(/google\.com\.br \(subdomínio www\.google\.com\.br\)/)).toBeTruthy();
+  expect(screen.getByText(/Identificado:/)).toBeTruthy();
+  expect(screen.getByText(/Inconclusivo ou parcial/)).toBeTruthy();
+  expect(screen.getByText(/Domínio parecido com o de uma marca conhecida \(Itaú\)/)).toBeTruthy();
+  expect(screen.getByText(/A falta de informação não indica fraude/)).toBeTruthy();
+});
+
+test("sem o bloco, o cartão continua igual (recurso desligado)", () => {
+  render(<ResultCard result={verdict as VerificationResponse} title="Site" />);
+  expect(screen.queryByText(/Identificação técnica/)).toBeNull();
+});
+
+test("bloco fora do contrato é descartado e o veredito continua valendo", async () => {
+  mockFetch({ ...verdict, identification: { findings: "IDENTIFIED" } });
+  const result = await verifyIdentifier("URL_ORIGIN", "https://www.google.com.br/");
+  expect(result.state).toBe("NOT_RECOGNIZED");
+  expect(result.identification).toBeUndefined();
+});
+
+test("itens da mensagem mantêm o bloco válido", async () => {
+  mockFetch({ items: [{ ...verdict, input_type: "URL_ORIGIN", value_normalized: "https://www.google.com.br", start: 0, end: 10, identification }],
+    notices: [], state: null, checked_at: "x", next_safe_action: "Confirme." });
+  const result = await verifyMessage("https://www.google.com.br");
+  expect(result.items[0]?.identification?.domain_identification).toBe("HOLDER_IDENTIFIED");
+});
+
+test("carteira envia a rede escolhida; os outros tipos não enviam chain_id", async () => {
+  const fetchMock = mockFetch({ ...verdict, state: "UNABLE_TO_CONFIRM", reason_codes: ["INPUT_TYPE_NOT_SUPPORTED"] });
+  await verifyIdentifier("WALLET", "0x" + "ab".repeat(20), 137);
+  await verifyIdentifier("DOMAIN", "google.com.br", 137);
+  const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+  expect(JSON.parse(String(calls[0]![1].body))).toEqual({ input_type: "WALLET", value: "0x" + "ab".repeat(20), chain_id: 137 });
+  expect(JSON.parse(String(calls[1]![1].body))).toEqual({ input_type: "DOMAIN", value: "google.com.br" });
+});
+
+test("a tela oferece carteira com seletor de rede", () => {
+  render(<VerificationPage />);
+  fireEvent.click(screen.getByRole("radio", { name: /Instituição/ }));
+  fireEvent.change(screen.getByLabelText("Tipo de identificador"), { target: { value: "WALLET" } });
+  const network = screen.getByLabelText("Rede da carteira") as HTMLSelectElement;
+  expect(Array.from(network.options).map((o) => o.value)).toEqual(["1", "137", "8453"]);
+});
