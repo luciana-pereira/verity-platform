@@ -282,6 +282,51 @@ def correlate_evm(evidence: tuple[EvidenceItem, ...]) -> EntityIdentification:
         tuple(unavailable), evidence)
 
 
+# Sinais que indicam risco técnico. Os demais (categoria restrita, contrato publicado...) são só
+# informativos. Nenhum peso nem pontuação: a lista é a regra, testada.
+RISK_SIGNALS: Final = frozenset({
+    Signal.BRAND_NAME_IN_UNRELATED_DOMAIN, Signal.LOOKALIKE_OF_BRAND, Signal.RECENTLY_REGISTERED,
+    Signal.LISTED_IN_THREAT_FEED, Signal.EVIDENCE_CONFLICT, Signal.DOMAIN_DOES_NOT_RESOLVE,
+    Signal.PIX_CRC_INVALID,
+})
+# Sinais do próprio registro (ADR-0010) que também são risco técnico.
+REGISTRY_RISK_REASONS: Final = frozenset({"LOOKALIKE_SUSPECTED", "MIXED_SCRIPT"})
+
+
+class Finding(StrEnum):
+    """Categorias da análise, independentes entre si (podem coexistir)."""
+    REGISTERED = "REGISTERED"  # correspondência com o registro institucional assinado
+    IDENTIFIED = "IDENTIFIED"  # há evidência técnica sobre a entidade
+    CORROBORATED = "CORROBORATED"  # fonte oficial independente sustenta a identificação
+    RISK_SIGNALS = "RISK_SIGNALS"  # algum indicador técnico de risco
+    INCONCLUSIVE = "INCONCLUSIVE"  # evidência insuficiente ou fonte indisponível
+
+
+def findings(identification: EntityIdentification | None, registry_state: str,
+             registry_reasons: tuple[str, ...]) -> tuple[Finding, ...]:
+    """Categorias derivadas só das regras v1 e do estado do registro. Ausência de evidência
+    é `INCONCLUSIVE`, nunca risco nem fraude."""
+    result: list[Finding] = []
+    if registry_state == "RECOGNIZED":
+        result.append(Finding.REGISTERED)
+    if identification is not None:
+        evm_found = any(e.evm is not None and e.evm.found and e.outcome is EvidenceOutcome.OK
+                        for e in identification.evidence)
+        if identification.domain_identification is DomainIdentification.HOLDER_IDENTIFIED \
+                or evm_found:
+            result.append(Finding.IDENTIFIED)
+        if identification.institution is InstitutionCorroboration.HOLDER_IN_OFFICIAL_BASE:
+            result.append(Finding.CORROBORATED)
+    risky = identification is not None and any(s.code in RISK_SIGNALS
+                                               for s in identification.signals)
+    if risky or REGISTRY_RISK_REASONS & set(registry_reasons):
+        result.append(Finding.RISK_SIGNALS)
+    if identification is None or identification.completeness is Completeness.PARTIAL or (
+            Finding.IDENTIFIED not in result and Finding.REGISTERED not in result):
+        result.append(Finding.INCONCLUSIVE)
+    return tuple(result)
+
+
 def pix_signals(key_is_personal: bool, crc_valid: bool) -> tuple[SignalItem, ...]:
     signals = []
     if not crc_valid:

@@ -65,8 +65,11 @@ from verity.trust.domain.registrable import registrable_domain
 from verity.trust.domain.seal import SealCredential
 from verity.trust.domain.signals import host_of
 
-GLOBAL_DEADLINE_S: Final = 7.5  # ADR-0020
-SOURCE_TIMEOUT_S: Final = 2.5  # ADR-0020: 2 a 3 s por fonte
+GLOBAL_DEADLINE_S: Final = 7.5  # ADR-0020 (padrão)
+SOURCE_TIMEOUT_S: Final = 2.5  # ADR-0020: 2 a 3 s por fonte (padrão)
+# Tetos dos valores configuráveis: a resposta inteira cabe nos 10 s do cliente web.
+MAX_DEADLINE_S: Final = 9.0
+MAX_SOURCE_TIMEOUT_S: Final = 3.0
 MAX_NETWORK_ENTITIES: Final = 5  # protege as cotas gratuitas por pedido
 RDAP_TTL_S: Final = 21_600.0  # 6 h: registro muda pouco
 RDAP_NEGATIVE_TTL_S: Final = 900.0
@@ -75,6 +78,9 @@ CACHE_MAX: Final = 2048
 SEAL_CONTEXT: Final = b"VERITY-SEAL-v1\n"  # separação de domínio da assinatura do selo
 
 _log = logging.getLogger("verity.trust.entity_router")
+# Tipo de entrada das rotas existentes -> tipo do roteador.
+_ROUTE_KINDS: Final = {"URL_ORIGIN": InputKind.LINK, "DOMAIN": InputKind.DOMAIN,
+                       "EMAIL": InputKind.EMAIL, "WALLET": InputKind.WALLET_OR_TRANSACTION}
 
 
 @dataclass(frozen=True)
@@ -148,8 +154,8 @@ class VerifyEntities:
         self._rdap, self._dns, self._feed, self._evm = rdap, dns, feed, evm
         self.evidence_enabled = evidence_enabled
         self._monotonic = monotonic
-        self._deadline_s = min(deadline_s, GLOBAL_DEADLINE_S)
-        self._timeout_s = min(source_timeout_s, SOURCE_TIMEOUT_S)
+        self._deadline_s = min(deadline_s, MAX_DEADLINE_S)
+        self._timeout_s = min(source_timeout_s, MAX_SOURCE_TIMEOUT_S)
         self._cache = _TtlCache(monotonic)
         self._executor = ThreadPoolExecutor(max_workers=6, thread_name_prefix="evidence") \
             if evidence_enabled else None
@@ -191,6 +197,37 @@ class VerifyEntities:
                   int((self._monotonic() - started) * 1000))
         return EntityVerification(kind, tuple(items), extraction.rejected, extraction.notices,
                                   self.evidence_enabled, now)
+
+    # ---------------------------------------------------------------- rota principal
+
+    def identify_identifiers(self, requests: list[tuple[str, str, VerificationResult]],
+                             chain_id: int | None = None
+                             ) -> list[tuple[Entity, EntityIdentification] | None]:
+        """Evidências para identificadores já verificados pelas rotas existentes
+        (`/verifications` e `/verifications/message`), sem refazer o veredito.
+
+        Cada pedido é (tipo de entrada, valor como recebido ou normalizado, veredito). Só site,
+        domínio, e-mail e carteira têm entidade de rede (D-D7); os demais devolvem None.
+        Um único prazo vale para todos os itens. Sem `evidence_enabled`, tudo é None."""
+        if not self.evidence_enabled:
+            return [None] * len(requests)
+        started = self._monotonic()
+        now = self._clock.now()
+        registered = self._registered_registrables(self._state.current())
+        results: list[tuple[Entity, EntityIdentification] | None] = []
+        budget = MAX_NETWORK_ENTITIES
+        for input_type, value, registry in requests:
+            kind = _ROUTE_KINDS.get(input_type)
+            entity = None if kind is None else next(
+                (e for e in extract_entities(kind, value, self._parser).entities
+                 if e.network_eligible), None)
+            if entity is None or budget <= 0:
+                results.append(None)
+                continue
+            budget -= 1
+            results.append((entity, self._identify(entity, registry, registered, chain_id,
+                                                   started, now)))
+        return results
 
     # ---------------------------------------------------------------- veredito do registro
 

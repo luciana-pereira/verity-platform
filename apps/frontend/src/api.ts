@@ -10,7 +10,8 @@ export type InputType =
   | "DOMAIN"
   | "EMAIL"
   | "PHONE_TEST"
-  | "INSTITUTION_REFERENCE_CODE";
+  | "INSTITUTION_REFERENCE_CODE"
+  | "WALLET"; // sem veredito no registro; só evidências públicas de leitura (ADR-0028)
 
 export interface RegistryVersion {
   trust_epoch: number;
@@ -37,6 +38,30 @@ export interface VerificationResponse {
   checked_at: string;
   next_safe_action: string;
   reference_code: ReferenceCode | null;
+  // ADR-0028: evidências dinâmicas, à parte do veredito. Só com o recurso ligado no servidor.
+  identification?: Identification;
+}
+export interface IdentificationEvidence {
+  source: string;
+  source_name: string;
+  queried_at: string | null;
+  duration_ms: number;
+  outcome: string;
+  cache_age_s?: number | null;
+}
+export interface Identification {
+  ruleset_version: string;
+  notice: string;
+  findings: string[];
+  domain_identification: string;
+  institution: string;
+  holder: { kind: string; name: string | null; cnpj: string | null } | null;
+  signals: { code: string; rule: string; source: string | null; detail: string | null }[];
+  completeness: "COMPLETE" | "PARTIAL";
+  unavailable_sources: string[];
+  evidence: IdentificationEvidence[];
+  domain?: { host: string; registrable: string; subdomain: boolean; suffix: string; restricted_category: string | null };
+  evm?: { value: string };
 }
 
 export interface MessageItem extends VerificationResponse {
@@ -195,8 +220,28 @@ export async function getJson<T>(path: string, isValid: (value: unknown) => valu
   return parsed;
 }
 
-export async function verifyIdentifier(inputType: InputType, value: string): Promise<VerificationResponse> {
-  const result = await postJson("/api/v1/verifications", { input_type: inputType, value }, isVerification);
+const strings = (value: unknown) => Array.isArray(value) && value.every((v) => typeof v === "string");
+
+// O bloco é complementar: fora do contrato, é descartado e o veredito continua valendo.
+export function isIdentification(value: unknown): value is Identification {
+  return isRecord(value) && typeof value.notice === "string" && value.notice.length > 0
+    && strings(value.findings) && typeof value.domain_identification === "string"
+    && typeof value.institution === "string" && (value.completeness === "COMPLETE" || value.completeness === "PARTIAL")
+    && strings(value.unavailable_sources)
+    && Array.isArray(value.signals) && value.signals.every((s) => isRecord(s) && typeof s.code === "string")
+    && Array.isArray(value.evidence) && value.evidence.every((e) => isRecord(e) && typeof e.source === "string"
+      && typeof e.source_name === "string" && typeof e.outcome === "string")
+    && (value.holder === null || (isRecord(value.holder) && typeof value.holder.kind === "string"));
+}
+
+function withIdentification<T extends VerificationResponse>(item: T): T {
+  const { identification, ...rest } = item;
+  return isIdentification(identification) ? { ...rest, identification } as T : rest as T;
+}
+
+export async function verifyIdentifier(inputType: InputType, value: string, chainId?: number | null): Promise<VerificationResponse> {
+  const body = inputType === "WALLET" && chainId ? { input_type: inputType, value, chain_id: chainId } : { input_type: inputType, value };
+  const result = withIdentification(await postJson("/api/v1/verifications", body, isVerification));
   // ADR-0027, Fase 4: só existe com a Lina conversacional ligada no servidor.
   publishAnalysisContext(result, "VERIFICATION", `estado ${result.state}`);
   return result;
@@ -213,7 +258,7 @@ function isAnalysis(value: unknown): value is PhishingAnalysis {
 export async function verifyMessage(text: string): Promise<MessageResponse> {
   const result = await postJson("/api/v1/verifications/message", { text }, isMessage);
   publishAnalysisContext(result, "MESSAGE_VERIFICATION", result.state ? `estado ${result.state}` : null);
-  const { analysis, ...rest } = result;
+  const { analysis, ...rest } = { ...result, items: result.items.map(withIdentification) };
   return isAnalysis(analysis) ? { ...rest, analysis } : rest;
 }
 

@@ -1,6 +1,7 @@
 import type { MessageResponse, RegistryVersion, VerificationResponse, VerificationState } from "../api";
 import { INPUT_TYPE_LABEL, STATE_LABEL, STATE_TEXT, WARNING_REASONS, reasonText } from "../content";
 import { PhishingAnalysisPanel } from "./PhishingAnalysisPanel";
+import { IdentificationPanel } from "./IdentificationPanel";
 
 const STATE_ICON: Record<VerificationState, string> = {
   RECOGNIZED: "✓",
@@ -106,6 +107,7 @@ export function ResultCard({ result, title }: { result: VerificationResponse; ti
         </div>
       )}
       <Reasons reasons={result.reason_codes} />
+      {result.identification && <IdentificationPanel identification={result.identification} />}
       <Meta version={result.registry_version} checkedAt={result.checked_at} />
     </article>
   );

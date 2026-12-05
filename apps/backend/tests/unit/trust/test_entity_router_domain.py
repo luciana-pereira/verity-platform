@@ -11,6 +11,7 @@ from verity.trust.domain.correlation import (
     DomainIdentification,
     EvidenceItem,
     EvidenceOutcome,
+    Finding,
     Holder,
     HolderKind,
     InstitutionCorroboration,
@@ -19,6 +20,7 @@ from verity.trust.domain.correlation import (
     Signal,
     SourceKind,
     correlate_domain,
+    findings,
 )
 from verity.trust.domain.entities import NETWORK_ELIGIBLE, EntityType, InputKind, extract_entities
 from verity.trust.domain.model import ChannelType
@@ -262,3 +264,28 @@ def test_disabled_sources_mean_not_requested() -> None:
     result = correlate_domain(domain("google.com.br"), (), frozenset(), False, NOW)
     assert result.domain_identification is DomainIdentification.NOT_REQUESTED
     assert result.institution is InstitutionCorroboration.NOT_APPLICABLE
+
+
+# ---------------------------------------------------------------- categorias (findings)
+
+
+def test_findings_separate_registered_identified_corroborated_and_risk() -> None:
+    holder = Holder(HolderKind.LEGAL_ENTITY, "Banco Exemplo", CNPJ)
+    match = OfficialMatch("cvm-intermed", "BANCO EXEMPLO S.A.", "INTERMEDIARIO")
+    full = correlate_domain(domain("bancoexemplo.com.br"), (rdap(holder), official(match)),
+                            frozenset(), False, NOW)
+    assert findings(full, "NOT_RECOGNIZED", ("NO_MATCH",)) == (
+        Finding.IDENTIFIED, Finding.CORROBORATED)
+    assert findings(full, "RECOGNIZED", ("EXACT_MATCH",))[0] is Finding.REGISTERED
+    risky = correlate_domain(domain("itau-seguranca.com"), (rdap(holder),), frozenset(),
+                             False, NOW)
+    assert Finding.RISK_SIGNALS in findings(risky, "NOT_RECOGNIZED", ("NO_MATCH",))
+
+
+def test_absence_of_evidence_is_inconclusive_never_risk() -> None:
+    empty = correlate_domain(domain("exemplo.com"), (), frozenset(), False, NOW)
+    assert findings(empty, "NOT_RECOGNIZED", ("NO_MATCH",)) == (Finding.INCONCLUSIVE,)
+    assert findings(None, "UNABLE_TO_CONFIRM", ("REGISTRY_UNAVAILABLE",)) == (
+        Finding.INCONCLUSIVE,)
+    homograph = findings(None, "NOT_RECOGNIZED", ("NO_MATCH", "LOOKALIKE_SUSPECTED"))
+    assert Finding.RISK_SIGNALS in homograph
