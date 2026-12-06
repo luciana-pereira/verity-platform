@@ -1,6 +1,6 @@
 # VERITY: simulador EVM isolado
 
-FastAPI na porta pública (`PORT`, padrão 7860) e Anvil só em `127.0.0.1:8545`, chain ID 31337, com o token sintético `DemoToken` e as contas públicas de teste do Anvil. Cada execução roda sob snapshot e o estado é restaurado no fim. Decisão: ADR-0024 (Proposed). Operação, segurança e evidências: `docs/operations/evm-simulator.md`.
+FastAPI na porta pública (`PORT`, padrão 7860) e Anvil só em `127.0.0.1:8545`, chain ID 31337, com o token sintético `DemoToken`, a fixture divergente de teste `DivergentToken` (D-TX-5, só para R-TX-018 e R-TX-019) e as contas públicas de teste do Anvil. Nove cenários; resposta no contrato `simulation-evidence-v1`, usada também pelo backend principal (ADR-0024, emenda de 2026-12-06). Cada execução roda sob snapshot e o estado é restaurado no fim. Decisão: ADR-0024 (Proposed). Operação, segurança e evidências: `docs/operations/evm-simulator.md`.
 
 ```bash
 # testes com Anvil real, sem rede

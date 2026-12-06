@@ -6,7 +6,9 @@ import concurrent.futures
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from Crypto.Hash import keccak
 from fastapi.testclient import TestClient
 
 from verity_evm_simulator import abi
@@ -20,6 +22,7 @@ from verity_evm_simulator.anvil import (
     TOKEN_UNIT,
     anvil_args,
 )
+from verity_evm_simulator.config import ANVIL_HOST, ANVIL_PORT
 
 from .conftest import ORIGIN, needs_anvil
 
@@ -55,6 +58,20 @@ def test_startup_validates_chain_id_and_deploys_the_token(client: TestClient) ->
     body = client.get("/api/v1/scenarios").json()
     assert body["token"] == {"address": EXPECTED_TOKEN, "symbol": "VDT", "decimals": 18}
     assert body["environment"]["public_blockchain"] is False
+
+
+# Hash do código de runtime registrado no perfil técnico do DemoToken em Transaction Intelligence
+# (`apps/backend/.../domain/catalog.py`, ADR-0016). Um teste do backend confere este valor.
+DEMO_TOKEN_RUNTIME_CODE_HASH = "0x0122b31d8bf9bfb9038458128ee31044b9dff4ce566bcbceca9732af571deb4d"
+
+
+def test_deployed_token_code_matches_the_backend_profile(client: TestClient) -> None:
+    assert client.get("/health").status_code == 200
+    response = httpx.post(f"http://{ANVIL_HOST}:{ANVIL_PORT}", timeout=5, json={
+        "jsonrpc": "2.0", "id": 1, "method": "eth_getCode", "params": [EXPECTED_TOKEN, "latest"]})
+    code = bytes.fromhex(response.json()["result"][2:])
+    assert code, "token sem código"
+    assert "0x" + keccak.new(digest_bits=256, data=code).hexdigest() == DEMO_TOKEN_RUNTIME_CODE_HASH
 
 
 def test_initial_balance_and_allowance_come_from_the_contract(client: TestClient) -> None:

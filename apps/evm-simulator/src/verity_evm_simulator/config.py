@@ -101,6 +101,9 @@ class Settings:
     allowed_origins: tuple[str, ...] = ()
     anvil_bin: str = "anvil"
     contract_bin_path: str = "/app/contracts/DemoToken.bin"
+    # Fixture divergente de teste (D-TX-5). Vazio: não é implantada e os cenários dela são
+    # recusados.
+    divergent_bin_path: str | None = "/app/contracts/DivergentToken.bin"
     simulations_per_minute: int = 10
     reads_per_minute: int = 60
     # Um pedido esperando além do que executa: com execução de até 10 s, a espera máxima fica
@@ -138,6 +141,8 @@ class Settings:
             anvil_bin=source.get("SIMULATOR_ANVIL_BIN", "anvil").strip() or "anvil",
             contract_bin_path=source.get("SIMULATOR_CONTRACT_BIN",
                                          "/app/contracts/DemoToken.bin").strip(),
+            divergent_bin_path=source.get("SIMULATOR_DIVERGENT_CONTRACT_BIN",
+                                          "/app/contracts/DivergentToken.bin").strip() or None,
             simulations_per_minute=_int(source, "SIMULATOR_SIMULATIONS_PER_MINUTE", 10, 1, 120),
             reads_per_minute=_int(source, "SIMULATOR_READS_PER_MINUTE", 60, 1, 600),
             max_waiting=_int(source, "SIMULATOR_MAX_WAITING", 1, 0, 8),

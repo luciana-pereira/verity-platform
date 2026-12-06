@@ -4,6 +4,11 @@ Cada simulação: fila limitada, lock exclusivo, snapshot, leitura do estado ant
 real (`eth_sendTransaction`, receipt e hash do Anvil), leitura do estado posterior, revert do
 snapshot e conferência de que o estado voltou ao anterior. Se o revert falhar ou o estado não
 voltar, o Anvil é recriado do zero antes de responder (falha segura).
+
+Contrato da resposta: `simulation-evidence-v1` (ADR-0024, emenda de 2026-12-06). Além do antes e
+depois, a resposta traz o preço efetivo do gás e a taxa (`fee_wei` = `gas_used` *
+`effective_gas_price`), o hash do código do destino lido antes da execução e o hash do código do
+contrato cujo estado foi lido. São dados de uma simulação local, nunca de rede pública.
 """
 
 from __future__ import annotations
@@ -23,13 +28,22 @@ from .abi import (
     decode_uint,
     word_to_address,
 )
-from .anvil import GAS_LIMIT, PARTICIPANTS, AnvilManager, InitializationError, Token, wait_receipt
+from .anvil import (
+    GAS_LIMIT,
+    PARTICIPANTS,
+    AnvilManager,
+    InitializationError,
+    Token,
+    code_hash,
+    wait_receipt,
+)
 from .anvil import token_allowance as read_allowance
 from .anvil import token_balance as read_balance
 from .config import CHAIN_ID
 from .rpc import RpcError
 
 MAX_NATIVE_VALUE = 10 * 10**18
+EVIDENCE_VERSION = "simulation-evidence-v1"
 
 
 class SimulationRejectedError(ValueError):
@@ -56,23 +70,27 @@ class TxRequest:
     data: str
 
 
-def validate(request: TxRequest, token: Token) -> None:
+def validate(request: TxRequest, token: Token, *fixtures: Token) -> Token:
+    """Confere o catálogo e devolve o contrato cujo estado será lido (o chamado, ou o DemoToken
+    numa transferência nativa)."""
     participants = {a.lower(): a for a in PARTICIPANTS}
+    contracts = {t.address.lower(): t for t in (token, *fixtures)}
     if request.sender.lower() not in participants:
         raise SimulationRejectedError("SENDER_NOT_IN_DEMO_ACCOUNTS")
     if not 0 <= request.value <= MAX_NATIVE_VALUE:
         raise SimulationRejectedError("VALUE_OUT_OF_RANGE")
-    if request.to.lower() == token.address.lower():
+    if request.to.lower() in contracts:
         selector = request.data[2:10].lower()
         if selector not in EXECUTABLE_SELECTORS:
             raise SimulationRejectedError("FUNCTION_NOT_IN_DEMO_CATALOG")
         if request.value:
             raise SimulationRejectedError("VALUE_TO_TOKEN_NOT_ALLOWED")
-    elif request.to.lower() in participants:
+        return contracts[request.to.lower()]
+    if request.to.lower() in participants:
         if request.data not in {"0x", ""}:
             raise SimulationRejectedError("CALLDATA_TO_ACCOUNT_NOT_ALLOWED")
-    else:
-        raise SimulationRejectedError("TARGET_NOT_IN_DEMO_CATALOG")
+        return token
+    raise SimulationRejectedError("TARGET_NOT_IN_DEMO_CATALOG")
 
 
 async def read_state(manager: AnvilManager, token: Token) -> dict[str, Any]:
@@ -172,9 +190,10 @@ class Simulator:
                 token = await self.manager.ensure_ready()
             except InitializationError as exc:
                 raise SimulationUnavailableError("SIMULATION_UNAVAILABLE") from exc
-            validate(request, token)
+            fixtures = () if self.manager.divergent is None else (self.manager.divergent,)
+            state_token = validate(request, token, *fixtures)
             try:
-                return await self._isolated(request, token)
+                return await self._isolated(request, state_token)
             except (RpcError, TimeoutError, ValueError) as exc:
                 raise SimulationUnavailableError("SIMULATION_UNAVAILABLE") from exc
 
@@ -185,6 +204,7 @@ class Simulator:
         before: dict[str, Any] = {}
         try:
             async with asyncio.timeout(self._timeout):
+                target_code = await code_hash(rpc, request.to)
                 before = await read_state(self.manager, token)
                 tx: dict[str, str] = {"from": request.sender, "to": request.to,
                                       "value": hex(request.value), "gas": hex(GAS_LIMIT),
@@ -197,7 +217,10 @@ class Simulator:
         if not restored:
             raise SimulationUnavailableError("STATE_RESTORE_FAILED")
         selector = request.data[2:10].lower() if request.data not in {"", "0x"} else ""
+        gas_used = decode_uint(str(receipt.get("gasUsed", "0x0")))
+        gas_price = decode_uint(str(receipt.get("effectiveGasPrice", "0x0")))
         return {
+            "evidence_version": EVIDENCE_VERSION,
             "environment": {"network": "Anvil local de demonstração", "chain_id": CHAIN_ID,
                             "public_blockchain": False, "state_restored": True},
             "transaction": {"hash": tx_hash, "from": request.sender, "to": request.to,
@@ -207,10 +230,15 @@ class Simulator:
                             "executed_on": "ANVIL_LOCAL"},
             "receipt": {"status": "SUCCESS" if receipt.get("status") == "0x1" else "REVERTED",
                         "block_number": str(decode_uint(str(receipt.get("blockNumber", "0x0")))),
-                        "gas_used": str(decode_uint(str(receipt.get("gasUsed", "0x0")))),
+                        "gas_used": str(gas_used),
+                        "effective_gas_price": str(gas_price),
+                        "fee_wei": str(gas_used * gas_price),
                         "logs": _logs(receipt, token)},
+            # Código lido no destino antes da execução; None quando o destino é uma conta.
+            "target": {"address": request.to, "code_hash": target_code},
             "token": {"address": token.address, "symbol": token.symbol,
-                      "decimals": token.decimals},
+                      "decimals": token.decimals, "code_hash": token.code_hash,
+                      "role": token.role},
             "before": before,
             "after": after,
             "changes": _changes(before, after),

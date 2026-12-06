@@ -4,6 +4,7 @@
 !uv.lock
 !.python-version
 !contracts/DemoToken.sol
+!contracts/DivergentToken.sol
 !src
 !tests
 **/__pycache__

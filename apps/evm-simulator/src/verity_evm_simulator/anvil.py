@@ -5,6 +5,8 @@ Sequência de inicialização (ADR-0024):
 2. espera o RPC responder;
 3. confere o chain ID 31337;
 4. implanta o `DemoToken` por transação real e confere o endereço determinístico;
+4a. implanta o `DivergentToken` (fixture divergente de teste, D-TX-5) pela mesma conta, também
+    em endereço determinístico, e distribui o saldo inicial dele;
 5. distribui saldos e a autorização inicial por transações reais, com receipt `0x1`;
 6. confere o estado inicial lido do contrato;
 7. só então marca o simulador como pronto.
@@ -28,6 +30,7 @@ from .abi import (
     SEL_TRANSFER,
     decode_uint,
     encode_call,
+    keccak_hex,
     to_checksum,
 )
 from .config import ANVIL_HOST, ANVIL_PORT, CHAIN_ID
@@ -50,6 +53,10 @@ RECIPIENT = to_checksum("0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc")
 OPERATOR = to_checksum("0x90f79bf6eb2c4f870365e785982e1f101e93b906")
 # Primeiro contrato criado pela conta ISSUER (nonce 0): determinístico.
 EXPECTED_TOKEN = to_checksum("0x5fbdb2315678afecb367f032d93f642f64180aa3")
+# Terceiro contrato possível da conta ISSUER (nonce 2, depois da implantação e da transferência
+# inicial do DemoToken): determinístico.
+EXPECTED_DIVERGENT = to_checksum("0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0")
+DIVERGENT_SUPPLY = 1_000_000 * TOKEN_UNIT
 
 PARTICIPANTS: dict[str, str] = {
     ISSUER: "Emissor do token de demonstração",
@@ -74,6 +81,19 @@ class Token:
     address: str
     symbol: str = "VDT"
     decimals: int = 18
+    # Keccak-256 do código implantado (`eth_getCode`), em hexadecimal com 0x; vazio se não lido.
+    code_hash: str = ""
+    role: str = "DEMO_TOKEN"
+
+
+async def code_hash(rpc: RpcClient, address: str) -> str | None:
+    """Keccak-256 do código no endereço, ou None quando não há código (conta)."""
+    code = str(await rpc.call("eth_getCode", [address, "latest"]))
+    if not code.startswith("0x") or len(code) % 2:
+        raise InitializationError("código em formato inválido")
+    if code == "0x":
+        return None
+    return "0x" + keccak_hex(bytes.fromhex(code[2:]))
 
 
 def anvil_args() -> list[str]:
@@ -142,17 +162,41 @@ async def deploy_fixtures(rpc: RpcClient, bytecode_hex: str) -> Token:
             or await token_allowance(rpc, address, INVESTOR, OPERATOR)
             != INITIAL_OPERATOR_ALLOWANCE):
         raise InitializationError("estado inicial diferente do esperado")
-    return Token(address=address)
+    digest = await code_hash(rpc, address)
+    if digest is None:
+        raise InitializationError("token sem código")
+    return Token(address=address, code_hash=digest)
+
+
+async def deploy_divergent(rpc: RpcClient, bytecode_hex: str) -> Token:
+    """Fixture divergente (D-TX-5): implantada depois do DemoToken, pela mesma conta."""
+    deploy = await send(rpc, ISSUER, None, "0x" + bytecode_hex + format(DIVERGENT_SUPPLY, "064x"))
+    if deploy.get("status") != "0x1" or not isinstance(deploy.get("contractAddress"), str):
+        raise InitializationError("implantação da fixture divergente falhou")
+    address = to_checksum(str(deploy["contractAddress"]))
+    if address != EXPECTED_DIVERGENT:
+        raise InitializationError("endereço da fixture divergente não é o esperado")
+    receipt = await send(rpc, ISSUER, address, encode_call(SEL_TRANSFER, INVESTOR, INVESTOR_TOKENS))
+    if receipt.get("status") != "0x1" or await token_balance(rpc, address, INVESTOR) \
+            != INVESTOR_TOKENS:
+        raise InitializationError("estado inicial da fixture divergente diferente do esperado")
+    digest = await code_hash(rpc, address)
+    if digest is None:
+        raise InitializationError("fixture divergente sem código")
+    return Token(address=address, symbol="VXT", code_hash=digest, role="DIVERGENT_TEST_CONTRACT")
 
 
 class AnvilManager:
     """Um único Anvil por processo; todas as operações de estado passam pelo `lock`."""
 
     def __init__(self, rpc: RpcClient, anvil_bin: str, contract_bin_path: str,
-                 start_timeout_s: float = 20.0) -> None:
+                 start_timeout_s: float = 20.0, divergent_bin_path: str | None = None) -> None:
         self.rpc = rpc
         self._bin = anvil_bin
         self._contract_path = contract_bin_path
+        # Sem caminho, a fixture divergente não é implantada e os cenários dela são recusados.
+        self._divergent_path = divergent_bin_path
+        self.divergent: Token | None = None
         self._timeout = start_timeout_s
         self._process: asyncio.subprocess.Process | None = None
         self.lock = asyncio.Lock()
@@ -160,8 +204,8 @@ class AnvilManager:
         self.token: Token | None = None
         self.starts = 0
 
-    def _bytecode(self) -> str:
-        text = Path(self._contract_path).read_text(encoding="ascii").strip()
+    def _bytecode(self, path: str | None = None) -> str:
+        text = Path(path or self._contract_path).read_text(encoding="ascii").strip()
         if not text or any(c not in "0123456789abcdef" for c in text.lower()):
             raise InitializationError("bytecode do contrato inválido")
         return text.lower()
@@ -198,12 +242,17 @@ class AnvilManager:
         """Inicia (ou reinicia) o Anvil e recria o estado inicial. Chamar com `lock` adquirido."""
         self.state = SimulatorState.STARTING
         self.token = None
+        self.divergent = None
         await self.stop()
         try:
             bytecode = self._bytecode()
+            divergent = None if self._divergent_path is None \
+                else self._bytecode(self._divergent_path)
             await self._spawn()
             await self._wait_rpc()
             self.token = await deploy_fixtures(self.rpc, bytecode)
+            if divergent is not None:
+                self.divergent = await deploy_divergent(self.rpc, divergent)
         except (OSError, RpcError, InitializationError) as exc:
             self.state = SimulatorState.UNAVAILABLE
             await self.stop()
