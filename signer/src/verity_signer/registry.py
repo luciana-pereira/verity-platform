@@ -44,6 +44,9 @@ _IDENTIFIER: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _HEX64: Final = re.compile(r"[0-9a-f]{64}")
 _PREFIX: Final = re.compile(r"[A-Z0-9]{1,32}")
 _CODE: Final = re.compile(r"[A-Z0-9]{6,32}")
+# D-2B-7 (revisada em 2026-12-06): mesmo formato que o backend exige ao ler o registro
+# (`trust/domain/schema.py`). Endereço EVM normalizado: 0x e 40 dígitos hexadecimais minúsculos.
+_WALLET: Final = re.compile(r"0x[0-9a-f]{40}")
 
 
 class InvalidDocumentError(Exception):
@@ -84,8 +87,10 @@ def _entry_problems(entries: list[Any], prefixes: list[Any]) -> list[str]:
     types = {e.get("entry_id"): e.get("channel_type") for e in entries if isinstance(e, dict)}
     if len(ids) != len(set(ids)):
         problems.append("entry_id duplicado")
-    active = Counter((e.get("channel_type"), e.get("normalized_value")) for e in entries
-                     if isinstance(e, dict) and e.get("status") == "ACTIVE")
+    # A rede faz parte da chave: a mesma carteira pode estar ativa em redes diferentes, como no
+    # backend (`consistency_problem`).
+    active = Counter((e.get("channel_type"), e.get("normalized_value"), e.get("chain_id"))
+                     for e in entries if isinstance(e, dict) and e.get("status") == "ACTIVE")
     if any(count > 1 for count in active.values()):
         problems.append("duas entradas ACTIVE com o mesmo valor normalizado")
     for index, entry in enumerate(entries):
@@ -111,6 +116,13 @@ def _entry_problems(entries: list[Any], prefixes: list[Any]) -> list[str]:
             problems.append(f"{where} tem vigência inválida")
         if "chain_id" in entry and not _positive_int(entry["chain_id"]):
             problems.append(f"{where}.chain_id inválido")
+        if kind == "WALLET":
+            if "chain_id" not in entry:
+                problems.append(f"{where}.chain_id ausente: carteira exige a rede")
+            value = entry["normalized_value"]
+            if not isinstance(value, str) or not _WALLET.fullmatch(value):
+                problems.append(f"{where}.normalized_value: carteira precisa ser 0x e 40 "
+                                "dígitos hexadecimais minúsculos")
         if kind == "INSTITUTION_REFERENCE_CODE":
             value, bound = entry["normalized_value"], entry.get("bound_channels", [])
             if not isinstance(value, str) or not _CODE.fullmatch(value) \
