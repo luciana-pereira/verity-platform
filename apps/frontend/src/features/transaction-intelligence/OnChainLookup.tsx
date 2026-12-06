@@ -6,6 +6,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { RateLimitedError } from "../../api";
 import { type LookupFound, type LookupResponse, type NetworkInfo, type OnChainEvent, type OnChainStatus, lookupTransaction } from "./api";
 import { formatAmount } from "./content";
+import { Counterparties } from "./Counterparties";
 import { ExternalAbiPanel } from "./ExternalAbiPanel";
 import { classifyRisk } from "./risk";
 
@@ -214,6 +215,7 @@ export function OnChainLookup({ networks }: { networks: NetworkInfo[] }) {
                   <p><strong>Classificação de risco: {risk.level}</strong> (análise estática da chamada, regras v{response.analysis.ruleset_version})</p>
                   <p>{response.analysis.call.signature ?? "Função fora do catálogo: o efeito não é conhecido."}</p>
                   <ul className="reason-list">{risk.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+                  <Counterparties items={response.analysis.counterparties} />
                 </section>
               );
             })()}

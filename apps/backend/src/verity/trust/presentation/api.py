@@ -13,6 +13,7 @@ from trust_core import b64url_encode
 from verity.trust.application.entity_router import VerifyEntities
 from verity.trust.application.message import VerifyMessage
 from verity.trust.application.odbl_export import ExportDerivedDatabase
+from verity.trust.application.recognition import RecognitionQuery
 from verity.trust.application.regulatory import LookupRegulatory
 from verity.trust.application.verification import PublicRegistry, VerifyIdentifier
 from verity.trust.domain.cadastral_evidence import (
@@ -52,6 +53,9 @@ class TrustApi:
     entities: VerifyEntities | None = None
     # Pacote público da base derivada CVM/BCB (ODbL 4.6, D-ODBL-1).
     derived_database: ExportDerivedDatabase | None = None
+    # RecognitionQuery (Q-TX-5): consulta interna, sem rota HTTP; consumida por Transaction
+    # Intelligence pela porta e ACL dele, ligadas na composição.
+    recognition: RecognitionQuery | None = None
 
 
 def _api(request: Request) -> TrustApi:
@@ -67,7 +71,8 @@ class VerificationRequest(BaseModel):
     input_type: str = Field(max_length=32)
     # Limite de payload; o limite de domínio (P-TR-04, 2048) gera INPUT_INVALID.
     value: str = Field(max_length=8192)
-    # Rede da carteira (`WALLET`), só para as evidências de leitura pública (ADR-0028).
+    # Rede da carteira (`WALLET`): obrigatória para o veredito (D-2B-7 revisada) e usada nas
+    # evidências de leitura pública (ADR-0028).
     chain_id: StrictInt | None = Field(default=None, ge=1, le=2**32)
 
 
@@ -210,7 +215,7 @@ def _message_response(result: MessageVerificationResult) -> MessageResponse:
 @router.post("/verifications", response_model_exclude_unset=True)
 def verify(body: VerificationRequest, trust: TrustDep, response: Response) -> VerificationResponse:
     response.headers["Cache-Control"] = "no-store"
-    verdict = trust.verify.execute(body.input_type, body.value)
+    verdict = trust.verify.execute(body.input_type, body.value, body.chain_id)
     result = VerificationResponse(**_fields(verdict))
     if trust.entities is not None and trust.entities.evidence_enabled:
         [found] = trust.entities.identify_identifiers(

@@ -39,11 +39,11 @@ O backend principal roda no Render free, com 512 MB, e não deve ganhar um proce
    - Timeout de 10 s por execução.
    - Erros sem eco da entrada, sem `/docs` e sem log de corpo.
 7. **Frontend.** Usa uma URL própria (`VITE_EVM_SIMULATOR_API_URL`), separada da API principal e definida no build. Sem ela, a tela informa que o simulador não está configurado e nada é executado. A CSP do frontend servido pelo Render só libera essa origem em `connect-src` quando `EVM_SIMULATOR_ORIGIN` é definida.
-8. **O backend principal não muda de papel.** Ele continua só com a análise estática (`SIMULATION_UNAVAILABLE` quando a simulação é pedida a ele), não chama o simulador e não guarda nada dele.
+8. **(Substituído pela emenda de 2026-12-06, D-TX-5; ver o fim deste documento.)** **O backend principal não muda de papel.** Ele continua só com a análise estática (`SIMULATION_UNAVAILABLE` quando a simulação é pedida a ele), não chama o simulador e não guarda nada dele.
 
 ## O que esta proposta altera, se aceita
 - FR-TX-14 passaria a dizer: "a API principal não conecta ao Anvil; a demo pública pode usar o simulador isolado do ADR-0024".
-- A regra de workspace `40-evm` ("A demo pública não conecta ao Anvil"), que fica nas regras locais da ferramenta de desenvolvimento, fora do repositório, precisa ser atualizada pela responsável. O agente de desenvolvimento não edita essas regras.
+- (Feito em 2026-12-06, a pedido da responsável.) A regra de workspace `40-evm` ("A demo pública não conecta ao Anvil"), que fica nas regras locais da ferramenta de desenvolvimento, fora do repositório, precisa ser atualizada pela responsável. O agente de desenvolvimento não edita essas regras.
 - A rede permitida **não muda**: continua só o chain ID 31337. Nada de Sepolia, rede pública ou RPC externo.
 
 ## Hospedagem: condições verificadas em 2026-12-04
@@ -61,3 +61,21 @@ O backend principal roda no Render free, com 512 MB, e não deve ganhar um proce
 - Mais um serviço para publicar e monitorar. O simulador pode estar dormindo e levar até cerca de 1 minuto para acordar; a interface informa isso.
 - Os resultados valem só para o estado da fixture local. A interface diz que a execução não é numa blockchain pública e que o estado foi restaurado.
 - Testes: `apps/evm-simulator/tests` (API + Anvil real) e o job `evm-simulator` do `ci.yml`.
+
+## Emenda — 2026-12-06 (D-TX-5: o backend principal chama o simulador)
+Decisão da responsável (arquitetura A). **Substitui o item 8** da decisão acima: o backend principal passa a chamar o simulador isolado, de servidor para servidor, quando a análise pede simulação. O simulador continua o único lugar com Anvil; o backend continua sem nó EVM, sem proxy RPC e sem conexão com redes públicas para simular.
+
+**O que não muda:** chain ID 31337 apenas; contas e contratos sintéticos; snapshot e revert conferidos por execução; catálogo fechado de cenários (pedido fora dele recebe 422); nenhum RPC exposto; nenhuma chave privada.
+
+**Contrato HTTP (backend → simulador), versão `simulation-evidence-v1`:**
+- Configuração do backend: `EVM_SIMULATOR_API_URL` (origem `https`, porta 443, sem caminho, consulta ou credencial; `http` só no loopback e só com `APP_ENV` `local-dev` ou `test`) e `EVM_SIMULATOR_TIMEOUT_SECONDS` (padrão 15, de 2 a 30). Sem URL, a simulação responde `SIMULATOR_NOT_CONFIGURED` e a análise estática continua.
+- Allowlist: o único destino é o host dessa URL. Em `https`, o transporte é o mesmo do ADR-0020 (IP público validado e fixado, TLS verificado, sem redirecionamento, sem proxy, limite de resposta). Circuit breaker local: 3 falhas seguidas abrem por 30 s (`SIMULATOR_TEMPORARILY_DISABLED`). Limite local de saída: 10 simulações por minuto por processo (`SIMULATOR_RATE_LIMITED`). O timeout vale para cada operação de rede da chamada.
+- Pedido: `POST /api/v1/simulations` com `{chain_id: 31337, from, to, value, data}` da transação já validada pelo backend. Nenhum cookie, credencial ou dado do usuário além da transação sintética.
+- Resposta 200 aceita só se: `evidence_version` = `simulation-evidence-v1`; `environment` com `chain_id` 31337, `public_blockchain` false e `state_restored` true; `transaction` igual ao pedido (`from`, `to`, `value`, `data`) e `executed_on` = `ANVIL_LOCAL`; `receipt` com `status` `SUCCESS` ou `REVERTED`, inteiros decimais em `gas_used`, `effective_gas_price`, `fee_wei` (= `gas_used` × `effective_gas_price`) e `block_number`; `target.address` igual a `to` e `target.code_hash` (Keccak-256 do código lido antes da execução, ou `null` sem código); `token` (contrato cujo estado foi lido) com endereço, símbolo, decimais e `code_hash`; `before` e `after` com o mesmo conjunto de contas. O backend recalcula as diferenças a partir de `before` e `after`; o campo `changes` é só informativo.
+- Falhas: tempo esgotado → `SIMULATOR_TIMEOUT`; 503 `SIMULATOR_BUSY` → `SIMULATOR_BUSY`; 429 → `SIMULATOR_RATE_LIMITED`; outro 5xx ou falha de conexão → `SIMULATOR_UNAVAILABLE`; 422 → `SIMULATION_NOT_SUPPORTED` (transação fora do catálogo de cenários); rede diferente de 31337 → `SIMULATION_NOT_SUPPORTED` sem chamada; formato ou coerência inválidos → `SIMULATOR_INVALID_RESPONSE`. Em todos os casos: R-TX-020 acionada, modo `STATIC`, nada inferido.
+
+**Evidência e confiança:** só a resposta obtida pelo próprio backend vale como evidência de simulação. O `POST /api/v1/transactions/analyses` recusa qualquer campo de resultado enviado pelo cliente (esquema fechado, 422). O resultado é sempre rotulado como simulação local (`real_execution: false`, `on_chain_observation: false`), nunca como execução real nem como dado de rede pública.
+
+**Fixture divergente (Q-TX-4, D-TX-5 item 4):** `DivergentToken`, contrato sintético próprio, implantado pela conta 0 do Anvil depois do `DemoToken`. Ele tem comportamento deliberadamente fora do padrão (aprovação que também move saldo; transferência com evento que declara outra quantidade) só para validar R-TX-018 e R-TX-019. Aparece nos cenários com rótulo explícito de contrato divergente de teste.
+
+**Limitações operacionais:** o simulador hospedado no Render free hiberna e leva cerca de 1 minuto para acordar; nesse período a análise simulada volta como `SIMULATOR_TIMEOUT` e a estática continua. Todas as chamadas do backend saem do mesmo IP e dividem o limite de simulações por minuto do simulador. As 750 horas free do workspace são compartilhadas com o backend principal.

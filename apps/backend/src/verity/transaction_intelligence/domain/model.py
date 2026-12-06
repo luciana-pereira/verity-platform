@@ -5,8 +5,13 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # evita ciclo: effects e networks importam este módulo
+    from verity.transaction_intelligence.domain.catalog import ProfileCheck
     from verity.transaction_intelligence.domain.effects import Effects
     from verity.transaction_intelligence.domain.networks import Network
+    from verity.transaction_intelligence.domain.simulation import (
+        SimulationEvidence,
+        SimulationFailure,
+    )
 
 ALLOWED_CHAIN_ID = 31337  # ADR-0005: só Anvil local
 UINT256_MAX = 2**256 - 1
@@ -70,16 +75,54 @@ class AnalysisMode(StrEnum):
 class SimulationStatus(StrEnum):
     NOT_REQUESTED = "NOT_REQUESTED"
     SIMULATION_UNAVAILABLE = "SIMULATION_UNAVAILABLE"
+    # Simulação concluída no simulador isolado (ADR-0024, emenda D-TX-5): estado sintético
+    # local, restaurado depois; nunca execução real nem observação de rede pública.
+    COMPLETED = "COMPLETED"
 
 
 class Limitation(StrEnum):
     """Limites que a resposta sempre declara (design §10)."""
 
     STATIC_ONLY = "STATIC_ONLY"
+    # Simulação concluída: o resultado vale só para o estado sintético do Anvil do simulador.
+    SIMULATED_LOCAL_STATE_ONLY = "SIMULATED_LOCAL_STATE_ONLY"
+    # Desde 2026-12-06: o contrato chamado não tem perfil aplicado (sem perfil, código não lido,
+    # código divergente ou revisão vencida). O nome foi mantido por compatibilidade.
     NO_CONTRACT_PROFILES = "NO_CONTRACT_PROFILES"
+    # Há perfil para a rede e o endereço, mas o código não foi lido: o perfil não foi aplicado.
+    PROFILE_CODE_NOT_CHECKED = "PROFILE_CODE_NOT_CHECKED"
     WALLET_RECOGNITION_NOT_AVAILABLE = "WALLET_RECOGNITION_NOT_AVAILABLE"
     OFF_CHAIN_SIGNATURES_NOT_ANALYZED = "OFF_CHAIN_SIGNATURES_NOT_ANALYZED"
     SIGNED_DATA_MAY_DIFFER = "SIGNED_DATA_MAY_DIFFER"
+
+
+class RecognitionStatus(StrEnum):
+    """Reconhecimento de contraparte (design §7). Vocabulário próprio de risco, traduzido pela ACL
+    a partir do resultado de Trust: `UNKNOWN` quer dizer só "não consta do registro"."""
+
+    KNOWN = "KNOWN"
+    UNKNOWN = "UNKNOWN"
+    REVOKED = "REVOKED"
+    UNAVAILABLE = "UNAVAILABLE"
+
+
+@dataclass(frozen=True)
+class Recognition:
+    status: RecognitionStatus
+    # Texto assinado pela instituição; só existe com `KNOWN`. Nunca é inferido.
+    label: str | None = None
+    registry_version: tuple[int, int] | None = None  # (trust_epoch, sequence)
+
+    def __post_init__(self) -> None:
+        if self.label is not None and self.status is not RecognitionStatus.KNOWN:
+            raise ValueError("label only with KNOWN")
+
+
+@dataclass(frozen=True)
+class CounterpartyRecognition:
+    role: str  # "to", "spender" ou "operator", como em `counterparties`
+    address: bytes
+    recognition: Recognition
 
 
 @dataclass(frozen=True)
@@ -151,3 +194,11 @@ class Analysis:
     limitations: tuple[Limitation, ...] = field(default=())
     network: "Network | None" = None
     effects: "Effects | None" = None  # permissões e movimentações pedidas pela chamada
+    # None: reconhecimento não consultado (porta não ligada), comportamento do RuleSet 1.0.0.
+    counterparties: tuple[CounterpartyRecognition, ...] | None = None
+    # Conferência do perfil técnico do contrato chamado (§2.5). None só em análises montadas
+    # fora do caso de uso.
+    profile_check: "ProfileCheck | None" = None
+    # Evidência da simulação obtida pelo backend (D-TX-5); motivo quando pedida e não concluída.
+    simulation_evidence: "SimulationEvidence | None" = None
+    simulation_failure: "SimulationFailure | None" = None

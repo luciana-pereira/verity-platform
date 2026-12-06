@@ -130,11 +130,12 @@ def test_analysis_writes_nothing_to_the_database(make_client: ClientFactory,
 
 def test_the_catalog_lists_functions_rules_and_versions(make_client: ClientFactory) -> None:
     result = make_client().get("/api/v1/transactions/catalog").json()
-    assert result["abi_catalog_version"] == result["ruleset_version"] == "1.0.0"
+    # RuleSet 1.1.0: a raiz de composição liga o reconhecimento de contrapartes (design §7).
+    assert (result["abi_catalog_version"], result["ruleset_version"]) == ("1.0.0", "1.1.0")
     assert result["chain_id"] == 31337
     assert [f["function_id"] for f in result["functions"]] == ["F-01", "F-02", "F-03", "F-06"]
     assert len(result["rules"]) == 23
-    assert result["profiles"] == 0
+    assert result["profiles"] == 2  # DemoToken e fixture divergente, só na rede local
 
 
 def test_response_lists_network_contract_permissions_and_amounts(
@@ -145,7 +146,8 @@ def test_response_lists_network_contract_permissions_and_amounts(
                                  "environment": "LOCAL_TEST"}
     assert (result["transaction"]["value_display"], result["transaction"]["value_unit"]) == \
         ("1.5", "ETH")
-    assert result["contract"] == {"address": TOKEN, "profile": None}
+    assert result["contract"] == {"address": TOKEN, "profile_status": "NO_PROFILE",
+                                  "profile": None}
     [permission] = result["permissions"]
     assert permission == {"kind": "TOKEN_ALLOWANCE", "owner": SENDER, "grantee": OTHER,
                           "contract": TOKEN,

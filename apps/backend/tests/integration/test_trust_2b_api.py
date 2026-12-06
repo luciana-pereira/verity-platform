@@ -115,10 +115,13 @@ def test_ac_tr_11_message_without_identifier(env: Env) -> None:
     assert "independente" in lowered and "fraude" not in lowered and "golpe" not in lowered
 
 
-def test_wallet_in_message_is_not_supported(env: Env) -> None:
-    body = env.message("Envie para 0x" + "ab" * 20)
+def test_wallet_in_message_needs_checksum_and_network(env: Env) -> None:
+    # D-2B-7 revisada: a mensagem não diz a rede; carteira nunca é reconhecida por ela.
+    checksummed = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+    body = env.message("Envie para 0x" + "ab" * 20 + " ou " + checksummed)
     assert [(i["input_type"], i["state"], i["reason_codes"]) for i in body["items"]] == [
-        ("WALLET", "UNABLE_TO_CONFIRM", ["INPUT_TYPE_NOT_SUPPORTED"])]
+        ("WALLET", "UNABLE_TO_CONFIRM", ["ADDRESS_CHECKSUM_INVALID"]),
+        ("WALLET", "UNABLE_TO_CONFIRM", ["CHAIN_ID_REQUIRED"])]
 
 
 def test_message_limits(env: Env) -> None:

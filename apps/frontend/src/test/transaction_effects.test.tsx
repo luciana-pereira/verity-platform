@@ -79,7 +79,7 @@ test("o cartão mostra operação, rede, contrato, permissões, riscos e limita�
   const card = await renderResult(approveWithValue);
   expect(within(card).getByText("Anvil (rede local de teste) (chain ID 31337)")).toBeTruthy();
   expect(within(card).getAllByText(SAMPLE.token).length).toBeGreaterThan(0);
-  expect(within(card).getByText("Sem perfil registrado: padrão não confirmado")).toBeTruthy();
+  expect(within(card).getByText("Sem perfil aplicado (sem perfil registrado para esta rede e este endereço: padrão não confirmado).")).toBeTruthy();
   expect(within(card).getByText("1,5 ETH")).toBeTruthy();
   expect(within(card).getByText(/Permissões concedidas \(1\)/)).toBeTruthy();
   expect(card.querySelector(".tx-permission-wide")?.textContent).toMatch(/^Permissão ilimitada/);

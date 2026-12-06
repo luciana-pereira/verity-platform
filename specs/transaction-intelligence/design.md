@@ -79,9 +79,29 @@ Retornam `UNKNOWN_FUNCTION`: `increaseAllowance(address,uint256)` (`0x39509351`,
 | `decimals` | Inteiro validado de 0 a 36 (somente `ERC20`) |
 | `display_symbol` | Definido no catálogo, não lido do contrato (T-31) |
 | `supported_functions` | Subconjunto de F-01, F-02, F-03 e F-06 |
-| `fixture_ref` | Contrato sintético de teste correspondente (a criar em tarefa futura aprovada) |
+| `fixture_ref` | Contrato sintético de teste correspondente: `source` (arquivo e compilação) e `runtime_code_hash` (Keccak-256 do código implantado) |
+| `profile_id`, `profile_version` | Identificador e versão do perfil, registrados na resposta |
+| `origin` | `SYNTHETIC_FIXTURE` (contrato sintético próprio, só no Anvil local) |
+| `reviewed_at`, `review_valid_until` | Data da revisão e fim da validade (P-TX-14) |
 
 Perfis são dados versionados junto com o catálogo. Não há perfis para contratos fora da rede local.
+
+**Perfis cadastrados (2026-12-06):** só `DEMO_TOKEN_31337`, o `DemoToken` do simulador isolado (ADR-0024): rede 31337, endereço `0x5FbDB2315678afecb367f032d93f642f64180aa3` (conta 0 do Anvil, nonce 0), `ERC20`, `VDT`, 18 decimais, F-01, F-02 e F-03, origem `SYNTHETIC_FIXTURE`, fonte `apps/evm-simulator/contracts/DemoToken.sol` compilada com o solc 0.8.28 fixado no Dockerfile do simulador (`--optimize --optimize-runs 200 --evm-version cancun`), hash do código de runtime `0x0122b31d8bf9bfb9038458128ee31044b9dff4ce566bcbceca9732af571deb4d`, conferido por `eth_getCode` num Anvil real. Revisado em 2026-12-06, válido até 2027-06-04.
+
+**Conferência do perfil (`profile_status`):**
+
+| Estado | Condição | Perfil aplicado |
+|---|---|---|
+| `PROFILE_MATCHED` | Rede e endereço exatos, revisão vigente e hash do código lido igual ao do perfil | Sim |
+| `PROFILE_NOT_CHECKED` | Rede e endereço exatos, revisão vigente, código não lido (análise estática) | Não; limitações `PROFILE_CODE_NOT_CHECKED` e `NO_CONTRACT_PROFILES` |
+| `PROFILE_CODE_MISMATCH` | Código lido diferente do perfil (prevalece sobre os demais) | Não |
+| `PROFILE_STALE` | Fora de `reviewed_at` até `review_valid_until` | Não |
+| `NO_PROFILE` | Nenhum perfil para a rede e o endereço exatos | Não |
+
+- Só `PROFILE_MATCHED` aplica o perfil. Sem perfil aplicado, a chamada segue como sem perfil: semântica não confirmada, R-TX-013, quantidades só em unidade mínima e a limitação `NO_CONTRACT_PROFILES`. A resposta traz `profile` só com `PROFILE_MATCHED`; nos demais estados, só `profile_status`.
+- **Decisão de segurança (D-TX-4, 2026-12-06):** rede e endereço não bastam. No Anvil, o primeiro contrato implantado pela conta 0 sempre ocupa o endereço do DemoToken; sem o hash do código conferido, qualquer contrato nesse endereço receberia o perfil. Por isso `PROFILE_NOT_CHECKED` não aplica o perfil.
+- A API principal não lê a rede 31337 (FR-TX-14): na análise estática, o DemoToken fica `PROFILE_NOT_CHECKED`, sem perfil aplicado. `PROFILE_MATCHED` e `PROFILE_CODE_MISMATCH` exigem um hash de código lido, informado ao caso de uso por quem fez a leitura; nesta versão, só os testes informam esse hash.
+- O perfil é dado técnico de ABI e unidades. A resposta o marca com `legitimacy: NOT_ASSESSED`; ele não é reconhecimento (Trust), titularidade nem reputação, e não reduz nenhuma regra de risco.
 
 ## 3. Limites e timeouts
 | ID | Parâmetro | Valor inicial | Origem | Teste previsto |
@@ -99,6 +119,7 @@ Perfis são dados versionados junto com o catálogo. Não há perfis para contra
 | P-TX-11 | Rate limit da simulação | 5 por minuto por IP | Proposta | 6ª recebe 429 |
 | P-TX-12 | Recursos do container Anvil | 1 CPU, 512 MiB de memória | Proposta (aplicar no lote de infraestrutura) | Inspeção da configuração |
 | P-TX-13 | Endpoints permitidos | Somente o serviço `anvil` em `evm_net` e `127.0.0.1` em `local-dev`, por configuração | ADR-0005 | Qualquer outro endpoint é recusado |
+| P-TX-14 | Validade da revisão de um `ContractProfile` | 180 dias a partir de `reviewed_at` | Proposta (2026-12-06) | Fora da validade: `PROFILE_STALE`, perfil não aplicado |
 
 A serialização de P-TX-08 é necessária porque `evm_snapshot` e `evm_revert` atuam sobre o estado global do nó: duas simulações simultâneas interfeririam uma na outra (T-15).
 
@@ -149,19 +170,24 @@ Tabela de referência em `docs/domain/transaction-intelligence.md` §2. Regras d
 
 Os textos finais vêm de catálogos i18n revisados (ADR-0007); a tabela define o significado que eles precisam preservar.
 
-## 6. Regras de risco (`RuleSet` v1.0.0)
+## 6. Regras de risco (`RuleSet` v1.2.0)
+
+- v1.2.0 (2026-12-06, D-TX-5): com o simulador isolado ligado (`EVM_SIMULATOR_API_URL`), R-TX-002, R-TX-017, R-TX-018, R-TX-019, R-TX-020, R-TX-022 e R-TX-023 usam a evidência da simulação (§8.4). Sem evidência, cada uma fica como na v1.1.0. Com o simulador não configurado, a análise declara 1.1.0 (ou 1.0.0 sem reconhecimento).
+
+- v1.1.0 (2026-12-06): R-TX-005 a R-TX-007 passam a ser avaliadas com o reconhecimento de contrapartes (§7). As demais regras continuam na versão 1.0.0.
+- v1.0.0 preservada: sem a consulta de reconhecimento ligada, R-TX-005 a R-TX-007 ficam `NOT_EVALUATED` e a análise declara `ruleset_version` 1.0.0.
 Cada regra tem identificador, versão, condição, nível, justificativa, evidência necessária e testes planejados. Níveis: `INFO`, `CAUTION`, `HIGH`, `UNDETERMINED`. Resultado de cada regra por análise: `TRIGGERED`, `NOT_TRIGGERED` ou `NOT_EVALUATED` (evidência ausente). `NOT_EVALUATED` nunca conta como resultado favorável (I-TX-14).
 
 ### 6.1 Matriz de classificação
 | Regra | Versão | Condição | Nível | Justificativa | Evidência necessária | Testes planejados |
 |---|---|---|---|---|---|---|
 | R-TX-001 `UNLIMITED_ALLOWANCE` | 1.0.0 | F-03 com `amount ≥` P-TX-09 | `HIGH` | Spender poderá mover todo o saldo atual e futuro sem nova autorização | `STATIC_DECODE` | `MAX_UINT256`, `2^255`, `2^255 − 1` |
-| R-TX-002 `ALLOWANCE_EXCEEDS_BALANCE` | 1.0.0 | F-03 com `amount` maior que o saldo atual do owner e abaixo de P-TX-09 | `CAUTION` (severidade em reavaliação, Q-TX-7) | Autorização maior que o necessário | `STATE_READ_BEFORE` (R-01) | Acima, igual e abaixo do saldo; sem simulação gera `NOT_EVALUATED` |
+| R-TX-002 `ALLOWANCE_EXCEEDS_BALANCE` | 1.2.0 | F-03 com `amount` maior que o saldo atual do owner e abaixo de P-TX-09 | `CAUTION` (severidade em reavaliação, Q-TX-7) | Autorização maior que o necessário | `STATE_READ_BEFORE` (R-01) | Acima, igual e abaixo do saldo; sem simulação gera `NOT_EVALUATED` |
 | R-TX-003 `OPERATOR_ALL_APPROVAL` | 1.0.0 | F-06 com `approved = true` | `HIGH` | Operador pode mover todos os itens da coleção | `STATIC_DECODE` | `true` e `false` |
 | R-TX-004 `OPERATOR_APPROVAL_REMOVED` | 1.0.0 | F-06 com `approved = false` | `INFO` | Reduz permissão | `STATIC_DECODE` | `false` |
-| R-TX-005 `COUNTERPARTY_UNKNOWN` | 1.0.0 | Spender, operador ou `to` de F-01/F-02 com reconhecimento `UNKNOWN` | `CAUTION` | Contraparte não consta do registro consultado; isso não prova fraude | `RECOGNITION_LOOKUP` | `KNOWN`, `UNKNOWN` |
-| R-TX-006 `COUNTERPARTY_REVOKED` | 1.0.0 | Reconhecimento `REVOKED` | `HIGH` | Identidade que já foi reconhecida e foi revogada | `RECOGNITION_LOOKUP` | Entrada revogada no registro de teste |
-| R-TX-007 `RECOGNITION_UNAVAILABLE` | 1.0.0 | Reconhecimento `UNAVAILABLE` | `UNDETERMINED` | Não foi possível consultar o registro | `RECOGNITION_LOOKUP` | Trust indisponível |
+| R-TX-005 `COUNTERPARTY_UNKNOWN` | 1.1.0 | Spender, operador ou `to` de F-01/F-02 (ou destino de valor nativo) com reconhecimento `UNKNOWN`; sem `UNKNOWN` e com alguma contraparte `UNAVAILABLE`, `NOT_EVALUATED` | `CAUTION` | Contraparte não consta do registro consultado; isso não prova fraude | `RECOGNITION_LOOKUP` | `KNOWN`, `UNKNOWN` |
+| R-TX-006 `COUNTERPARTY_REVOKED` | 1.1.0 | Reconhecimento `REVOKED`; sem `REVOKED` e com alguma contraparte `UNAVAILABLE`, `NOT_EVALUATED` | `HIGH` | Identidade que já foi reconhecida e foi revogada | `RECOGNITION_LOOKUP` | Entrada revogada no registro de teste |
+| R-TX-007 `RECOGNITION_UNAVAILABLE` | 1.1.0 | Reconhecimento `UNAVAILABLE` | `UNDETERMINED` | Não foi possível consultar o registro | `RECOGNITION_LOOKUP` | Trust indisponível |
 | R-TX-008 `TOKEN_MOVEMENT` | 1.0.0 | F-01 ou F-02 | `INFO` | Informa quanto sai e para quem | `STATIC_DECODE` | F-01, F-02 |
 | R-TX-009 `THIRD_PARTY_DELEGATED_TRANSFER` | 1.0.0 | F-02 com `from` do parâmetro diferente do remetente da transação | `CAUTION` | Move tokens de outra conta usando allowance | `STATIC_DECODE` | Iguais e diferentes |
 | R-TX-010 `NATIVE_VALUE_TRANSFER` | 1.0.0 | `value > 0` | `INFO` | Moeda nativa sai junto com a chamada | `STATIC_DECODE` | `0`, `1`, valor acima de 2^53 |
@@ -171,13 +197,13 @@ Cada regra tem identificador, versão, condição, nível, justificativa, evidê
 | R-TX-014 `DECODING_FAILED` | 1.0.0 | Falha no passo 8 ou 9 do §4 | `UNDETERMINED` | Codificação inválida ou não canônica | `STATIC_DECODE` | Calldata curta, `bool = 2`, endereço com bytes altos |
 | R-TX-015 `CALLDATA_TRAILING_BYTES` | 1.0.0 | Bytes além do comprimento exato | `CAUTION` | Dados extras podem ser lidos por implementação não padrão | `STATIC_DECODE` | 1 e 32 bytes extras |
 | R-TX-016 `ZERO_ADDRESS_COUNTERPARTY` | 1.0.0 | Spender, operador ou destino igual a `0x000…000` | `CAUTION` | Tokens enviados ao endereço zero normalmente ficam inacessíveis | `STATIC_DECODE` | Endereço zero |
-| R-TX-017 `SIMULATION_REVERTED` | 1.0.0 | Simulação concluída com revert | `INFO` | A transação falharia no estado simulado | `SIMULATION_RECEIPT` | Saldo insuficiente, gás acima de P-TX-05 |
-| R-TX-018 `UNEXPECTED_STATE_CHANGE` | 1.0.0 | Delta medido inclui mudança não explicada pelo tipo semântico (por exemplo, saldo reduzido em `approve`) | `HIGH` | Contrato faz mais do que a função declara | `STATE_READ_BEFORE`, `STATE_READ_AFTER` | Contrato sintético com comportamento divergente |
-| R-TX-019 `STATE_EVENT_MISMATCH` | 1.0.0 | Eventos emitidos não correspondem ao delta medido | `HIGH` | Eventos podem enganar carteiras e exploradores | `STATE_READ_*`, `RECEIPT_LOG` | Contrato sintético que emite evento falso |
-| R-TX-020 `SIMULATION_UNAVAILABLE` | 1.0.0 | Simulação pedida e não concluída (nó indisponível, timeout, fila cheia, revert de snapshot falhou, demo pública) | `UNDETERMINED` | Sem evidência de execução; nada é inferido | Resultado do adaptador | Nó desligado, timeout, `SIMULATOR_BUSY` |
+| R-TX-017 `SIMULATION_REVERTED` | 1.2.0 | Simulação concluída com revert | `INFO` | A transação falharia no estado simulado | `SIMULATION_RECEIPT` | Saldo insuficiente, gás acima de P-TX-05 |
+| R-TX-018 `UNEXPECTED_STATE_CHANGE` | 1.2.0 | Delta medido inclui mudança não explicada pelo tipo semântico (por exemplo, saldo reduzido em `approve`) | `HIGH` | Contrato faz mais do que a função declara | `STATE_READ_BEFORE`, `STATE_READ_AFTER` | Contrato sintético com comportamento divergente |
+| R-TX-019 `STATE_EVENT_MISMATCH` | 1.2.0 | Eventos emitidos não correspondem ao delta medido | `HIGH` | Eventos podem enganar carteiras e exploradores | `STATE_READ_*`, `RECEIPT_LOG` | Contrato sintético que emite evento falso |
+| R-TX-020 `SIMULATION_UNAVAILABLE` | 1.2.0 | Simulação pedida e não concluída (nó indisponível, timeout, fila cheia, revert de snapshot falhou, demo pública) | `UNDETERMINED` | Sem evidência de execução; nada é inferido | Resultado do adaptador | Nó desligado, timeout, `SIMULATOR_BUSY` |
 | R-TX-021 `NO_OPERATION` | 1.0.0 | `data` vazio e `value = 0` | `INFO` | Transação não faz nada além de consumir gás | `STATIC_DECODE` | `value = 0`, sem calldata |
-| R-TX-022 `VALUE_TO_CONTRACT` | 1.0.0 | F-08: `value > 0` sem calldata para destino com código | `CAUTION` | O contrato executa código ao receber; o efeito não é conhecido sem simulação | `STATIC_DECODE` (perfil) ou `STATE_READ_BEFORE` (`eth_getCode`) | Destino com perfil; destino com código na fixture |
-| R-TX-023 `NATIVE_TARGET_UNVERIFIED` | 1.0.0 | `value > 0` sem calldata, sem perfil e sem simulação | `UNDETERMINED` | Não é possível afirmar se o destino é conta ou contrato | `STATIC_DECODE` | Endereço sem perfil em modo estático |
+| R-TX-022 `VALUE_TO_CONTRACT` | 1.2.0 | F-08: `value > 0` sem calldata para destino com código | `CAUTION` | O contrato executa código ao receber; o efeito não é conhecido sem simulação | `STATIC_DECODE` (perfil) ou `STATE_READ_BEFORE` (`eth_getCode`) | Destino com perfil; destino com código na fixture |
+| R-TX-023 `NATIVE_TARGET_UNVERIFIED` | 1.2.0 | `value > 0` sem calldata, sem perfil e sem simulação | `UNDETERMINED` | Não é possível afirmar se o destino é conta ou contrato | `STATIC_DECODE` | Endereço sem perfil em modo estático |
 
 Notas:
 - R-TX-002, R-TX-017, R-TX-018 e R-TX-019 dependem de simulação. Em modo `STATIC`, ficam `NOT_EVALUATED` e são listadas assim na resposta.
@@ -204,14 +230,25 @@ Cada achado (`RiskFinding`) contém:
 
 ## 7. Integração com Trust & Identity
 - `RecognitionAdapter` (ACL) chama `RecognitionQuery.lookup(chain_id, address)` para spender, operador e destinatário.
+  - `address` são os 20 bytes já decodificados.
+  - A consulta devolve o DTO `recognition-query-v1`, implementado em `trust/application/recognition.py` (2026-12-06).
 - Mapeamento: `RECOGNIZED` → `KNOWN`; `NOT_RECOGNIZED` com `CHANNEL_REVOKED` → `REVOKED`; demais `NOT_RECOGNIZED` → `UNKNOWN`; `UNABLE_TO_CONFIRM` ou erro → `UNAVAILABLE`.
-- No MVP, contratos e carteiras reconhecidos são entradas `WALLET` do registro de Trust, com `chain_id = 31337`. Um registro dedicado de contratos é evolução possível (Q-TX-5).
+- **Q-TX-5 (decidida em 2026-12-06):** contratos e carteiras reconhecidos são exclusivamente entradas `WALLET` do registro assinado de Trust.
+  - Cada entrada traz `chain_id` obrigatório e endereço normalizado em minúsculas.
+  - Valem em qualquer rede aceita pela consulta, sem registro dedicado e sem fonte externa.
+- **Identidade, titular e reputação:** nunca são inferidos. O único rótulo exibido é o assinado pela instituição na entrada.
 - Normalização de endereço é a mesma do ADR-0010 (EIP-55 e chain ID), evitando divergência entre os contextos.
 - Reconhecimento (identidade) e perfil (ABI) são independentes (ADR-0016).
+- **Implementação (2026-12-06, etapa 2):**
+  - `RecognitionPort` em `transaction_intelligence/application/ports.py`; a ACL `TrustRecognitionAdapter` (`application/recognition.py`) descreve o DTO de Trust por protocolos próprios e não importa Trust. A ligação é feita em `main.py`.
+  - Versão de contrato diferente de `recognition-query-v1`, rede divergente na resposta ou exceção viram `UNAVAILABLE`. Entrada vencida ou ainda não vigente vira `UNKNOWN`; registro vencido ou indisponível vira `UNAVAILABLE`.
+  - Cada endereço é consultado uma vez por análise. Sem contraparte (por exemplo, `NO_OPERATION`) ou com a chamada não entendida, Trust não é consultado.
+  - A resposta ganha `counterparties[]` (papel, endereço, estado, rótulo só com `KNOWN` e versão do registro); `null` quando a consulta não está ligada. A limitação `WALLET_RECOGNITION_NOT_AVAILABLE` só aparece sem a consulta ou com alguma contraparte `UNAVAILABLE`.
+  - A evidência das regras traz só papel e estado. O contexto da Lina recebe só papel e estado: endereço, rótulo e versão do registro ficam de fora.
 
 ## 8. Simulação em Anvil local
 ### 8.1 Pré-condições
-- Disponível somente em `local-dev` e `test`. Em `demo-public` toda simulação retorna `SIMULATION_UNAVAILABLE` sem tentar conexão (I-TX-18, DP-08).
+- A API principal nunca conecta ao Anvil. A simulação acontece só no simulador isolado (ADR-0024), chamado pelo backend quando `EVM_SIMULATOR_API_URL` está configurada (§8.4, D-TX-5); sem ela, em qualquer ambiente, a simulação retorna `SIMULATION_UNAVAILABLE` (`SIMULATOR_NOT_CONFIGURED`) sem tentar conexão (I-TX-18, DP-08).
 - Endpoint na allowlist (P-TX-13); `eth_chainId` igual a 31337 conferido antes de cada simulação.
 - `from` deve ser uma conta sintética da fixture; outras contas são recusadas (`INPUT_INVALID`).
 
@@ -243,6 +280,24 @@ Timeout total P-TX-06 cobre os passos 2 a 8; timeout por chamada P-TX-07. Estour
 
 Saldo nativo de `from` inclui o custo de gás; o delta separa `value` e gás para não confundir.
 
+### 8.4 Integração com o simulador isolado (D-TX-5, 2026-12-06)
+A API principal não tem nó EVM. Com `simulate: true`, rede 31337 e `EVM_SIMULATOR_API_URL` configurada, o caso de uso chama a `SimulationPort`; o adaptador `infrastructure/simulator_client.py` faz `POST /api/v1/simulations` no simulador do ADR-0024 e confere a resposta `simulation-evidence-v1` (contrato completo na emenda de 2026-12-06 do ADR-0024). Só a evidência obtida pelo próprio backend é usada; o esquema do pedido de análise é fechado e recusa qualquer campo de resultado enviado pelo cliente (422).
+
+| Dado do simulador | Evidência | Regra |
+|---|---|---|
+| `receipt.status` | `SIMULATION_RECEIPT` | R-TX-017: `REVERTED` aciona (`INFO`); `SUCCESS` não aciona |
+| `before`/`after` (saldos de token, autorizações e saldo nativo das contas lidas), `receipt.gas_used`, `receipt.effective_gas_price` | `STATE_READ_BEFORE`, `STATE_READ_AFTER` | R-TX-018: delta esperado por tipo semântico (§8.3), com a taxa (gás × preço efetivo) descontada do remetente; qualquer outra mudança medida aciona (`HIGH`) |
+| `receipt.logs` (`Transfer`, `Approval` do contrato lido) e o delta medido | `RECEIPT_LOG` | R-TX-019: os `Transfer` precisam explicar o delta de saldo de cada conta lida e cada `Approval` precisa bater com a autorização depois (`HIGH`); redução de autorização sem evento é permitida pelo ERC-20 |
+| Saldo de token do remetente em `before` | `STATE_READ_BEFORE` | R-TX-002: F-03 com `amount` acima do saldo e abaixo de P-TX-09 aciona (`CAUTION`, Q-TX-7 aberta) |
+| `target.code_hash` (código em `to` lido antes da execução) | `STATE_READ_BEFORE` | Conferência do perfil (§2.5: `PROFILE_MATCHED` ou `PROFILE_CODE_MISMATCH`); R-TX-022 e R-TX-023 (destino com ou sem código) |
+| Falha, timeout, resposta inválida, rede diferente de 31337, cenário fora do catálogo | `SIMULATOR` | R-TX-020 aciona com o motivo; análise estática completa |
+
+- R-TX-018, R-TX-019 e R-TX-002 só comparam quando a semântica está confirmada (perfil aplicado pelo hash do código) e todas as contas envolvidas foram lidas; senão ficam `NOT_EVALUATED`. Revert não tem delta: R-TX-018 e R-TX-019 ficam `NOT_EVALUATED`. Transferência nativa: R-TX-019 fica `NOT_EVALUATED` (não há contrato de token chamado).
+- Uma simulação concluída não altera nenhuma regra estática (R-TX-001, R-TX-003, R-TX-008 e as demais) e não reduz o risco por si só. O que muda vem de evidência medida: perfil conferido pelo código, destino com ou sem código e as regras de simulação.
+- Fixture divergente de teste: `DivergentToken` (perfil técnico `DIVERGENT_TOKEN_31337`) aprova e move saldo sem `Transfer` (R-TX-018 e R-TX-019) e transfere emitindo o dobro (R-TX-019). Cenários `DIVERGENT_APPROVE` e `DIVERGENT_TRANSFER_EVENT`; `APPROVE_ABOVE_BALANCE` aciona R-TX-002 no DemoToken.
+- Resposta da API: `mode` `SIMULATED` e `simulation` `COMPLETED` só com evidência; `simulation_reason` com o motivo quando pedida e não concluída; `simulation_evidence` com `origin: SIMULATION`, `real_execution: false`, `on_chain_observation: false`, `state_restored: true`, recibo (status, gás, preço efetivo, taxa), separação entre valor e taxa, código do destino, mudanças por papel (`sender`, `recipient`, `spender`, `owner`, `other_account`) e eventos. Cada evidência de regra traz `origin` (`STATIC_ANALYSIS`, `TRUST_REGISTRY` ou `SIMULATION`); a consulta de transação publicada traz `origin: ON_CHAIN_OBSERVATION`. A VERITY nunca executa transação real.
+- Lina: recebe o estado e o motivo da simulação, o status do recibo e contagens de mudanças e eventos. Endereços, hashes, valores da evidência e o hash local da simulação ficam de fora.
+
 ## 9. Tratamento de falhas
 | Situação | Resultado |
 |---|---|
@@ -250,7 +305,7 @@ Saldo nativo de `from` inclui o custo de gás; o delta separa `value` e gás par
 | Seletor desconhecido | Análise com R-TX-012 `UNDETERMINED` |
 | Contrato sem perfil | Análise com R-TX-013; semântica não confirmada |
 | Trust indisponível | R-TX-007 `UNDETERMINED`; análise continua |
-| Demo pública, nó indisponível, timeout, fila cheia | R-TX-020, modo `STATIC` |
+| Simulador não configurado, indisponível, timeout, fila cheia, limite, resposta inválida, rede diferente de 31337 ou cenário fora do catálogo | R-TX-020 com `simulation_reason`, modo `STATIC`, análise estática completa |
 | Revert de snapshot não confirmado | R-TX-020 com `SNAPSHOT_REVERT_FAILED`, resultado descartado, simulador bloqueado até reinício |
 | Transação reverte na simulação | R-TX-017, modo `SIMULATED`, sem delta |
 | `decimals` ausente ou fora de 0 a 36 | Exibição em unidade-base |
@@ -312,7 +367,7 @@ Métricas de verdadeiro e falso positivo e negativo seguem `docs/testing/test-st
 - **Q-TX-2 (decidida):** `increaseAllowance` e `decreaseAllowance` fora do catálogo v1; retornam `UNKNOWN_FUNCTION`.
 - **Q-TX-3:** aprovar os valores propostos P-TX-01, P-TX-02, P-TX-05 a P-TX-09, P-TX-11 e P-TX-12.
 - **Q-TX-4 (decidida):** contratos Solidity sintéticos autorizados somente para testes futuros em Anvil local (token ERC-20, coleção com operador, contratos divergentes para R-TX-018 e R-TX-019, contrato receptor de valor para R-TX-022). Nenhum contrato é criado nesta etapa.
-- **Q-TX-5:** registro dedicado de contratos reconhecidos ou uso das entradas `WALLET` de Trust no MVP (proposta: `WALLET`).
+- **Q-TX-5 (decidida em 2026-12-06):** uso das entradas `WALLET` de Trust no MVP (§7).
 - **Q-TX-6 (decidida):** análise de mensagens `permit` (EIP-2612) fica para o catálogo v2.
 - **Q-TX-7 (aberta):** reavaliar a severidade de R-TX-002 `ALLOWANCE_EXCEEDS_BALANCE`. Análise na revisão integrada: aprovações acima do saldo atual são comuns e o caso ilimitado já é coberto por R-TX-001 (`HIGH`); recomenda-se `INFO`, com texto explicando a exposição a saldos futuros. Até a decisão, o nível permanece `CAUTION`.
 - **Q-TX-8 (decidida):** transferência nativa para EOA (F-07) é distinta de chamada com valor a contrato (F-08), com R-TX-022 e R-TX-023.

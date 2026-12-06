@@ -83,7 +83,8 @@ def test_port_modules_are_visited() -> None:
     assert {"verity/trust/domain/ports.py", "verity/trust/application/ports.py"} <= names
     trust = SRC_DIR / "verity" / "trust"
     assert _protocols(ast.parse((trust / "domain" / "ports.py").read_text("utf-8"))) == {
-        "UrlParserPort", "UnicodeSecurityPort", "SignatureVerifierPort"}
+        "UrlParserPort", "UnicodeSecurityPort", "SignatureVerifierPort",
+        "Keccak256Port"}  # D-2B-7 revisada: EIP-55 de carteiras
     assert len(_protocols(ast.parse((trust / "application" / "ports.py").read_text("utf-8")))) >= 4
 
 

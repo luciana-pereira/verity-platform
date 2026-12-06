@@ -60,7 +60,8 @@ def test_recognized_exact_origin(env: Env) -> None:
         ("EMAIL", "atendimento@glina.example", "NOT_RECOGNIZED", "CHANNEL_REVOKED"),
         ("URL_ORIGIN", "https://glina.example.evil.example", "NOT_RECOGNIZED", "NO_MATCH"),
         ("URL_ORIGIN", "http://glina.example", "UNABLE_TO_CONFIRM", "UNSUPPORTED_SCHEME"),
-        ("WALLET", "0x" + "ab" * 20, "UNABLE_TO_CONFIRM", "INPUT_TYPE_NOT_SUPPORTED"),
+        # D-2B-7 revisada: carteira sem checksum EIP-55 é recusada com o motivo próprio.
+        ("WALLET", "0x" + "ab" * 20, "UNABLE_TO_CONFIRM", "ADDRESS_CHECKSUM_INVALID"),
         ("MESSAGE_TEXT", "texto", "UNABLE_TO_CONFIRM", "INPUT_INVALID"),
         ("DOMAIN", "a" * 2049, "UNABLE_TO_CONFIRM", "INPUT_INVALID"),
         ("PHONE_TEST", "+55 11 99999-0000", "RECOGNIZED", "EXACT_MATCH"),
@@ -70,6 +71,45 @@ def test_recognized_exact_origin(env: Env) -> None:
 def test_states(env: Env, input_type: str, value: str, state: str, reason: str) -> None:
     body = env.verify(input_type, value)
     assert (body["state"], body["reason_codes"][0]) == (state, reason)
+
+
+ANA = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+OPERATOR = "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
+
+
+def _wallet(entry_id: str, address: str, chain_id: int, status: str = "ACTIVE") -> dict[str, Any]:
+    from tests.trust_support import entry
+    return {**entry(entry_id, "WALLET", address.lower(), status=status), "chain_id": chain_id}
+
+
+@pytest.mark.parametrize(("value", "chain_id", "state", "reason"), [
+    (ANA, 1, "RECOGNIZED", "EXACT_MATCH"),
+    (ANA, 137, "NOT_RECOGNIZED", "NO_MATCH"),                 # rede incorreta
+    (OPERATOR, 1, "NOT_RECOGNIZED", "CHANNEL_REVOKED"),
+    (ANA, None, "UNABLE_TO_CONFIRM", "CHAIN_ID_REQUIRED"),    # rede ausente
+    (ANA.lower(), 1, "UNABLE_TO_CONFIRM", "ADDRESS_CHECKSUM_INVALID"),
+])
+def test_wallet_verification_through_the_api(env: Env, value: str, chain_id: int | None,
+                                             state: str, reason: str) -> None:
+    entries = [*SIGNER.payload()["entries"], _wallet("w-ana", ANA, 1),
+               _wallet("w-op", OPERATOR, 1, "REVOKED")]
+    env.publish(SIGNER.sign(SIGNER.payload(entries=entries)))
+    payload: dict[str, Any] = {"input_type": "WALLET", "value": value}
+    if chain_id is not None:
+        payload["chain_id"] = chain_id
+    body = env.client.post("/api/v1/verifications", json=payload).json()
+    assert (body["state"], body["reason_codes"]) == (state, [reason])
+    if state != "RECOGNIZED":
+        assert body["state"] != "RECOGNIZED"
+
+
+def test_wallet_with_expired_registry_is_unable(env: Env) -> None:
+    entries = [*SIGNER.payload()["entries"], _wallet("w-ana", ANA, 1)]
+    env.publish(SIGNER.sign(SIGNER.payload(entries=entries)))
+    env.clock.advance(24 * 3600)
+    body = env.client.post("/api/v1/verifications",
+                           json={"input_type": "WALLET", "value": ANA, "chain_id": 1}).json()
+    _never_positive(body, "REGISTRY_EXPIRED")
 
 
 def _never_positive(body: dict[str, Any], reason: str) -> None:

@@ -12,7 +12,8 @@ export interface Finding {
   outcome: Outcome;
   level: Level;
   reason_code: string;
-  evidence: { source: string; fields: Record<string, string> }[];
+  // origin (D-TX-5): STATIC_ANALYSIS, TRUST_REGISTRY ou SIMULATION. Ausente em respostas antigas.
+  evidence: { source: string; origin?: string; fields: Record<string, string> }[];
 }
 
 export interface DecodedCall {
@@ -57,6 +58,67 @@ export interface NetworkView {
   native_decimals: number;
   environment: string;
 }
+// Reconhecimento de contrapartes (design §7): só pelas entradas WALLET do registro assinado. O
+// rótulo só existe com KNOWN e é o texto assinado pela instituição; nada é inferido no cliente.
+export type RecognitionStatus = "KNOWN" | "UNKNOWN" | "REVOKED" | "UNAVAILABLE";
+export interface CounterpartyView {
+  role: string;
+  address: string;
+  recognition: RecognitionStatus;
+  label: string | null;
+  registry_version: { trust_epoch: number; sequence: number } | null;
+}
+const RECOGNITIONS: readonly unknown[] = ["KNOWN", "UNKNOWN", "REVOKED", "UNAVAILABLE"];
+function isCounterparty(value: unknown): value is CounterpartyView {
+  return isRecord(value) && typeof value.role === "string" && typeof value.address === "string"
+    && RECOGNITIONS.includes(value.recognition)
+    && (value.label === null || (typeof value.label === "string" && value.recognition === "KNOWN"));
+}
+export type ProfileStatus = "PROFILE_MATCHED" | "PROFILE_NOT_CHECKED" | "PROFILE_CODE_MISMATCH" | "PROFILE_STALE" | "NO_PROFILE";
+// Campos além de padrão, símbolo e decimais são opcionais para aceitar respostas anteriores.
+export interface ContractProfileView {
+  standard: string;
+  symbol: string;
+  decimals: number | null;
+  profile_id?: string;
+  profile_version?: string;
+  chain_id?: number;
+  origin?: string;
+  source?: string;
+  reviewed_at?: string;
+  review_valid_until?: string;
+  legitimacy?: string;
+  code_checked?: boolean;
+}
+// Evidência da simulação obtida pelo backend no simulador isolado (D-TX-5). Sempre simulação
+// local: nunca execução real nem dado de rede pública. O cliente não envia nem altera isso.
+export interface SimulationChange { account: string; role: string; before: string; after: string; delta: string }
+export interface SimulationEvidenceView {
+  origin: "SIMULATION";
+  executed_on: string;
+  chain_id: number;
+  real_execution: false;
+  on_chain_observation: false;
+  state_restored: true;
+  evidence_version: string;
+  local_tx_hash: string;
+  receipt: { status: "SUCCESS" | "REVERTED"; block_number: string; gas_used: string; effective_gas_price: string; fee_wei: string };
+  native_breakdown: { value_wei: string; fee_wei: string };
+  target: { address: string; has_code: boolean; code_hash: string | null };
+  state_contract: { address: string; symbol: string; decimals: number };
+  token_changes: SimulationChange[];
+  native_changes: SimulationChange[];
+  allowance_changes: { owner: string; spender: string; owner_role: string; spender_role: string; before: string; after: string }[];
+  events: { kind: "TRANSFER" | "APPROVAL"; first: string; second: string; value: string }[];
+}
+function isSimulationEvidence(value: unknown): value is SimulationEvidenceView {
+  return isRecord(value) && value.origin === "SIMULATION" && value.real_execution === false
+    && value.on_chain_observation === false && value.state_restored === true
+    && isRecord(value.receipt) && (value.receipt.status === "SUCCESS" || value.receipt.status === "REVERTED")
+    && typeof value.receipt.fee_wei === "string" && isRecord(value.target) && isRecord(value.state_contract)
+    && Array.isArray(value.token_changes) && Array.isArray(value.native_changes)
+    && Array.isArray(value.allowance_changes) && Array.isArray(value.events);
+}
 export interface AnalysisResult {
   result: "ANALYZED";
   mode: "STATIC" | "SIMULATED";
@@ -67,7 +129,8 @@ export interface AnalysisResult {
     value_display?: string | null; value_unit?: string | null;
   };
   network?: NetworkView | null;
-  contract?: { address: string; profile: { standard: string; symbol: string; decimals: number | null } | null };
+  // Perfil técnico (ADR-0016): só vem quando aplicado (PROFILE_MATCHED). Não atesta legitimidade.
+  contract?: { address: string; profile_status?: ProfileStatus; profile: ContractProfileView | null };
   permissions?: PermissionView[];
   movements?: MovementView[];
   call: DecodedCall;
@@ -75,6 +138,10 @@ export interface AnalysisResult {
   summary: { highest_level: string; undetermined: boolean; not_evaluated: string[] };
   simulation: string;
   limitations: string[];
+  // null ou ausente: consulta de reconhecimento não ligada no servidor (RuleSet 1.0.0).
+  counterparties?: CounterpartyView[] | null;
+  simulation_reason?: string | null;
+  simulation_evidence?: SimulationEvidenceView | null;
   checked_at: string;
 }
 
@@ -122,11 +189,20 @@ export function isAnalysisResponse(value: unknown): value is AnalysisResponse {
     && Array.isArray(value.limitations) && typeof value.simulation === "string"
     // Campos novos são opcionais, mas, se vierem, precisam estar no formato esperado.
     && (value.permissions === undefined || Array.isArray(value.permissions))
-    && (value.movements === undefined || Array.isArray(value.movements));
+    && (value.movements === undefined || Array.isArray(value.movements))
+    && (value.counterparties === undefined || value.counterparties === null
+      || (Array.isArray(value.counterparties) && value.counterparties.every(isCounterparty)))
+    // Modo simulado só com evidência válida do backend; evidência só com modo simulado.
+    && (value.simulation_evidence === undefined || value.simulation_evidence === null
+      ? value.mode === "STATIC"
+      : isSimulationEvidence(value.simulation_evidence) && value.mode === "SIMULATED");
 }
 
+// Com simulação, o backend espera o simulador isolado (até 15 s por padrão); a tela espera mais.
+export const SIMULATED_ANALYSIS_TIMEOUT_MS = 25_000;
 export async function analyzeTransaction(request: AnalysisRequest): Promise<AnalysisResponse> {
-  const result = await postJson("/api/v1/transactions/analyses", request, isAnalysisResponse);
+  const result = await postJson("/api/v1/transactions/analyses", request, isAnalysisResponse,
+    request.simulate ? SIMULATED_ANALYSIS_TIMEOUT_MS : undefined);
   // ADR-0027, Fase 4: só existe com a Lina conversacional ligada no servidor.
   publishAnalysisContext(result, "TRANSACTION_ANALYSIS");
   return result;

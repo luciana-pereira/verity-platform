@@ -78,8 +78,14 @@ class Settings(BaseSettings):
     regulatory_stale_after_days: int = Field(default=3, ge=1, le=60)
     # Simulador EVM isolado (ADR-0024): origem https liberada no `connect-src` da CSP do
     # frontend servido pelo backend. Vazio: o frontend não conecta a nenhuma origem externa.
-    # É só a origem (esquema, host e porta); o backend nunca chama o simulador.
+    # É só a origem (esquema, host e porta), usada pela CSP.
     evm_simulator_origin: str | None = None
+    # ADR-0024, emenda de 2026-12-06 (D-TX-5): o backend chama o simulador isolado quando a
+    # análise pede simulação. Origem https na porta 443, sem caminho (http só no loopback, em
+    # local-dev e test). Vazia ou inválida: a simulação responde SIMULATOR_NOT_CONFIGURED e a
+    # análise estática continua; o valor nunca vai ao log.
+    evm_simulator_api_url: str | None = None
+    evm_simulator_timeout_seconds: int = Field(default=15, ge=2, le=30)
     # Leitura de redes públicas (ADR-0005 emenda D3; ADR-0020). Somente leitura. Cada rede tem um
     # RPC primário e um secundário opcional; sem primário, a rede fica "não configurada" e a
     # consulta responde RPC_NOT_CONFIGURED. As URLs podem conter chave do provedor: são segredos,

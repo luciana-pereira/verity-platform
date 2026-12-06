@@ -172,9 +172,9 @@ function parseRetryAfter(response: Response): number | null {
 
 const TIMEOUT_MS = 10_000;
 
-async function request(path: string, init?: RequestInit): Promise<Response> {
+async function request(path: string, init?: RequestInit, timeoutMs = TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(path, {
       ...init,
@@ -211,8 +211,9 @@ export function isRecordValue(value: unknown): value is Record<string, unknown> 
   return isRecord(value);
 }
 
-export async function postJson<T>(path: string, body: unknown, isValid: (value: unknown) => value is T): Promise<T> {
-  const response = await request(path, { method: "POST", body: JSON.stringify(body) });
+export async function postJson<T>(path: string, body: unknown, isValid: (value: unknown) => value is T,
+  timeoutMs = TIMEOUT_MS): Promise<T> {
+  const response = await request(path, { method: "POST", body: JSON.stringify(body) }, timeoutMs);
   if (response.status === 429) {
     throw new RateLimitedError(parseRetryAfter(response));
   }

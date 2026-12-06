@@ -165,7 +165,7 @@ test("sem simulador configurado, a aba diz isso uma vez e não afirma que não e
   expect(count(/não está configurado nesta publicação/)).toBe(1);
   // Na lista de regras acionadas, uma vez; a classificação de risco cita cada regra acionada como justificativa.
   const findings = card.querySelector(".tx-findings")?.textContent ?? "";
-  expect(findings.match(/A API principal não executa transações/g)).toHaveLength(1);
+  expect(findings.match(/A simulação foi pedida, mas não foi concluída/g)).toHaveLength(1);
   expect(page).not.toMatch(/não há simulador/);
   expect(page).not.toMatch(/Simulação pedida/);
   expect(page).not.toMatch(/Posso executar um cenário/);

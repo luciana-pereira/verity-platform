@@ -104,7 +104,7 @@ These are three separate capabilities, with different guarantees.
 | On-chain lookup | Reads a transaction that is already published: status, block, confirmations, fees and `Transfer`, `Approval` and `ApprovalForAll` events. It then applies the same static analysis | Does not sign, broadcast or simulate anything on the public network |
 | EVM simulation | Runs synthetic scenarios in an independent service, with Anvil on `127.0.0.1:8545` and chain ID 31337. Each run happens under a snapshot and the state is restored afterwards | Does not use public networks or real wallets, and the Anvil RPC is not exposed |
 
-Static analysis **is not equivalent to executing** the transaction. The main API does not execute transactions: a simulation request sent to it returns `SIMULATION_UNAVAILABLE`. Synthetic execution happens only in the independent simulator.
+Static analysis **is not equivalent to executing** the transaction. The main API does not execute transactions. Synthetic execution happens only in the independent simulator, which the backend calls when simulation is configured; without it, a simulation request returns `SIMULATION_UNAVAILABLE` and the static analysis continues.
 
 Rules that depend on missing data, such as the prior balance or counterparty recognition, are shown as "not evaluated". A rule that was not evaluated never counts in the transaction's favor.
 
@@ -315,6 +315,7 @@ The backend reads only environment variables; no `.env` file is loaded automatic
 | `IDENTIFICATION_EVIDENCE_ENABLED` | RDAP and DNS evidence in the entity router |
 | `EVM_RPC_*`, `EVM_RPC_ALLOWED_HOSTS` | RPC providers for on-chain reads |
 | `VITE_EVM_SIMULATOR_API_URL` | simulator URL, read at frontend build time |
+| `EVM_SIMULATOR_API_URL`, `EVM_SIMULATOR_TIMEOUT_SECONDS` | simulator the backend calls when an analysis asks for simulation (D-TX-5); empty, the analysis stays static only |
 
 The full list and the defaults are in [`.env.example`](.env.example). The guides for each integration are in [`docs/operations/`](docs/operations/). Secrets, such as the database URL and provider keys, belong in the provider dashboard and never in the repository.
 

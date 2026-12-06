@@ -15,6 +15,7 @@ from verity.trust.domain.model import (
     NormalizedIdentifier,
     ReferenceCodeDetails,
     RegistryEntry,
+    RegistryPayload,
     RegistryVersion,
     VerificationResult,
 )
@@ -70,6 +71,17 @@ def _is_current(entry: RegistryEntry, now: datetime) -> bool:
     return entry.status is EntryStatus.ACTIVE and entry.not_before <= now < entry.expires_at
 
 
+def match_entry(payload: RegistryPayload, identifier: NormalizedIdentifier, now: datetime,
+                ) -> tuple[VerificationState, ReasonCode, RegistryEntry | None]:
+    """Igualdade exata de tipo, valor normalizado e, para WALLET, rede. Devolve a entrada
+    vigente quando há reconhecimento."""
+    matches = [e for e in payload.entries
+               if e.channel_type is identifier.channel_type
+               and e.normalized_value == identifier.value
+               and e.chain_id == identifier.chain_id]
+    return _match_state(matches, now)
+
+
 def _match_state(matches: list[RegistryEntry], now: datetime,
                  ) -> tuple[VerificationState, ReasonCode, RegistryEntry | None]:
     current = next((e for e in matches if _is_current(e, now)), None)
@@ -103,10 +115,7 @@ def decide(document: AcceptedDocument, identifier: NormalizedIdentifier,
            now: datetime) -> VerificationResult:
     payload = document.payload
     version = RegistryVersion(payload.trust_epoch, payload.sequence)
-    matches = [e for e in payload.entries
-               if e.channel_type is identifier.channel_type
-               and e.normalized_value == identifier.value]
-    state, reason, current = _match_state(matches, now)
+    state, reason, current = match_entry(payload, identifier, now)
     if current is not None and current.channel_type is ChannelType.INSTITUTION_REFERENCE_CODE:
         return VerificationResult(state, (reason,), version, now, CODE_RECOGNIZED_ACTION,
                                   _code_details(current, payload.entries, now))

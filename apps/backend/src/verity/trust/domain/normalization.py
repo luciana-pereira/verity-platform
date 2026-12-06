@@ -9,10 +9,12 @@ import unicodedata
 from typing import Final
 
 from verity.trust.domain.model import SUPPORTED_INPUT_TYPES, ChannelType, NormalizedIdentifier
-from verity.trust.domain.ports import UrlParseError, UrlParserPort
+from verity.trust.domain.ports import Keccak256Port, UrlParseError, UrlParserPort
 from verity.trust.domain.reason_codes import ReasonCode
 
 MAX_INPUT_LENGTH: Final = 2048  # P-TR-04
+MAX_CHAIN_ID: Final = 2**32  # mesmo limite do contrato HTTP (`chain_id`)
+_WALLET: Final = re.compile(r"0x[0-9a-fA-F]{40}")
 MAX_EMAIL_LOCAL: Final = 64
 _HOST_FORBIDDEN: Final = re.compile(r"[\s/?#@:\[\]\\\x00-\x1f\x7f]")
 _LOCAL_FORBIDDEN: Final = re.compile(r"[\s\"<>()\[\]\\,;:@\x00-\x1f\x7f]")
@@ -109,10 +111,42 @@ def normalize_reference_code(raw: str) -> str:
     return code
 
 
-def normalize(channel_type: ChannelType, raw: str, parser: UrlParserPort) -> NormalizedIdentifier:
-    """Normaliza a entrada ou lança `NormalizationError` com o motivo."""
-    if channel_type is ChannelType.WALLET:
+def eip55(address_hex40: str, keccak: Keccak256Port) -> str:
+    """Endereço com o checksum EIP-55, a partir dos 40 dígitos hexadecimais minúsculos."""
+    digest = keccak(address_hex40.encode("ascii")).hex()
+    return "0x" + "".join(c.upper() if c.isalpha() and int(digest[i], 16) >= 8 else c
+                          for i, c in enumerate(address_hex40))
+
+
+def _normalize_wallet(raw: str, chain_id: int | None,
+                      keccak: Keccak256Port | None) -> NormalizedIdentifier:
+    """D-2B-7 (revisada): EIP-55 obrigatório e rede obrigatória. Endereço só em minúsculas ou
+    só em maiúsculas não tem checksum e é recusado: um erro de digitação passaria sem aviso.
+    O valor normalizado é o endereço em minúsculas, igual ao gravado no registro."""
+    if keccak is None:  # composição sem Keccak-256: o tipo continua indisponível
         raise _fail(ReasonCode.INPUT_TYPE_NOT_SUPPORTED)
+    if not _WALLET.fullmatch(raw):
+        raise _fail(ReasonCode.INPUT_INVALID)
+    body = raw[2:]
+    if eip55(body.lower(), keccak) != raw:
+        raise _fail(ReasonCode.ADDRESS_CHECKSUM_INVALID)
+    if chain_id is None:
+        raise _fail(ReasonCode.CHAIN_ID_REQUIRED)
+    if isinstance(chain_id, bool) or not isinstance(chain_id, int) \
+            or not 1 <= chain_id <= MAX_CHAIN_ID:
+        raise _fail(ReasonCode.INPUT_INVALID)
+    return NormalizedIdentifier(ChannelType.WALLET, "0x" + body.lower(), chain_id)
+
+
+def normalize(channel_type: ChannelType, raw: str, parser: UrlParserPort, *,
+              chain_id: int | None = None,
+              keccak: Keccak256Port | None = None) -> NormalizedIdentifier:
+    """Normaliza a entrada ou lança `NormalizationError` com o motivo. `chain_id` e `keccak`
+    só são usados para WALLET."""
+    if channel_type is ChannelType.WALLET:
+        if len(raw) > MAX_INPUT_LENGTH:
+            raise _fail(ReasonCode.INPUT_INVALID)
+        return _normalize_wallet(raw.strip(), chain_id, keccak)
     if channel_type not in SUPPORTED_INPUT_TYPES:
         raise _fail(ReasonCode.INPUT_INVALID)
     if len(raw) > MAX_INPUT_LENGTH:

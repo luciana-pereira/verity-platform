@@ -30,6 +30,7 @@ MAX_ENTRIES: Final = 10_000
 _TIMESTAMP: Final = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 _HEX64: Final = re.compile(r"[0-9a-f]{64}")
 _IDENTIFIER: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+_WALLET_VALUE: Final = re.compile(r"0x[0-9a-f]{40}")
 _PAYLOAD_FIELDS: Final = frozenset({
     "schema_version", "registry_id", "trust_epoch", "sequence", "issued_at", "not_before",
     "expires_at", "key_id", "previous_document_hash", "code_prefixes", "entries",
@@ -113,6 +114,14 @@ def _entry(raw: object) -> RegistryEntry:
     if expires_at <= not_before:
         raise SchemaError("entry not_before must precede expires_at")
     chain_id = data.get("chain_id")
+    if channel_type is ChannelType.WALLET:
+        # D-2B-7 (revisada): carteira só vale numa rede; o valor é o endereço normalizado
+        # (minúsculo), igual ao que o normalizador produz depois de conferir o EIP-55.
+        if chain_id is None:
+            raise SchemaError("WALLET entry requires chain_id")
+        value = data["normalized_value"]
+        if not isinstance(value, str) or not _WALLET_VALUE.fullmatch(value):
+            raise SchemaError("WALLET normalized_value must be a lowercase 0x address")
     return RegistryEntry(
         entry_id=_identifier(data["entry_id"], "entry_id"),
         channel_type=channel_type,
@@ -198,7 +207,8 @@ def consistency_problem(payload: RegistryPayload) -> ReasonCode | None:
         return ReasonCode.SCHEMA_INVALID
     if _code_problem(payload, types):
         return ReasonCode.SCHEMA_INVALID
-    active = [(e.channel_type, e.normalized_value) for e in payload.entries
+    # A mesma carteira pode estar ativa em redes diferentes: a rede faz parte da chave.
+    active = [(e.channel_type, e.normalized_value, e.chain_id) for e in payload.entries
               if e.status is EntryStatus.ACTIVE]
     if len(active) != len(set(active)):
         return ReasonCode.REVOCATION_STATE_INCONSISTENT

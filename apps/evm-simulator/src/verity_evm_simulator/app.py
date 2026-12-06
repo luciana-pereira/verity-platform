@@ -54,7 +54,8 @@ def create_app(settings: Settings | None = None, manager: AnvilManager | None = 
                watchdog_interval_s: float = 5.0) -> FastAPI:
     settings = settings or Settings.from_env()
     rpc = RpcClient(ANVIL_RPC_URL)
-    manager = manager or AnvilManager(rpc, settings.anvil_bin, settings.contract_bin_path)
+    manager = manager or AnvilManager(rpc, settings.anvil_bin, settings.contract_bin_path,
+                                      divergent_bin_path=settings.divergent_bin_path)
     simulator = Simulator(manager, settings.max_waiting, settings.simulation_timeout_s,
                           queue_timeout_s=settings.simulation_timeout_s)
 
@@ -114,8 +115,12 @@ def create_app(settings: Settings | None = None, manager: AnvilManager | None = 
                             "public_blockchain": False},
             "token": {"address": token.address, "symbol": token.symbol,
                       "decimals": token.decimals},
+            # Contratos sintéticos disponíveis; o divergente existe só para testar R-TX-018/019.
+            "fixtures": [{"address": t.address, "symbol": t.symbol, "decimals": t.decimals,
+                          "role": t.role} for t in (token, manager.divergent) if t is not None],
             "participants": [{"address": a, "label": label} for a, label in PARTICIPANTS.items()],
-            "scenarios": [s.as_dict() for s in SCENARIOS],
+            "scenarios": [s.as_dict() for s in SCENARIOS
+                          if manager.divergent is not None or not s.divergent],
         }
 
     @app.post("/api/v1/simulations")

@@ -30,7 +30,7 @@ Design em `specs/transaction-intelligence/design.md`; decisões em `docs/archite
 - FR-TX-11: Regra sem evidência suficiente MUST aparecer como não avaliada e MUST NOT contar como resultado favorável; o sistema MUST NOT usar a classificação `SAFE` nem afirmar que uma transação é segura.
 - FR-TX-12: A comparação antes e depois MUST usar leituras de estado em unidades-base; eventos emitidos são evidência complementar.
 - FR-TX-13: A simulação MUST respeitar limite de gás, timeouts e execução serializada; excedido qualquer limite, o resultado é `SIMULATION_UNAVAILABLE`.
-- FR-TX-14: A demo pública MUST NOT conectar ao Anvil; nela, simulação retorna `SIMULATION_UNAVAILABLE`.
+- FR-TX-14 (emendado em 2026-12-06, D-TX-5 e ADR-0024): A API principal MUST NOT conectar ao Anvil nem a RPC de simulação. Ela MAY pedir a simulação ao simulador isolado do ADR-0024 pelo contrato `simulation-evidence-v1`, quando `EVM_SIMULATOR_API_URL` estiver configurada. Sem simulador, com falha, timeout ou resposta inválida, a simulação retorna `SIMULATION_UNAVAILABLE` com o motivo e a análise estática continua completa. Resultado de simulação enviado pelo cliente MUST NOT ser aceito como evidência.
 - FR-TX-15: O sistema MUST distinguir transferência de moeda nativa para conta (EOA) de envio de valor a contrato, e MUST NOT descrever como transferência simples um destino cujo tipo não foi comprovado (adicionado na revisão integrada, decisão Q-TX-8).
 ## Critérios de aceite adicionados (planned)
 - Seletor conhecido em contrato sem perfil é decodificado por tipo com semântica marcada como não confirmada.

@@ -119,7 +119,9 @@ class VerifyMessage:
         extra = (ReasonCode.SCHEME_ASSUMED,) if candidate.scheme_assumed else ()
         raw = f"https://{candidate.raw}" if candidate.scheme_assumed else candidate.raw
         try:
-            identifier = normalize(kind, raw, self._parser)
+            # Carteira numa mensagem não traz a rede: com EIP-55 válido, o item fica
+            # `CHAIN_ID_REQUIRED`; sem checksum, `ADDRESS_CHECKSUM_INVALID` (D-2B-7 revisada).
+            identifier = normalize(kind, raw, self._parser, keccak=self._verifier.keccak)
         except NormalizationError as error:
             result = unable((error.reason, *extra), now)
             key = (kind, candidate.raw.lower() if kind is ChannelType.WALLET else candidate.raw)

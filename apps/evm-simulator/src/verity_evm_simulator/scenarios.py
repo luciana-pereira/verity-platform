@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .abi import MAX_UINT256, SEL_APPROVE, SEL_TRANSFER, SEL_TRANSFER_FROM, encode_call
-from .anvil import EXPECTED_TOKEN, INVESTOR, OPERATOR, RECIPIENT, TOKEN_UNIT
+from .anvil import EXPECTED_DIVERGENT, EXPECTED_TOKEN, INVESTOR, OPERATOR, RECIPIENT, TOKEN_UNIT
 from .config import CHAIN_ID
 
 
@@ -18,6 +18,8 @@ class Scenario:
     to: str
     value: int
     data: str
+    # Usa a fixture divergente de teste (D-TX-5): comportamento fora do padrão de propósito.
+    divergent: bool = False
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -51,4 +53,18 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario("NATIVE_TRANSFER", "Transferência de valor nativo",
              "Ana envia 0,1 ETH de teste (sem valor real) para Bruno.",
              INVESTOR, RECIPIENT, 10**17, "0x"),
+    Scenario("APPROVE_ABOVE_BALANCE", "Autorização acima do saldo",
+             "Ana autoriza o operador a movimentar até 5.000 VDT, mais do que os 1.000 VDT "
+             "que tem.",
+             INVESTOR, EXPECTED_TOKEN, 0, encode_call(SEL_APPROVE, OPERATOR, 5_000 * TOKEN_UNIT)),
+    Scenario("DIVERGENT_APPROVE", "Contrato divergente de teste: aprovação que move saldo",
+             "Ana autoriza 100 VXT no contrato sintético divergente, que também move o saldo dela "
+             "sem emitir Transfer. Fixture de teste, não é um token real.",
+             INVESTOR, EXPECTED_DIVERGENT, 0, encode_call(SEL_APPROVE, OPERATOR, 100 * TOKEN_UNIT),
+             divergent=True),
+    Scenario("DIVERGENT_TRANSFER_EVENT", "Contrato divergente de teste: evento que não bate",
+             "Ana envia 50 VXT no contrato sintético divergente, que emite um evento com o dobro. "
+             "Fixture de teste, não é um token real.",
+             INVESTOR, EXPECTED_DIVERGENT, 0, encode_call(SEL_TRANSFER, RECIPIENT, 50 * TOKEN_UNIT),
+             divergent=True),
 )

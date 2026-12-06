@@ -156,6 +156,59 @@ def test_inconsistent_entries_are_not_signed(signer: Signer) -> None:
     assert result.code == EXIT_INVALID and "ACTIVE" in result.stderr
 
 
+# --- carteiras (D-2B-7): mesmas regras que o backend aplica em `trust/domain/schema.py` --------
+_WALLET_VALUE = "0x" + "ab" * 20
+
+
+def _with_wallet(signer: Signer, **fields: Any) -> dict[str, Any]:
+    document = payload(signer.key_id())
+    window = {k: document[k] for k in ("not_before", "expires_at")}
+    wallet = {"entry_id": "w-1", "channel_type": "WALLET", "normalized_value": _WALLET_VALUE,
+              "status": "ACTIVE", **window, "display_label": "Carteira sintética",
+              "chain_id": 31337}
+    wallet.update(fields)
+    document["entries"].append({k: v for k, v in wallet.items() if v is not None})
+    return document
+
+
+def test_valid_wallet_entry_is_signed(signer: Signer) -> None:
+    assert signer.sign(_with_wallet(signer)).code == EXIT_OK
+    signed = json.loads((signer.root / "signed.json").read_text())
+    wallet = signed["payload"]["entries"][-1]
+    assert (wallet["normalized_value"], wallet["chain_id"]) == (_WALLET_VALUE, 31337)
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"chain_id": None}, "chain_id ausente"),
+        ({"chain_id": 0}, "chain_id inválido"),
+        ({"chain_id": True}, "chain_id inválido"),
+        ({"normalized_value": "0x" + "AB" * 20}, "minúsculos"),
+        ({"normalized_value": "0xAbAbababababababababababababababababABab"}, "minúsculos"),
+        ({"normalized_value": "0x1234"}, "minúsculos"),
+        ({"normalized_value": "ab" * 20}, "minúsculos"),
+        ({"normalized_value": "0x" + "zz" * 20}, "minúsculos"),
+    ],
+    ids=["missing_chain", "chain_zero", "chain_bool", "uppercase", "checksummed", "short",
+         "no_prefix", "not_hex"],
+)
+def test_invalid_wallet_entry_is_not_signed(signer: Signer, fields: dict[str, Any],
+                                            message: str) -> None:
+    result = signer.sign(_with_wallet(signer, **fields))
+    assert result.code == EXIT_INVALID and message in result.stderr
+    assert not (signer.root / "signed.json").exists()
+
+
+def test_same_wallet_may_be_active_on_two_networks_but_not_twice_on_one(signer: Signer) -> None:
+    document = _with_wallet(signer)
+    document["entries"].append({**document["entries"][-1], "entry_id": "w-2", "chain_id": 1})
+    assert signer.sign(document).code == EXIT_OK
+    document["entries"].append({**document["entries"][-1], "entry_id": "w-3"})
+    result = signer.sign(document, "dup.json")
+    assert result.code == EXIT_INVALID and "ACTIVE" in result.stderr
+
+
 def test_duplicate_json_keys_are_rejected(signer: Signer) -> None:
     source = signer.root / "dup.json"
     source.write_text('{"schema_version": "1", "schema_version": "2"}', encoding="utf-8")

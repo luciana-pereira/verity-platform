@@ -1,17 +1,21 @@
 # Simulador EVM isolado: arquitetura, operação e evidências
 
-Decisão: ADR-0024 (**Proposed**). Enquanto ela não for aceita e a regra `40-evm` atualizada, a demo pública continua sem simulação: basta não definir `VITE_EVM_SIMULATOR_API_URL`. Código: `apps/evm-simulator/`.
+Decisão: ADR-0024 (**Proposed**), com a emenda de 2026-12-06 aprovada pela responsável (D-TX-5: o backend chama o simulador). A regra `40-evm` foi atualizada em 2026-12-06. Sem `VITE_EVM_SIMULATOR_API_URL` no frontend e sem `EVM_SIMULATOR_API_URL` no backend, a demo pública continua sem simulação. Código: `apps/evm-simulator/`.
 
 ## Arquitetura
 ```
 Navegador (Vercel ou Render)
-  ├── /api/...  ──────────────► API principal VERITY (Render): verificação, registro, análise estática
+  ├── /api/...  ──────────────► API principal VERITY (Render): verificação, registro, análise
+  │                               └── EVM_SIMULATOR_API_URL ─► POST /api/v1/simulations (servidor a servidor,
+  │                                                            contrato simulation-evidence-v1)
   └── VITE_EVM_SIMULATOR_API_URL ► Simulador (container próprio)
                                     ├── FastAPI :PORT (7860)  ← única porta pública
                                     └── Anvil 127.0.0.1:8545  ← só loopback, nunca publicado
 ```
-- O frontend chama a API principal para a análise estática (RuleSet v1.0.0) e o simulador para executar o mesmo cenário. A classificação BAIXO/ATENÇÃO/PERIGO vem das regras do backend (`features/transaction-intelligence/risk.ts`).
-- O backend principal não chama o simulador. Ele só libera a origem dele na CSP (`EVM_SIMULATOR_ORIGIN`).
+- O frontend chama o simulador para mostrar o antes e depois do cenário e pede à API principal a análise com `simulate: true`. Desde 2026-12-06 (D-TX-5, emenda do ADR-0024) o backend chama o simulador de servidor para servidor (`EVM_SIMULATOR_API_URL`) e usa só a evidência que ele mesmo obteve nas regras do `RuleSet` 1.2.0. O resultado que o navegador recebeu do simulador nunca é enviado como evidência. A classificação BAIXO/ATENÇÃO/PERIGO vem das regras do backend.
+- O backend também libera a origem do simulador na CSP (`EVM_SIMULATOR_ORIGIN`), para a tela do simulador.
+- Configuração do backend para a simulação: `EVM_SIMULATOR_API_URL=https://<simulador>` e, opcionalmente, `EVM_SIMULATOR_TIMEOUT_SECONDS` (padrão 15). Limites: circuit breaker local (3 falhas, 30 s) e até 10 simulações por minuto saindo do backend, porque todas saem do mesmo IP e dividem o limite `SIMULATOR_SIMULATIONS_PER_MINUTE` do simulador. Com o simulador hibernando (cerca de 1 minuto para acordar no Render free), a análise volta como `SIMULATOR_TIMEOUT` e a estática continua.
+- A imagem implanta também a fixture divergente de teste `DivergentToken` (`SIMULATOR_DIVERGENT_CONTRACT_BIN`), usada só para validar R-TX-018 e R-TX-019.
 - Não há banco: o estado do simulador é efêmero e recriado a cada inicialização.
 
 ## Inicialização (`anvil.py`)
@@ -23,6 +27,7 @@ Navegador (Vercel ou Render)
    - o emissor transfere 1.000 VDT para Ana;
    - Ana autoriza 200 VDT ao operador.
 6. Lê do contrato o saldo e a autorização e confere os valores esperados.
+6a. Implanta a fixture divergente `DivergentToken` (`contracts/DivergentToken.sol`, D-TX-5) pela mesma conta, em `0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0`, e transfere 1.000 VXT para Ana. Sem `SIMULATOR_DIVERGENT_CONTRACT_BIN`, a fixture não é implantada e os cenários dela não aparecem.
 7. Só então o servidor HTTP começa a aceitar conexões. O uvicorn conclui o `lifespan` antes de abrir a porta.
 
 **Recuperação:** se o processo `anvil` morrer ou o RPC não responder, um watchdog (a cada 5 s) e o próximo pedido recriam tudo a partir do passo 1. Se não for possível, as respostas são 503 `SIMULATION_UNAVAILABLE` e `/health` responde 503.
@@ -45,11 +50,16 @@ As contas são as do mnemônico público padrão do Anvil, sem valor e válidas 
 | `TRANSFER_FROM` | operador `transferFrom(Ana, operador, 20 VDT)` | autorização 200 → 180; operador recebe 20 |
 | `TRANSFER_FROM_REJECTED` | operador `transferFrom(Ana, operador, 500 VDT)` | o contrato reverte (`REVERTED`); só o gás de teste muda |
 | `NATIVE_TRANSFER` | Ana envia 0,1 ETH de teste a Bruno | saldo nativo de Bruno +0,1 |
+| `APPROVE_ABOVE_BALANCE` | `approve(operador, 5.000 VDT)` com saldo de 1.000 VDT | autorização 200 → 5.000; R-TX-002 aciona no backend |
+| `DIVERGENT_APPROVE` | `approve(operador, 100 VXT)` na fixture divergente | autorização 100 e, fora do padrão, 100 VXT saem de Ana sem `Transfer`; R-TX-018 e R-TX-019 acionam |
+| `DIVERGENT_TRANSFER_EVENT` | `transfer(Bruno, 50 VXT)` na fixture divergente | Bruno recebe 50, mas o evento declara 100; R-TX-019 aciona |
 
-Cada execução retorna:
-- hash e receipt (status, bloco local, gás e eventos `Transfer`/`Approval` decodificados);
-- estado completo antes e depois;
-- lista de mudanças;
+Cada execução retorna o contrato `simulation-evidence-v1`:
+- `evidence_version`;
+- hash local e receipt (status, bloco local, `gas_used`, `effective_gas_price`, `fee_wei` e eventos `Transfer`/`Approval` decodificados);
+- `target` (destino e hash do código lido antes da execução, `null` para conta);
+- `token` (contrato cujo estado foi lido, com símbolo, decimais, `code_hash` e papel);
+- estado completo antes e depois e a lista de mudanças;
 - `state_restored: true`.
 
 ## Segurança e isolamento
@@ -86,6 +96,18 @@ Simulador (configuração no provedor; nenhuma é secreta):
 | `SIMULATOR_MAX_IN_FLIGHT` | `8` (2 a 64) | pedidos HTTP em andamento no processo; acima, 503 `SIMULATOR_BUSY`. O uvicorn recebe o dobro como `limit_concurrency` |
 | `SIMULATOR_TRUSTED_PROXY_HOPS` | `0` | proxies confiáveis à direita do `X-Forwarded-For`; o item N a partir da direita é quem se conectou à borda. `0`: endereço da conexão. Ver "Proxy e identificação do cliente" |
 | `SIMULATOR_CLOUDFLARE_IPS` | vazio | redes CIDR do Cloudflare. Vazio: `CF-Connecting-IP` nunca é usado. Exige `SIMULATOR_TRUSTED_PROXY_HOPS` maior que 0; recusa rede privada, curinga e prefixo mais curto que /8 (IPv4) ou /16 (IPv6) |
+
+| `SIMULATOR_DIVERGENT_CONTRACT_BIN` | `/app/contracts/DivergentToken.bin` (definida na imagem) | bytecode da fixture divergente (D-TX-5). Vazia: a fixture não é implantada |
+
+Backend principal (serviço `verity` no Render; nenhuma é secreta):
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `EVM_SIMULATOR_API_URL` | vazia | origem do simulador (`https://<simulador>`, porta 443, sem caminho). Vazia ou inválida: `SIMULATOR_NOT_CONFIGURED`, análise estática completa. O valor não vai ao log |
+| `EVM_SIMULATOR_TIMEOUT_SECONDS` | `15` (2 a 30) | timeout de cada operação de rede da chamada ao simulador. O frontend espera até 25 s pela análise simulada |
+| `EVM_SIMULATOR_ORIGIN` | vazia | só para a CSP do frontend servido pelo Render (ver abaixo); não liga a simulação no backend |
+
+Limites do lado do backend: circuit breaker (3 falhas seguidas abrem por 30 s, `SIMULATOR_TEMPORARILY_DISABLED`) e até 10 simulações por minuto saindo do processo (`SIMULATOR_RATE_LIMITED`). Com `SIMULATOR_TRUSTED_PROXY_HOPS=0`, o simulador também conta as chamadas do backend e as do navegador no mesmo balde de `SIMULATOR_SIMULATIONS_PER_MINUTE`.
 
 Frontend: `VITE_EVM_SIMULATOR_API_URL=https://<simulador>`, de build e não secreta.
 - O único consumidor é `simulatorBaseUrl()` em `apps/frontend/src/features/transaction-intelligence/simulator.ts`. O Vite substitui `import.meta.env.VITE_EVM_SIMULATOR_API_URL` pelo valor no `npm run build`.
@@ -163,43 +185,77 @@ O rate limit precisa de uma chave por cliente que o próprio cliente não consig
 - Essas medições não reproduzem o Render. A cota de CPU num host de 6 CPUs e o spin-up do Render (cerca de 1 minuto, segundo https://render.com/docs/free) somam tempos que não foram medidos aqui.
 - **Não está comprovado que o plano gratuito comporta o serviço**, só que o container limitado a 0,1 CPU e 512 MB funcionou neste host.
 
-## Implantação (não executada nesta entrega)
-Pré-requisito: aceitar o ADR-0024 e atualizar a regra `40-evm`.
+## Publicação da etapa 6 (D-TX-5) — procedimento (não executado)
+Nada abaixo foi executado. Cada passo depende de ação manual da responsável no Render, na Vercel ou no terminal local. A produção só pode ser declarada pronta depois do passo 7 concluído no ambiente publicado.
 
-### Checklist para uma futura publicação
-**Antes:**
-- [ ] ADR-0024 `Accepted`; FR-TX-14 e `40-evm` atualizados.
-- [ ] Cota do Render lida no Billing (o monitor de hora em hora mantém a API principal acordada parte do tempo).
-- [ ] Correções de frontend desta entrega publicadas: cold start, "Tentar novamente" e estado inicializando.
-- [ ] Decidido o provedor e o plano; se for o Render free, aceitar o risco de suspensão conjunta ao fim das 750 h.
+**1. Pré-condições (manual)**
+- [ ] Commit, push, PR e merge desta branch autorizados e feitos; o Render publica a partir do `master`.
+- [ ] Cota do Render conferida no Billing: o simulador free divide as 750 h mensais com o serviço `verity`.
+- [ ] Decidido `SIMULATOR_SIMULATIONS_PER_MINUTE`: com `SIMULATOR_TRUSTED_PROXY_HOPS=0`, navegador e backend dividem um balde (padrão 10 por minuto; o teste dos nove cenários com o painel aberto consome quase tudo).
 
-**Na publicação:**
-- [ ] `SIMULATOR_ALLOWED_ORIGINS` definida.
-- [ ] `SIMULATOR_TRUSTED_PROXY_HOPS=0` e `SIMULATOR_CLOUDFLARE_IPS` vazia.
+**2. Build local da nova imagem (conferência antes de publicar)**
+```bash
+cd apps/evm-simulator
+docker build --target test -t verity-evm-simulator:test .
+docker run --rm --network none verity-evm-simulator:test        # esperado: 138 passed
+docker build -t verity-evm-simulator:release .                   # imagem de execução (estágio release)
+```
+**3. Publicação do simulador no Render (manual)**
+- Serviço web separado do `verity`: Language Docker, Root Directory `apps/evm-simulator`, Dockerfile Path `./Dockerfile`, Docker Context `.`, Docker Command vazio, health check `/health`.
+- Variáveis: `SIMULATOR_ALLOWED_ORIGINS` (origem da página que usa o painel, por exemplo `https://verity-platform-two.vercel.app`), `SIMULATOR_TRUSTED_PROXY_HOPS=0`, `SIMULATOR_CLOUDFLARE_IPS` vazia e, se decidido, `SIMULATOR_SIMULATIONS_PER_MINUTE`. `SIMULATOR_DIVERGENT_CONTRACT_BIN` já vem da imagem.
+- Manual Deploy do commit publicado e espera do health check verde.
 
-**Depois:**
-- [ ] `proxy_chain_shape` lido no log; `HOPS` e redes do Cloudflare ajustados só se o formato for o esperado.
-- [ ] Teste de rate limit por dois clientes reais: o 11º pedido de um no mesmo minuto recebe 429, e o outro passa.
-- [ ] Medição da partida no plano escolhido; se passar de 20 s, rever `start_timeout_s` antes de abrir ao público.
-- [ ] Depois de mais de 15 min parado: o painel mostra "inicializando" e conclui, ou cai em `TIMEOUT` com "Tentar novamente".
+**4. Conferência do simulador publicado (HTTPS)**
+```bash
+SIM=https://<simulador>.onrender.com
+curl -sS "$SIM/health"                                          # {"status":"OK","anvil":"OK","chain_id":31337}
+curl -sS "$SIM/api/v1/scenarios" | jq '[.scenarios[].scenario_id] | length'   # 9
+curl -sS "$SIM/api/v1/scenarios" | jq '.fixtures'               # DEMO_TOKEN e DIVERGENT_TEST_CONTRACT
+curl -sSv "$SIM/health" 2>&1 | grep -E 'SSL certificate verify ok|subject:'   # certificado válido
+```
+**5. Configuração do backend principal (manual)**
+- No serviço `verity`: `EVM_SIMULATOR_API_URL=https://<simulador>.onrender.com` (só a origem, sem barra final de caminho) e, se necessário, `EVM_SIMULATOR_TIMEOUT_SECONDS` (padrão 15).
+- Manter `EVM_SIMULATOR_ORIGIN` e `VITE_EVM_SIMULATOR_API_URL` como estão (só para o painel do navegador).
+- Salvar e reiniciar o serviço `verity`.
 
-1. **Escolher o provedor.**
-   - Hugging Face exige plano pago para criar Space Docker.
-   - O Render free não tem custo, mas divide as 750 horas mensais com a VERITY principal (ADR-0024, "Hospedagem").
-2. **Render:**
-   - criar um Web Service novo (separado do serviço `verity`), Language **Docker**, Root Directory `apps/evm-simulator`, Dockerfile Path `./Dockerfile`, Docker Context `.` e Docker Command vazio (usa o `CMD`);
-   - o Render não tem campo de build target ([Docker](https://render.com/docs/docker), [Blueprint](https://render.com/docs/blueprint-spec), consultados em 2026-12-06). O último estágio do Dockerfile, `release`, é igual a `runtime`, então o build padrão já produz a imagem de execução, sem pytest nem ferramentas de desenvolvimento;
-   - health check em `/health`;
-   - definir `SIMULATOR_ALLOWED_ORIGINS`; `PORT` é definida pelo Render;
-   - Build Filter (opcional) em `apps/evm-simulator/**`, para não reconstruir o simulador a cada commit do resto do repositório.
-3. **Hugging Face (se houver plano):**
-   - publicar o conteúdo de `apps/evm-simulator/` na raiz do Space, com um `README.md` de Space contendo `sdk: docker` e `app_port: 7860`;
-   - definir `SIMULATOR_ALLOWED_ORIGINS` como variável do Space.
-4. Definir `VITE_EVM_SIMULATOR_API_URL` na Vercel e publicar de novo o frontend. No serviço principal do Render, defina `VITE_EVM_SIMULATOR_API_URL` e `EVM_SIMULATOR_ORIGIN` **só** se o frontend servido pelo Render também for usar o simulador. Nesse caso, inclua a origem do Render em `SIMULATOR_ALLOWED_ORIGINS`.
-5. Validar (responsável):
-   - `GET <simulador>/health` deve responder `{"status":"OK","anvil":"OK","chain_id":31337}`;
-   - na tela Transações, executar `APPROVE_UNLIMITED` e conferir hash, autorização "200 VDT → ilimitado" e "Estado restaurado: Sim";
-   - `POST <simulador>:8545` não deve existir (a porta não é publicada).
+**6. Validação de ponta a ponta no ambiente publicado**
+```bash
+API=https://verity-vxp8.onrender.com
+curl -sS "$API/api/v1/transactions/catalog" | jq '.ruleset_version, .profiles'   # "1.2.0", 2
+# Os nove cenários, pela API principal (o backend chama o simulador). Pausa para o limite por minuto.
+curl -sS "$SIM/api/v1/scenarios" | jq -c '.scenarios[] | {id: .scenario_id, tx: .transaction}' |
+while read -r item; do
+  id=$(jq -r .id <<<"$item")
+  jq '.tx + {simulate: true}' <<<"$item" |
+    curl -sS -X POST "$API/api/v1/transactions/analyses" -H 'Content-Type: application/json' -d @- |
+    jq -c --arg id "$id" '{id: $id, mode, simulation, reason: .simulation_reason,
+      real: .simulation_evidence.real_execution, profile: .contract.profile_status,
+      rules: [.findings[] | select(.rule_id | IN("R-TX-002","R-TX-017","R-TX-018","R-TX-019"))
+              | "\(.rule_id)=\(.outcome)"]}'
+  sleep 8
+done
+```
+Resultado esperado por cenário (o mesmo do teste `test_every_simulator_scenario_through_the_real_simulator`):
+
+| Cenário | Esperado |
+|---|---|
+| todos | `mode` `SIMULATED`, `simulation` `COMPLETED`, `real: false` |
+| `APPROVE_LIMITED`, `TOKEN_TRANSFER`, `TRANSFER_FROM` | R-TX-017, R-TX-018 e R-TX-019 `NOT_TRIGGERED`; perfil `PROFILE_MATCHED` |
+| `APPROVE_UNLIMITED` | R-TX-001 `TRIGGERED`; R-TX-002 `NOT_TRIGGERED` |
+| `APPROVE_ABOVE_BALANCE` | R-TX-002 `TRIGGERED` |
+| `TRANSFER_FROM_REJECTED` | R-TX-017 `TRIGGERED`; R-TX-018 e R-TX-019 `NOT_EVALUATED` |
+| `NATIVE_TRANSFER` | R-TX-018 `NOT_TRIGGERED`; delta nativo do remetente = −(valor + `fee_wei`) |
+| `DIVERGENT_APPROVE` | R-TX-018 e R-TX-019 `TRIGGERED` |
+| `DIVERGENT_TRANSFER_EVENT` | R-TX-019 `TRIGGERED`; R-TX-018 `NOT_TRIGGERED` |
+
+**7. Indisponibilidade, timeout e análise estática**
+- Simulador hibernado (mais de 15 min sem uso) ou suspenso no Render: repetir um cenário pela API. Esperado: HTTP 200, `mode` `STATIC`, `simulation` `SIMULATION_UNAVAILABLE`, `simulation_reason` `SIMULATOR_TIMEOUT` ou `SIMULATOR_UNAVAILABLE`, R-TX-020 `TRIGGERED` e as regras estáticas iguais às de uma análise sem simulação (por exemplo, R-TX-001 em `APPROVE_UNLIMITED`).
+- Três falhas seguidas: a quarta volta `SIMULATOR_TEMPORARILY_DISABLED` sem chamar o simulador; depois de 30 s, volta a tentar.
+- Análise estática sem simulação (`simulate: false`) e as cinco redes públicas (`chain_id` 1, 137, 56, 42161, 8453, inclusive com `simulate: true`): HTTP 200, `mode` `STATIC`; com `simulate: true`, `simulation_reason` `SIMULATION_NOT_SUPPORTED`.
+- Evidência enviada pelo cliente: `POST` com um campo extra (por exemplo, `"simulation_evidence": {}`) responde 422.
+- Na tela: o painel mostra "Resultado simulado (não é execução real)" e, com o simulador fora, "Simulação: não concluída" com o motivo.
+
+**8. Reversão (manual)**: apagar `EVM_SIMULATOR_API_URL` do serviço `verity` e reiniciar. A análise volta a `SIMULATOR_NOT_CONFIGURED` com o `RuleSet` 1.1.0, sem perder a análise estática.
 
 ## Evidências (execução local, WSL Ubuntu 24.04, Docker, 2026-12-04)
 - **Testes:** `docker build --target test` seguido de `docker run --network none` deu **69 aprovados**. São 23 de integração com Anvil real, 5 de resiliência com processo real e 41 unitários. Ruff e mypy strict sem apontamentos.
@@ -211,10 +267,14 @@ Pré-requisito: aceitar o ADR-0024 e atualizar a regra `40-evm`.
 - Nada foi publicado. Nenhum teste rodou contra produção.
 - **2026-12-06:** `docker build --target test` seguido de `docker run --network none` deu **130 aprovados**: inclui `tests/test_http_limits.py` (identificação do cliente, rate limit, pedidos simultâneos e fila). Ruff e mypy strict sem apontamentos. As medições com recursos limitados estão em "Medições em container limitado".
 
+- **2026-12-06, etapa 6 (D-TX-5):** `docker build --target test` seguido de `docker run --network none` deu **138 aprovados** (inclui `tests/test_integration_evidence.py`: gás e taxa, hashes de código, fixture divergente e restauração). A imagem de execução respondeu com 9 cenários e as fixtures `DEMO_TOKEN` e `DIVERGENT_TEST_CONTRACT`. Com ela no loopback, `apps/backend/tests/integration/test_simulation_api.py` (com `VERITY_TEST_SIMULATOR_URL`) deu **18 aprovados**, incluindo os nove cenários pela API principal. Nada foi publicado; nenhum teste rodou contra o Render.
+
 ## Limitações
 - Rede local de demonstração: não é Ethereum, Sepolia nem outra rede pública. O hash só existe nesse nó, que é descartado.
 - O token e as contas são sintéticos. O símbolo e as casas decimais exibidos vêm do simulador, que conhece o próprio token.
 - Não há `setApprovalForAll` nem ERC-721 no simulador: a análise estática cobre, mas a execução não.
+- A fixture `DivergentToken` é deliberadamente fora do padrão e existe só para testar R-TX-018 e R-TX-019; não representa token real.
+- Chamadas do backend saem de um único IP; com o simulador hibernando, a análise simulada volta `SIMULATOR_TIMEOUT` até ele acordar.
 - Execuções em série (um nó por instância); com muita concorrência, a resposta é "ocupado".
 - Rate limit e fila em memória: valem para uma instância.
 - A identificação por cliente atrás do Cloudflare depende de conferir a cadeia real de proxies. Até lá, todos os clientes dividem um balde.

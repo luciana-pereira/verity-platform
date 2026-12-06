@@ -69,8 +69,8 @@
     {"id": "code-rev-01", "input_type": "INSTITUTION_REFERENCE_CODE", "value": "GLN202510", "category": "revoked_code", "truth": "REVOKED", "expected_state": "NOT_RECOGNIZED", "expected_reason": "CHANNEL_REVOKED"},
     {"id": "code-pre-01", "input_type": "INSTITUTION_REFERENCE_CODE", "value": "XYZ202611", "category": "unknown_prefix", "truth": "NOT_LEGITIMATE", "expected_state": "NOT_RECOGNIZED", "expected_reason": "NO_MATCH"},
 
-    {"id": "wal-01", "input_type": "WALLET", "value": "0x1111111111111111111111111111111111111111", "category": "no_flow_implemented", "truth": "UNDETERMINABLE", "expected_state": "UNABLE_TO_CONFIRM", "expected_reason": "INPUT_TYPE_NOT_SUPPORTED"},
-    {"id": "wal-02", "input_type": "WALLET", "value": "isto-nao-e-carteira", "category": "invalid_input", "truth": "UNDETERMINABLE", "expected_state": "UNABLE_TO_CONFIRM", "expected_reason": "INPUT_TYPE_NOT_SUPPORTED"}
+    {"id": "wal-01", "input_type": "WALLET", "value": "0x1111111111111111111111111111111111111111", "category": "network_required", "truth": "UNDETERMINABLE", "expected_state": "UNABLE_TO_CONFIRM", "expected_reason": "CHAIN_ID_REQUIRED"},
+    {"id": "wal-02", "input_type": "WALLET", "value": "isto-nao-e-carteira", "category": "invalid_input", "truth": "UNDETERMINABLE", "expected_state": "UNABLE_TO_CONFIRM", "expected_reason": "INPUT_INVALID"}
   ],
   "message_cases": [
     {"id": "msg-legit-01", "text": "Ola! Sua solicitacao foi atendida. Detalhes em https://glina.example/pedidos. Duvidas: atendimento@glina.example. Codigo GLN202611.", "message_label": "LEGITIMATE", "expected_identifiers": [
