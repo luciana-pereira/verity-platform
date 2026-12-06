@@ -83,8 +83,8 @@ test("domínio ativo com titular não divulgado: explica sem sugerir fraude nem 
   expect(document.querySelector('[data-finding="IDENTIFIED"]')).toBeNull();
   expect(screen.getByText("Domínio ativo — titular não divulgado publicamente", { selector: "dd" })).toBeTruthy();
   // Fontes, horários e estados preservados.
-  expect(screen.getByText(/rdap\.verisign\.com/)).toBeTruthy();
-  expect(screen.getByText(/cloudflare-dns\.com/)).toBeTruthy();
+  expect(screen.getByText(/\(rdap\.verisign\.com\)/)).toBeTruthy();
+  expect(screen.getByText(/\(cloudflare-dns\.com\)/)).toBeTruthy();
   const body = document.body.textContent ?? "";
   expect(body).toMatch(/\(rdap\.verisign\.com\): respondeu/);
   expect(body).toMatch(/\(cloudflare-dns\.com\): respondeu/);
@@ -103,6 +103,115 @@ test("inconclusivo com fonte sem resposta mantém o texto de análise parcial", 
   render(<ResultCard result={{ ...verdict, identification: partial } as VerificationResponse} title="Site" />);
   expect(document.querySelector('[data-finding="INCONCLUSIVE"]')?.textContent).toMatch(/alguma fonte não respondeu/);
   expect(screen.getByText(/Análise parcial/)).toBeTruthy();
+});
+
+// ---------------------------------------------------------------- e-mail (só apresentação)
+const dnsOk = (facts: Partial<{ resolves: boolean; has_mx: boolean; has_spf: boolean; has_dmarc: boolean }> = {}) => ({
+  source: "DNS", source_name: "cloudflare-dns.com", queried_at: "2026-12-06T01:00:00Z", duration_ms: 90, outcome: "OK", cache_age_s: null,
+  dns: { resolves: true, nameserver_count: 4, has_mx: true, has_spf: true, has_dmarc: true, dnssec_resolver_ad: false,
+    dnssec_scope: "RESOLVER_INDICATION_ONLY", ...facts },
+});
+const mailIdentification = (dns: unknown, extra: Record<string, unknown> = {}) => ({
+  ...undisclosed,
+  evidence: [{ ...undisclosed.evidence[0], source_name: "rdap.verisign.com" }, dns],
+  domain: { host: "provedor-exemplo.com", registrable: "provedor-exemplo.com", subdomain: false, suffix: "com", restricted_category: null, private_suffix: false },
+  ...extra,
+});
+const LOCAL_PART = "maria.souza.teste";
+const mailItem = (identification: unknown) => ({
+  ...verdict, input_type: "EMAIL", value_normalized: `${LOCAL_PART}@provedor-exemplo.com`, start: 0, end: 10, identification,
+});
+const message = (item: unknown) => ({ items: [item], notices: [], state: null, checked_at: "2026-12-06T01:00:00Z", next_safe_action: "Confirme." }) as never;
+const row = (name: string) => document.querySelector(`[data-email-row="${name}"] dd`)?.textContent ?? "";
+
+test("e-mail com MX, SPF e DMARC: separa formato, domínio, registros, caixa postal e titular", () => {
+  render(<MessageResult result={message(mailItem(mailIdentification(dnsOk())))} />);
+  const section = screen.getByRole("region", { name: "Este endereço de e-mail" });
+  expect(row("format")).toBe("Formato aceito pelas regras da VERITY.");
+  expect(row("domain")).toBe("O domínio provedor-exemplo.com existe e respondeu no DNS.");
+  expect(row("mx")).toMatch(/^Publicado: o domínio informa servidores de recebimento/);
+  expect(row("spf")).toBe("Publicado.");
+  expect(row("dmarc")).toBe("Publicado.");
+  expect(row("mailbox")).toMatch(/^Não verificada\. A VERITY não testa se a caixa postal existe nem envia mensagens\./);
+  expect(row("owner")).toMatch(/não identifica a pessoa ou a instituição dona deste endereço/);
+  expect(section.textContent).toMatch(/domínio registrável provedor-exemplo\.com\./);
+  // Nada de afirmar caixa existente, dono, legitimidade, fraude ou invalidade.
+  const text = section.textContent ?? "";
+  for (const word of [/caixa postal existe\./i, /pertence a/i, /legítim/i, /fraude/i, /golpe/i, /inválid/i, /seguro/i]) {
+    expect(text).not.toMatch(word);
+  }
+  // A classificação continua a da API.
+  expect(document.querySelector('[data-finding="INCONCLUSIVE"]')).toBeTruthy();
+  expect(document.querySelector('[data-finding="IDENTIFIED"]')).toBeNull();
+  expect(screen.getByText(/titular não divulgado publicamente/, { selector: "h5" })).toBeTruthy();
+  expect(screen.getByText(/confirme este endereço de e-mail nos canais oficiais/)).toBeTruthy();
+});
+
+test("domínio de e-mail sem MX, SPF nem DMARC: 'não publicado', sem chamar o endereço de inválido", () => {
+  render(<MessageResult result={message(mailItem(mailIdentification(dnsOk({ has_mx: false, has_spf: false, has_dmarc: false }))))} />);
+  expect(row("mx")).toMatch(/^Não publicado: o domínio não informa servidores de recebimento/);
+  expect(row("spf")).toBe("Não publicado.");
+  expect(row("dmarc")).toBe("Não publicado.");
+  expect(screen.getByRole("region", { name: "Este endereço de e-mail" }).textContent).not.toMatch(/inválid/i);
+});
+
+test("DNS sem resposta: não afirma que MX, SPF ou DMARC não existem", () => {
+  const down = { source: "DNS", source_name: "cloudflare-dns.com", queried_at: "2026-12-06T01:00:00Z", duration_ms: 2500, outcome: "UNAVAILABLE", cache_age_s: null };
+  render(<MessageResult result={message(mailItem(mailIdentification(down, { completeness: "PARTIAL", unavailable_sources: ["DNS:cloudflare-dns.com"] })))} />);
+  expect(row("domain")).toBe("Não foi possível consultar o DNS agora. Nada se conclui sobre o domínio.");
+  for (const name of ["mx", "spf", "dmarc"]) {
+    expect(row(name)).toMatch(/^Não consultado agora \(DNS sem resposta\)\. A falta de informação não indica que o registro não exista\./);
+    expect(row(name)).not.toMatch(/^(Publicado|Não publicado)/);
+  }
+  expect(row("mailbox")).toMatch(/^Não verificada/);
+  expect(screen.getByText(/Análise parcial/)).toBeTruthy();
+});
+
+test("NO_MATCH em e-mail é esclarecido como ausência no registro, não como endereço inválido", () => {
+  render(<MessageResult result={message(mailItem(mailIdentification(dnsOk())))} />);
+  const note = document.querySelector("[data-email-no-match]")?.textContent ?? "";
+  expect(note).toBe("Este endereço não consta do registro assinado. Isso não quer dizer que o endereço seja inválido nem que não exista.");
+  expect(document.querySelector('[data-reason="NO_MATCH"]')).toBeTruthy(); // o motivo original continua
+  expect(document.body.textContent).toMatch(/Não reconhecido/); // estado da API preservado
+});
+
+test("e-mail recusado pelo formato não mostra a seção nem o esclarecimento de NO_MATCH", () => {
+  const invalid = { ...verdict, state: "UNABLE_TO_CONFIRM", reason_codes: ["INPUT_INVALID"], input_type: "EMAIL", value_normalized: null, start: 0, end: 5 };
+  render(<MessageResult result={message(invalid)} />);
+  expect(document.querySelector("[data-email-evidence]")).toBeNull();
+  expect(document.querySelector("[data-email-no-match]")).toBeNull();
+  expect(screen.getByText(/O valor informado não é válido para este tipo/)).toBeTruthy();
+});
+
+test("site com o mesmo bloco não mostra a seção de e-mail", () => {
+  render(<ResultCard result={{ ...verdict, identification: mailIdentification(dnsOk()) } as VerificationResponse} title="Site" />);
+  expect(document.querySelector("[data-email-evidence]")).toBeNull();
+  expect(document.querySelector("[data-email-no-match]")).toBeNull();
+});
+
+test("verificação direta de e-mail leva o tipo ao cartão sem mudar a resposta da API", async () => {
+  const response = { ...verdict, identification: mailIdentification(dnsOk()) };
+  mockFetch(response);
+  const result = await verifyIdentifier("EMAIL", `${LOCAL_PART}@provedor-exemplo.com`);
+  expect(result).not.toHaveProperty("input_type");
+  render(<ResultCard result={result} title="E-mail" />);
+  expect(document.querySelector("[data-email-evidence]")).toBeTruthy();
+  expect(document.querySelector("[data-email-no-match]")).toBeTruthy();
+});
+
+test("a parte local do e-mail nunca aparece nas evidências", () => {
+  render(<MessageResult result={message(mailItem(mailIdentification(dnsOk())))} />);
+  const panel = screen.getByRole("region", { name: "Identificação técnica" });
+  expect(panel.textContent).not.toContain(LOCAL_PART);
+});
+
+test("dns malformado é descartado sem perder o bloco de identificação", async () => {
+  mockFetch({ ...verdict, identification: mailIdentification({ ...dnsOk(), dns: { has_mx: "sim" } }) });
+  const result = await verifyIdentifier("EMAIL", "a@provedor-exemplo.com");
+  expect(result.identification?.domain_identification).toBe("DOMAIN_ACTIVE_HOLDER_UNDISCLOSED");
+  expect(result.identification?.evidence.find((e) => e.source === "DNS")).not.toHaveProperty("dns");
+  render(<ResultCard result={result} title="E-mail" />);
+  expect(row("mx")).toMatch(/^Não consultado agora/);
 });
 
 test("sem o bloco, o cartão continua igual (recurso desligado)", () => {

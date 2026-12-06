@@ -40,6 +40,29 @@ export const EVIDENCE_LIMITATION_TEXT: Record<string, string> = {
   WALLET_NETWORK_NOT_SELECTED: "Nenhuma rede foi consultada para esta carteira porque nenhuma rede foi escolhida. Para ver evidências públicas de leitura, escolha a rede da carteira e verifique de novo.",
 };
 
+// E-mail (ADR-0028, D-D7): o que a VERITY verifica e o que não verifica. Textos fixos; a parte
+// local do endereço nunca entra aqui. A caixa postal nunca é testada (sem SMTP nem envio).
+export const EMAIL_EVIDENCE_TEXT = {
+  title: "Este endereço de e-mail",
+  format: "Formato aceito pelas regras da VERITY.",
+  domainFound: (domain: string) => `O domínio ${domain} existe e respondeu no DNS.`,
+  domainNotFound: (domain: string) => `O domínio ${domain} não foi encontrado no DNS.`,
+  domainUnavailable: "Não foi possível consultar o DNS agora. Nada se conclui sobre o domínio.",
+  domainNotQueried: "O DNS não foi consultado.",
+  mxPublished: "Publicado: o domínio informa servidores de recebimento de e-mail.",
+  mxNotPublished: "Não publicado: o domínio não informa servidores de recebimento de e-mail.",
+  spfPublished: "Publicado.",
+  spfNotPublished: "Não publicado.",
+  dmarcPublished: "Publicado.",
+  dmarcNotPublished: "Não publicado.",
+  recordsUnknown: "Não consultado agora (DNS sem resposta). A falta de informação não indica que o registro não exista.",
+  scope: (domain: string) => `Registros verificados no domínio registrável ${domain}. MX, SPF e DMARC são informativos e não comprovam quem usa o endereço.`,
+  mailbox: "Não verificada. A VERITY não testa se a caixa postal existe nem envia mensagens.",
+  ownerUnproven: "O domínio não identifica a pessoa ou a instituição dona deste endereço. A identidade não foi comprovada.",
+  ownerDomainHolder: "O titular do domínio aparece acima, mas isso não comprova quem usa este endereço.",
+  noMatch: "Este endereço não consta do registro assinado. Isso não quer dizer que o endereço seja inválido nem que não exista.",
+};
+
 export const INPUT_TYPE_LABEL: Record<string, string> = {
   URL_ORIGIN: "Site",
   DOMAIN: "Domínio",

@@ -41,6 +41,18 @@ export interface VerificationResponse {
   // ADR-0028: evidências dinâmicas, à parte do veredito. Só com o recurso ligado no servidor.
   identification?: Identification;
 }
+// Fatos do DNS sobre HTTPS (ADR-0030), sempre do domínio registrável. Só existem quando a
+// consulta respondeu; malformados são descartados (ver `withIdentification`).
+export interface DnsFacts {
+  resolves: boolean;
+  nameserver_count: number;
+  has_mx: boolean;
+  has_spf: boolean;
+  has_dmarc: boolean;
+  dnssec_resolver_ad?: boolean | null;
+  dnssec_scope?: string;
+}
+
 export interface IdentificationEvidence {
   source: string;
   source_name: string;
@@ -48,6 +60,7 @@ export interface IdentificationEvidence {
   duration_ms: number;
   outcome: string;
   cache_age_s?: number | null;
+  dns?: DnsFacts;
 }
 export interface Identification {
   ruleset_version: string;
@@ -247,9 +260,34 @@ export function isIdentification(value: unknown): value is Identification {
     && (value.holder === null || (isRecord(value.holder) && typeof value.holder.kind === "string"));
 }
 
+function isDnsFacts(value: unknown): value is DnsFacts {
+  return isRecord(value) && typeof value.resolves === "boolean" && typeof value.has_mx === "boolean"
+    && typeof value.has_spf === "boolean" && typeof value.has_dmarc === "boolean"
+    && typeof value.nameserver_count === "number";
+}
+
+// `dns` fora do contrato sai da evidência; o resto do bloco continua valendo.
+function cleanEvidence(item: IdentificationEvidence): IdentificationEvidence {
+  if (item.dns === undefined || isDnsFacts(item.dns)) return item;
+  const rest = { ...item };
+  delete rest.dns;
+  return rest;
+}
+
 function withIdentification<T extends VerificationResponse>(item: T): T {
   const { identification, ...rest } = item;
-  return isIdentification(identification) ? { ...rest, identification } as T : rest as T;
+  return isIdentification(identification)
+    ? { ...rest, identification: { ...identification, evidence: identification.evidence.map(cleanEvidence) } } as T
+    : rest as T;
+}
+
+// Tipo de entrada de cada resultado de `verifyIdentifier`, sem mudar o objeto devolvido pela API.
+// Itens de mensagem já trazem `input_type`.
+const INPUT_TYPE_OF = new WeakMap<object, string>();
+
+export function inputTypeOf(result: VerificationResponse): string | undefined {
+  const own = (result as Partial<MessageItem>).input_type;
+  return typeof own === "string" ? own : INPUT_TYPE_OF.get(result);
 }
 
 export async function verifyIdentifier(inputType: InputType, value: string, chainId?: number | null): Promise<VerificationResponse> {
@@ -257,6 +295,7 @@ export async function verifyIdentifier(inputType: InputType, value: string, chai
   const result = withIdentification(await postJson("/api/v1/verifications", body, isVerification));
   // ADR-0027, Fase 4: só existe com a Lina conversacional ligada no servidor.
   publishAnalysisContext(result, "VERIFICATION", `estado ${result.state}`);
+  INPUT_TYPE_OF.set(result, inputType);
   return result;
 }
 
