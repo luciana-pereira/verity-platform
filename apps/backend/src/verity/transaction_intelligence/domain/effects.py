@@ -7,7 +7,7 @@ sem perfil, a quantidade fica em unidade mínima.
 from dataclasses import dataclass
 from enum import StrEnum
 
-from verity.transaction_intelligence.domain.catalog import profile_for
+from verity.transaction_intelligence.domain.catalog import ContractProfile
 from verity.transaction_intelligence.domain.model import (
     UNLIMITED_ALLOWANCE_THRESHOLD,
     DecodedCall,
@@ -64,8 +64,8 @@ class Effects:
     movements: tuple[Movement, ...]
 
 
-def _token_amount(tx: TransactionInput, raw: int) -> Amount:
-    profile = profile_for(tx.chain_id, tx.to)
+def _token_amount(profile: ContractProfile | None, raw: int) -> Amount:
+    # Símbolo e decimais só do perfil aplicado (40-evm), nunca do contrato.
     if profile is None or profile.decimals is None:
         return Amount(raw, None, None)
     return Amount(raw, format_units(raw, profile.decimals), profile.display_symbol)
@@ -85,7 +85,8 @@ def _uint(call: DecodedCall, name: str) -> int:
     return value
 
 
-def derive(tx: TransactionInput, call: DecodedCall, network: Network) -> Effects:
+def derive(tx: TransactionInput, call: DecodedCall, network: Network,
+           profile: ContractProfile | None = None) -> Effects:
     permissions: list[Permission] = []
     movements: list[Movement] = []
     if tx.value > 0:  # moeda nativa sai sempre que há valor, qualquer que seja a função
@@ -98,18 +99,19 @@ def derive(tx: TransactionInput, call: DecodedCall, network: Network) -> Effects
     confirmed = call.semantics_confirmed
     if call.function_id == "F-01":
         movements.append(Movement(MovementKind.TOKEN, tx.sender, _address(call, "to"), tx.to,
-                                  _token_amount(tx, _uint(call, "amount")), confirmed))
+                                  _token_amount(profile, _uint(call, "amount")), confirmed))
     elif call.function_id == "F-02":
         source = _address(call, "from")
         movements.append(Movement(MovementKind.TOKEN, source, _address(call, "to"), tx.to,
-                                  _token_amount(tx, _uint(call, "amount")), confirmed))
+                                  _token_amount(profile, _uint(call, "amount")), confirmed))
         permissions.append(Permission(PermissionKind.ALLOWANCE_CONSUMED, source, tx.sender,
-                                      tx.to, _token_amount(tx, _uint(call, "amount")), False,
+                                      tx.to, _token_amount(profile, _uint(call, "amount")), False,
                                       confirmed))
     elif call.function_id == "F-03":
         amount = _uint(call, "amount")
         permissions.append(Permission(PermissionKind.TOKEN_ALLOWANCE, tx.sender,
-                                      _address(call, "spender"), tx.to, _token_amount(tx, amount),
+                                      _address(call, "spender"), tx.to,
+                                      _token_amount(profile, amount),
                                       amount >= UNLIMITED_ALLOWANCE_THRESHOLD, confirmed))
     elif call.function_id == "F-06":
         approved = call.param("approved") is True

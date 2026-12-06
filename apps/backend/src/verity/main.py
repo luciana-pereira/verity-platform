@@ -61,9 +61,12 @@ from verity.shared.kernel.ids import new_id
 from verity.transaction_intelligence.application.analysis import AnalyzeTransaction
 from verity.transaction_intelligence.application.chain_reading import LookupTransaction
 from verity.transaction_intelligence.application.external_abi import ExternalAbiDecoder
-from verity.transaction_intelligence.application.ports import ChainReaderPort
+from verity.transaction_intelligence.application.ports import ChainReaderPort, SimulationPort
+from verity.transaction_intelligence.application.recognition import TrustRecognitionAdapter
+from verity.transaction_intelligence.domain.validation import to_checksum
 from verity.transaction_intelligence.infrastructure.evm_rpc import build_chain_reader
 from verity.transaction_intelligence.infrastructure.keccak import keccak256
+from verity.transaction_intelligence.infrastructure.simulator_client import build_simulator
 from verity.transaction_intelligence.infrastructure.sourcify import SourcifyClient
 from verity.transaction_intelligence.presentation.api import TransactionApi
 from verity.transaction_intelligence.presentation.api import router as transactions_router
@@ -75,6 +78,7 @@ from verity.trust.application.evidence_summary import (
 )
 from verity.trust.application.message import VerifyMessage
 from verity.trust.application.odbl_export import GENERATOR_SOURCES, ExportDerivedDatabase
+from verity.trust.application.recognition import RecognitionQuery
 from verity.trust.application.registry_state import TrustRegistryState
 from verity.trust.application.regulatory import LookupRegulatory
 from verity.trust.application.regulatory_model import GeneratorInfo
@@ -347,7 +351,10 @@ def _build_trust(
     )
     parser, counter = AdaUrlParser(), SqlVerificationCounter(sessions, clock)
     latency = SqlLatencyRecorder(sessions, clock)
-    verify = VerifyIdentifier(state, parser, shared_unicode_security(), clock, counter, latency)
+    # D-2B-7 (revisada): o EIP-55 de carteiras usa o mesmo Keccak-256 de Transaction
+    # Intelligence (D-TX-DEP-1), injetado aqui por porta; Trust não importa outro contexto.
+    verify = VerifyIdentifier(state, parser, shared_unicode_security(), clock, counter, latency,
+                              keccak=keccak256)
     regulatory_store = SqlRegulatoryStore(sessions, clock)
     regulatory = LookupRegulatory(regulatory_store, clock, settings.regulatory_stale_after_days)
     # ADR-0028: veredito sempre local; evidências gratuitas só com a opção ligada.
@@ -372,6 +379,8 @@ def _build_trust(
         regulatory=regulatory,
         entities=entities,
         derived_database=ExportDerivedDatabase(regulatory_store, generator_info(settings)),
+        # Q-TX-5: reconhecimento só pelas entradas WALLET do registro assinado.
+        recognition=RecognitionQuery(state, clock),
     )
 
 
@@ -425,7 +434,8 @@ def _incident_write_guard(credential: AdminCredential) -> Callable[[Request], No
 
 
 def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
-               chain_reader: ChainReaderPort | None = None) -> FastAPI:
+               chain_reader: ChainReaderPort | None = None,
+               simulation_port: SimulationPort | None = None) -> FastAPI:
     settings = settings or Settings()
     clock = clock or SystemClock()
     configure_logging(settings.log_level)
@@ -452,7 +462,18 @@ def create_app(settings: Settings | None = None, clock: ClockPort | None = None,
         publish_context=publish)
     app.state.incidents = _build_incident_response(sessions, clock)
     app.state.outbox_runner = _build_outbox_runner(settings, clock, sessions)
-    analyze = AnalyzeTransaction(keccak256)
+    # Design §7 (Q-TX-5): contrapartes reconhecidas só pelas entradas WALLET do registro
+    # assinado. A ACL de Transaction Intelligence consome a RecognitionQuery de Trust; os dois
+    # contextos não se importam.
+    recognition = app.state.trust.recognition
+    # ADR-0024, emenda D-TX-5: simulação opcional pelo simulador isolado; sem URL, desligada.
+    simulator = simulation_port or build_simulator(
+        settings.evm_simulator_api_url, settings.app_env, settings.evm_simulator_timeout_seconds,
+        lambda address: to_checksum(address, keccak256))
+    analyze = AnalyzeTransaction(
+        keccak256, None if recognition is None else TrustRecognitionAdapter(recognition),
+        clock=clock.now,  # o relógio decide se a revisão do perfil técnico está vigente
+        simulator=simulator)
     # ADR-0021: ABI do Sourcify só como decodificação auxiliar; desligada sem SOURCIFY_ENABLED.
     external = ExternalAbiDecoder(reader, sourcify,
                                   keccak256, clock.now,

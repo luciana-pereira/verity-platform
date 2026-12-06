@@ -37,7 +37,11 @@ class ReasonCode(StrEnum):
     USERINFO_PRESENT = "USERINFO_PRESENT"
     NORMALIZATION_FAILED = "NORMALIZATION_FAILED"
     # Código de referência e mensagem (D-2B-1).
-    INPUT_TYPE_NOT_SUPPORTED = "INPUT_TYPE_NOT_SUPPORTED"  # D-2B-7 (WALLET)
+    # Tipo sem fonte confiável (código de sessão) ou carteira sem Keccak-256 configurado.
+    INPUT_TYPE_NOT_SUPPORTED = "INPUT_TYPE_NOT_SUPPORTED"
+    # Carteira (D-2B-7 revisada): EIP-55 obrigatório e rede obrigatória.
+    ADDRESS_CHECKSUM_INVALID = "ADDRESS_CHECKSUM_INVALID"
+    CHAIN_ID_REQUIRED = "CHAIN_ID_REQUIRED"
     NO_IDENTIFIER_FOUND = "NO_IDENTIFIER_FOUND"
     # Sinais adicionais: nunca mudam o estado calculado (§11).
     SCHEME_ASSUMED = "SCHEME_ASSUMED"

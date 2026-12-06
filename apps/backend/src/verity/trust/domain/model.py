@@ -18,11 +18,11 @@ class ChannelType(StrEnum):
     INSTITUTION_REFERENCE_CODE = "INSTITUTION_REFERENCE_CODE"
 
 
-# Tipos de entrada verificáveis (D-F2-1, D-2B-1). O schema aceita todos os tipos;
-# WALLET não é suportado e gera INPUT_TYPE_NOT_SUPPORTED (D-2B-7).
+# Tipos de entrada verificáveis (D-F2-1, D-2B-1). WALLET (D-2B-7 revisada em 2026-12-06): exige
+# EIP-55 válido e chain_id; o normalizador recebe a função Keccak-256 por porta.
 SUPPORTED_INPUT_TYPES: frozenset[ChannelType] = frozenset(
     {ChannelType.URL_ORIGIN, ChannelType.DOMAIN, ChannelType.EMAIL, ChannelType.PHONE_TEST,
-     ChannelType.INSTITUTION_REFERENCE_CODE}
+     ChannelType.INSTITUTION_REFERENCE_CODE, ChannelType.WALLET}
 )
 HOST_TYPES: frozenset[ChannelType] = frozenset(
     {ChannelType.URL_ORIGIN, ChannelType.DOMAIN, ChannelType.EMAIL}
@@ -111,10 +111,13 @@ class AcceptedDocument:
 
 @dataclass(frozen=True)
 class NormalizedIdentifier:
-    """Só construído pelo normalizador (ADR-0010)."""
+    """Construído pelo normalizador (ADR-0010) ou, para endereços já em bytes canônicos, pela
+    consulta de reconhecimento."""
 
     channel_type: ChannelType
     value: str
+    # Só para WALLET (D-2B-7 revisada): a carteira é reconhecida numa rede específica.
+    chain_id: int | None = None
 
 
 @dataclass(frozen=True)

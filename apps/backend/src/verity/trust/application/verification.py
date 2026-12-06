@@ -26,7 +26,7 @@ from verity.trust.domain.model import (
 )
 from verity.trust.domain.normalization import NormalizationError, normalize
 from verity.trust.domain.policy import decide, unable
-from verity.trust.domain.ports import UnicodeSecurityPort, UrlParserPort
+from verity.trust.domain.ports import Keccak256Port, UnicodeSecurityPort, UrlParserPort
 from verity.trust.domain.reason_codes import ReasonCode
 from verity.trust.domain.schema import SchemaError
 from verity.trust.domain.signals import HostIndex, build_host_index, unicode_signals
@@ -38,7 +38,8 @@ class VerifyIdentifier:
     def __init__(self, state: TrustRegistryState, parser: UrlParserPort,
                  unicode: UnicodeSecurityPort, clock: ClockPort,
                  counter: VerificationCounter, latency: LatencyRecorder | None = None,
-                 timer: Callable[[], float] = time.perf_counter) -> None:
+                 timer: Callable[[], float] = time.perf_counter,
+                 keccak: Keccak256Port | None = None) -> None:
         self._state = state
         self._parser = parser
         self._unicode = unicode
@@ -46,13 +47,17 @@ class VerifyIdentifier:
         self._counter = counter
         self._latency = latency
         self._timer = timer
+        # Sem Keccak-256, WALLET continua `INPUT_TYPE_NOT_SUPPORTED` (composição incompleta).
+        self.keccak = keccak
         self._index: HostIndex | None = None
 
-    def execute(self, input_type: str, value: str) -> VerificationResult:
+    def execute(self, input_type: str, value: str,
+                chain_id: int | None = None) -> VerificationResult:
+        """`chain_id` só é usado para WALLET, que exige a rede (D-2B-7 revisada)."""
         started = self._timer()
         now = self._clock.now()
         try:
-            result = self._verify(input_type, value)
+            result = self._verify(input_type, value, chain_id)
         except Exception as error:
             logger.error("verification failed", extra={"error_type": type(error).__name__})
             result = unable((ReasonCode.REGISTRY_UNAVAILABLE,), now)
@@ -63,12 +68,13 @@ class VerifyIdentifier:
             self._latency.record(input_type, self._timer() - started)
         return result
 
-    def _verify(self, input_type: str, value: str) -> VerificationResult:
+    def _verify(self, input_type: str, value: str, chain_id: int | None) -> VerificationResult:
         now = self._clock.now()
         if input_type not in ChannelType.__members__:
             return unable((ReasonCode.INPUT_INVALID,), now)
         try:
-            identifier = normalize(ChannelType(input_type), value, self._parser)
+            identifier = normalize(ChannelType(input_type), value, self._parser,
+                                   chain_id=chain_id, keccak=self.keccak)
         except NormalizationError as error:
             return unable((error.reason,), now)
         return self.check(identifier, self._state.current(), now)

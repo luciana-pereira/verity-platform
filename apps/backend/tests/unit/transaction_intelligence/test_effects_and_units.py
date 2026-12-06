@@ -1,4 +1,7 @@
 """Rede, unidades, permissões e movimentações derivadas da chamada decodificada."""
+import dataclasses
+from datetime import UTC, datetime
+
 import pytest
 
 from tests.unit.transaction_intelligence.support import (
@@ -112,10 +115,14 @@ def test_token_amount_without_profile_stays_in_minimal_units() -> None:
 
 def test_token_amount_with_profile_uses_the_profile_decimals(
         monkeypatch: pytest.MonkeyPatch) -> None:
-    profile = catalog.ContractProfile(LOCAL_CHAIN_ID, addr(TOKEN), "ERC20", 6, "TST",
-                                      frozenset({"F-01", "F-02", "F-03"}))
+    # Revisão sem vencimento: o teste não depende da data do sistema.
+    profile = dataclasses.replace(catalog.DEMO_TOKEN, address=addr(TOKEN), decimals=6,
+                                  display_symbol="TST",
+                                  review_valid_until=datetime.max.replace(tzinfo=UTC))
     monkeypatch.setattr(catalog, "PROFILES", (profile,))
-    analysis = run(data=transfer(OTHER, 1_234_567))
+    # Só o código conferido aplica o perfil (D-TX-4): a leitura é representada pelo hash.
+    analysis = USE_CASE.analyze_input(run(data=transfer(OTHER, 1_234_567)).transaction,
+                                      runtime_code_hash=profile.runtime_code_hash)
     assert analysis.call.semantics_confirmed is True
     assert analysis.effects is not None
     [movement] = analysis.effects.movements

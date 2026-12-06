@@ -1,6 +1,6 @@
 """Decodificação estática (design §4, passos 6 a 10). Nada é adivinhado (I-TX-03)."""
 
-from verity.transaction_intelligence.domain.catalog import BY_SELECTOR, profile_for
+from verity.transaction_intelligence.domain.catalog import BY_SELECTOR, ContractProfile
 from verity.transaction_intelligence.domain.model import (
     DecodedCall,
     DecodingStatus,
@@ -16,7 +16,7 @@ def _word(data: bytes, index: int) -> bytes:
     return data[start:start + _WORD]
 
 
-def decode(tx: TransactionInput) -> DecodedCall:
+def decode(tx: TransactionInput, profile: ContractProfile | None = None) -> DecodedCall:
     data = tx.data
     if not data:  # passo 6
         status = DecodingStatus.NATIVE_VALUE if tx.value > 0 else DecodingStatus.NO_OPERATION
@@ -52,7 +52,8 @@ def decode(tx: TransactionInput) -> DecodedCall:
             params.append(Param(name, abi_type, number == 1))
         else:
             params.append(Param(name, abi_type, int.from_bytes(word, "big")))
-    profile = profile_for(tx.chain_id, tx.to)  # passo 10
+    # Passo 10: só o perfil aplicado (rede e endereço exatos, revisão vigente, código não
+    # divergente) confirma a semântica.
     confirmed = (not spec.requires_profile
                  or (profile is not None and spec.function_id in profile.supported_functions))
     return call(DecodingStatus.DECODED, tuple(params), confirmed)

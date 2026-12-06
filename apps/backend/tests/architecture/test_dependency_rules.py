@@ -152,6 +152,9 @@ NETWORK_ALLOWED_MODULES = frozenset({
     "verity.trust.infrastructure.regulatory.egress",
     # ADR-0005 (emenda D3) e ADR-0020: leitura somente das redes públicas aprovadas.
     "verity.transaction_intelligence.infrastructure.evm_rpc",
+    # ADR-0024 (emenda de 2026-12-06, D-TX-5): adaptador do simulador isolado; https pelo
+    # transporte fixado de evm_rpc, http só no loopback em local-dev e test.
+    "verity.transaction_intelligence.infrastructure.simulator_client",
     # ADR-0008 e ADR-0020 (emendas de 2026-12-04): único adaptador do provedor de IA (Gemini),
     # usado só pelo resumo explicativo opcional.
     "verity.trust.infrastructure.gemini_summary",

@@ -76,7 +76,9 @@ def test_normalization(channel: ChannelType, raw: str, expected: str) -> None:
         (P, "11999990000", ReasonCode.INPUT_INVALID),
         (P, "+0123", ReasonCode.INPUT_INVALID),
         (P, "+5511999990000123456", ReasonCode.INPUT_INVALID),
-        (ChannelType.WALLET, "0x" + "ab" * 20, ReasonCode.INPUT_TYPE_NOT_SUPPORTED),  # D-2B-7
+        # Sem Keccak-256 injetado, WALLET continua indisponível (D-2B-7 revisada; casos com
+        # Keccak em test_wallet.py).
+        (ChannelType.WALLET, "0x" + "ab" * 20, ReasonCode.INPUT_TYPE_NOT_SUPPORTED),
     ],
 )
 def test_rejections(channel: ChannelType, raw: str, reason: ReasonCode) -> None:

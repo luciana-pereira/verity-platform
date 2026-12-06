@@ -173,8 +173,12 @@ def test_registry_verdicts_by_kind(make_client: Factory, net: Net) -> None:
     assert state("REFERENCE_CODE", "GLN202611") == ("RECOGNIZED", ["EXACT_MATCH"])
     assert state("SESSION_CODE", "AB12CD34") == ("UNABLE_TO_CONFIRM",
                                                  ["INPUT_TYPE_NOT_SUPPORTED"])
+    # D-2B-7 revisada: sem checksum EIP-55, a carteira é recusada; com checksum e sem rede,
+    # o veredito pede a rede.
     assert state("WALLET_OR_TRANSACTION", "0x" + "ab" * 20) == (
-        "UNABLE_TO_CONFIRM", ["INPUT_TYPE_NOT_SUPPORTED"])
+        "UNABLE_TO_CONFIRM", ["ADDRESS_CHECKSUM_INVALID"])
+    assert state("WALLET_OR_TRANSACTION", "0x70997970C51812dc3A010C7d01b50e0d17dc79C8") == (
+        "UNABLE_TO_CONFIRM", ["CHAIN_ID_REQUIRED"])
     assert state("WALLET_OR_TRANSACTION", "0x" + "cd" * 32) is None  # sem tipo no registro
 
 
@@ -380,8 +384,9 @@ def test_wallet_gets_evm_evidence_without_a_registry_verdict(make_client: Factor
                                                              net: Net) -> None:
     body = verify(make_client(identification_evidence_enabled=True), "WALLET",
                   "0x" + "ab" * 20, chain_id=1)
+    # Endereço sem checksum EIP-55: o veredito recusa; as evidências públicas continuam.
     assert (body["state"], body["reason_codes"]) == ("UNABLE_TO_CONFIRM",
-                                                    ["INPUT_TYPE_NOT_SUPPORTED"])
+                                                    ["ADDRESS_CHECKSUM_INVALID"])
     ident = body["identification"]
     assert ident["evm"] == {"value": "0x" + "ab" * 20}
     # Sem RPC configurado nesta aplicação de teste: a fonte aparece desligada, sem inferência.

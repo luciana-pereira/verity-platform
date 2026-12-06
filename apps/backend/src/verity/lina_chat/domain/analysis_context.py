@@ -254,6 +254,24 @@ def _call(value: Any) -> dict[str, Any]:
     }
 
 
+def _simulation_facts(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    sim = _map(value, "SIMULATION_EVIDENCE")
+    receipt = _map(sim.get("receipt") or {}, "RECEIPT")
+    return {
+        "origin": _code(sim.get("origin"), "ORIGIN"),
+        "real_execution": _bool(sim.get("real_execution"), "REAL_EXECUTION", optional=False),
+        "on_chain_observation": _bool(sim.get("on_chain_observation"), "ON_CHAIN",
+                                      optional=False),
+        "receipt_status": _code(receipt.get("status"), "RECEIPT_STATUS"),
+        "token_changes": len(_list(sim.get("token_changes"), "TOKEN_CHANGES")),
+        "allowance_changes": len(_list(sim.get("allowance_changes"), "ALLOWANCE_CHANGES")),
+        "native_changes": len(_list(sim.get("native_changes"), "NATIVE_CHANGES")),
+        "events": len(_list(sim.get("events"), "EVENTS")),
+    }
+
+
 def _analysis(body: Mapping[str, Any]) -> dict[str, Any]:
     if body.get("result") == "REJECTED":
         return {"result": "REJECTED", "reason_codes": _codes(body.get("reason_codes"), "REASON")}
@@ -271,10 +289,17 @@ def _analysis(body: Mapping[str, Any]) -> dict[str, Any]:
         "native_value": {"display": _decimal(tx.get("value_display"), "VALUE"),
                          "unit": _ident(tx.get("value_unit"))},
         "calldata_bytes": _int(tx.get("calldata_bytes"), "CALLDATA"),
+        # Perfil técnico (ADR-0016): só estado, padrão, símbolo, origem e se o código foi
+        # conferido. Endereço, hash do código, caminho da fonte e datas ficam de fora.
+        "contract_profile_status": _code(contract.get("profile_status"), "PROFILE_STATUS",
+                                         optional=True),
         "contract_profile": None if profile is None else {
             "standard": _code(_map(profile, "PROFILE").get("standard"), "STANDARD",
                               optional=True),
-            "symbol": _ident(profile.get("symbol"))},
+            "symbol": _ident(profile.get("symbol")),
+            "origin": _code(profile.get("origin"), "ORIGIN", optional=True),
+            "code_checked": _bool(profile.get("code_checked"), "CODE_CHECKED"),
+            "legitimacy": _code(profile.get("legitimacy"), "LEGITIMACY", optional=True)},
         "call": _call(body.get("call")),
         "permissions": [{
             "kind": _code(_map(p, "PERMISSION").get("kind"), "KIND"),
@@ -298,7 +323,18 @@ def _analysis(body: Mapping[str, Any]) -> dict[str, Any]:
         "not_evaluated": [_rule(x) for x in _list(summary.get("not_evaluated"),
                                                   "NOT_EVALUATED")],
         "simulation": _code(body.get("simulation"), "SIMULATION", optional=True),
+        "simulation_reason": _code(body.get("simulation_reason"), "SIMULATION_REASON",
+                                   optional=True),
+        # D-TX-5: só o resultado e contagens. Endereços, hashes, valores e o hash local da
+        # simulação ficam de fora.
+        "simulation_evidence": _simulation_facts(body.get("simulation_evidence")),
         "limitations": _codes(body.get("limitations"), "LIMITATION"),
+        # Design §7: só o papel e o estado do reconhecimento. Endereço, rótulo e versão do
+        # registro ficam de fora.
+        "counterparties": [{
+            "role": _ident(_map(c, "COUNTERPARTY").get("role")),
+            "recognition": _code(c.get("recognition"), "RECOGNITION")}
+            for c in _list(body.get("counterparties"), "COUNTERPARTIES")],
     }
 
 

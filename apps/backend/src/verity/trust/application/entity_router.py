@@ -177,7 +177,7 @@ class VerifyEntities:
         items = []
         network_budget = MAX_NETWORK_ENTITIES
         for entity in extraction.entities:
-            registry = self._registry(entity, now)
+            registry = self._registry(entity, now, chain_id)
             identification: EntityIdentification | None = None
             local: tuple[SignalItem, ...] = ()
             official: tuple[OfficialMatch, ...] = ()
@@ -231,7 +231,8 @@ class VerifyEntities:
 
     # ---------------------------------------------------------------- veredito do registro
 
-    def _registry(self, entity: Entity, now: datetime) -> VerificationResult | None:
+    def _registry(self, entity: Entity, now: datetime,
+                  chain_id: int | None = None) -> VerificationResult | None:
         if entity.type is EntityType.SEAL_CREDENTIAL and entity.seal is not None:
             return self._seal(entity.seal, now)
         if entity.type is EntityType.SESSION_CODE:
@@ -239,7 +240,9 @@ class VerifyEntities:
             return unable((ReasonCode.INPUT_TYPE_NOT_SUPPORTED,), now)
         if entity.registry_type is None or entity.registry_value is None:
             return None
-        return self._verify.execute(entity.registry_type.value, entity.registry_value)
+        # Carteira: rede escolhida no pedido ou indicada no próprio texto (EIP-681).
+        chain = chain_id if chain_id is not None else entity.chain_id_hint
+        return self._verify.execute(entity.registry_type.value, entity.registry_value, chain)
 
     def _seal(self, seal: SealCredential, now: datetime) -> VerificationResult:
         try:
@@ -272,8 +275,8 @@ class VerifyEntities:
             return build_result(VerificationState.NOT_RECOGNIZED, (ReasonCode.NO_MATCH,),
                                 registry_version, now)
         # O estado é o da própria entrada no registro vigente (ativa, revogada ou vencida).
-        return self._verify.check(NormalizedIdentifier(entry.channel_type, entry.normalized_value),
-                                  status, now)
+        return self._verify.check(NormalizedIdentifier(entry.channel_type, entry.normalized_value,
+                                                       entry.chain_id), status, now)
 
     def _registered_registrables(self, status: RegistryStatus) -> frozenset[str]:
         document = status.document

@@ -29,15 +29,24 @@ from verity.transaction_intelligence.domain.catalog import (
     ABI_CATALOG_VERSION,
     ACTIONS,
     PROFILES,
-    profile_for,
+    ContractProfile,
+    ProfileStatus,
 )
 from verity.transaction_intelligence.domain.effects import Amount, Effects
 from verity.transaction_intelligence.domain.events import DecodedEvent
 from verity.transaction_intelligence.domain.external_abi import AuxParam
-from verity.transaction_intelligence.domain.model import ALLOWED_CHAIN_ID, Analysis, DecodedCall
+from verity.transaction_intelligence.domain.model import (
+    ALLOWED_CHAIN_ID,
+    Analysis,
+    CounterpartyRecognition,
+    DecodedCall,
+    EvidenceSource,
+    RecognitionStatus,
+)
 from verity.transaction_intelligence.domain.networks import NETWORKS, Network
 from verity.transaction_intelligence.domain.ports import Keccak256Port
-from verity.transaction_intelligence.domain.rules import RULES, RULESET_VERSION
+from verity.transaction_intelligence.domain.rules import RULES
+from verity.transaction_intelligence.domain.simulation import SimAccount, role_of
 from verity.transaction_intelligence.domain.units import format_units
 from verity.transaction_intelligence.domain.validation import TransactionRejectedError, to_checksum
 
@@ -156,7 +165,8 @@ def _effects(effects: Effects | None, keccak: Keccak256Port) -> dict[str, Any]:
 def _analysis(result: Analysis, api: TransactionApi) -> dict[str, Any]:
     tx = result.transaction
     network = result.network
-    profile = profile_for(tx.chain_id, tx.to)
+    check = result.profile_check
+    profile = None if check is None else check.applied
     return {
         "result": "ANALYZED",
         "mode": result.mode.value,
@@ -177,9 +187,13 @@ def _analysis(result: Analysis, api: TransactionApi) -> dict[str, Any]:
         # conhecida não o torna confiável.
         "contract": {
             "address": to_checksum(tx.to, api.keccak),
-            "profile": None if profile is None else {
-                "standard": profile.standard, "symbol": profile.display_symbol,
-                "decimals": profile.decimals},
+            # Estado da conferência; o perfil só aparece quando aplicado (PROFILE_MATCHED).
+            # Perfil é dado técnico de ABI, não atesta legitimidade.
+            "profile_status": (ProfileStatus.NO_PROFILE if check is None
+                               else check.status).value,
+            "profile": None if profile is None or check is None else {
+                **_profile(profile),
+                "code_checked": check.status is ProfileStatus.PROFILE_MATCHED},
         },
         **_effects(result.effects, api.keccak),
         "call": _call(result.call, api.keccak),
@@ -189,7 +203,8 @@ def _analysis(result: Analysis, api: TransactionApi) -> dict[str, Any]:
             "outcome": f.outcome.value,
             "level": f.level.value,
             "reason_code": f.reason_code,
-            "evidence": [{"source": e.source.value, "fields": dict(e.fields)} for e in f.evidence],
+            "evidence": [{"source": e.source.value, "origin": _ORIGIN[e.source],
+                          "fields": dict(e.fields)} for e in f.evidence],
         } for f in result.findings],
         "summary": {
             "highest_level": result.summary.highest_level,
@@ -197,9 +212,113 @@ def _analysis(result: Analysis, api: TransactionApi) -> dict[str, Any]:
             "not_evaluated": list(result.summary.not_evaluated),
         },
         "simulation": result.simulation.value,
+        # D-TX-5: motivo quando a simulação foi pedida e não concluída; evidência só quando o
+        # próprio backend a obteve do simulador isolado. Nunca execução real nem dado on-chain.
+        "simulation_reason": None if result.simulation_failure is None
+        else result.simulation_failure.value,
+        "simulation_evidence": _simulation(result, api.keccak),
         "limitations": [limitation.value for limitation in result.limitations],
+        # Design §7. None: consulta não ligada. O rótulo só existe com KNOWN e é o texto
+        # assinado pela instituição no registro vigente; nada é inferido.
+        "counterparties": _counterparties(result.counterparties, api.keccak),
         "checked_at": _timestamp(api.clock()),
     }
+
+
+# De onde vem cada evidência (D-TX-5): análise estática dos dados, registro assinado de Trust ou
+# simulação local. A VERITY nunca executa transação real; observação on-chain só existe na
+# consulta de transação publicada (`source: PUBLIC_NETWORK_READ`).
+_ORIGIN: dict[EvidenceSource, str] = {
+    EvidenceSource.STATIC_DECODE: "STATIC_ANALYSIS",
+    EvidenceSource.RECOGNITION_LOOKUP: "TRUST_REGISTRY",
+    EvidenceSource.STATE_READ_BEFORE: "SIMULATION",
+    EvidenceSource.STATE_READ_AFTER: "SIMULATION",
+    EvidenceSource.SIMULATION_RECEIPT: "SIMULATION",
+    EvidenceSource.RECEIPT_LOG: "SIMULATION",
+    EvidenceSource.SIMULATOR: "SIMULATION",
+}
+
+
+def _simulation(result: Analysis, keccak: Keccak256Port) -> dict[str, Any] | None:
+    ev = result.simulation_evidence
+    if ev is None:
+        return None
+    tx, call = result.transaction, result.call
+
+    def address(value: bytes) -> str:
+        return to_checksum(value, keccak)
+
+    def changes(before: tuple[SimAccount, ...], after: tuple[SimAccount, ...],
+                field: str) -> list[dict[str, Any]]:
+        new = {a.address: getattr(a, field) for a in after}
+        return [{"account": address(a.address), "role": role_of(tx, call, a.address),
+                 "before": str(getattr(a, field)), "after": str(new[a.address]),
+                 "delta": str(new[a.address] - getattr(a, field))}
+                for a in before if new[a.address] != getattr(a, field)]
+
+    return {
+        "origin": "SIMULATION",
+        "executed_on": "ANVIL_LOCAL_SIMULATOR",
+        "chain_id": tx.chain_id,
+        "real_execution": False,
+        "on_chain_observation": False,
+        "state_restored": True,
+        "evidence_version": "simulation-evidence-v1",
+        "local_tx_hash": "0x" + ev.local_tx_hash.hex(),
+        "receipt": {"status": "REVERTED" if ev.reverted else "SUCCESS",
+                    "block_number": str(ev.block_number), "gas_used": str(ev.gas_used),
+                    "effective_gas_price": str(ev.effective_gas_price),
+                    "fee_wei": str(ev.fee_wei)},
+        "native_breakdown": {"value_wei": str(tx.value), "fee_wei": str(ev.fee_wei)},
+        "target": {"address": address(tx.to), "has_code": ev.target_code_hash is not None,
+                   "code_hash": None if ev.target_code_hash is None
+                   else "0x" + ev.target_code_hash.hex()},
+        "state_contract": {"address": address(ev.state_contract),
+                           "symbol": ev.state_contract_symbol,
+                           "decimals": ev.state_contract_decimals},
+        "token_changes": changes(ev.before, ev.after, "token_units"),
+        "native_changes": changes(ev.before, ev.after, "native_wei"),
+        "allowance_changes": [{"owner": address(owner), "spender": address(spender),
+                               "owner_role": role_of(tx, call, owner),
+                               "spender_role": role_of(tx, call, spender),
+                               "before": str(old), "after": str(new)}
+                              for (owner, spender), (old, new)
+                              in ev.allowance_changes().items()],
+        "events": [{"kind": e.kind.value, "first": address(e.first), "second": address(e.second),
+                    "value": str(e.value)} for e in ev.events],
+    }
+
+
+def _profile(profile: ContractProfile) -> dict[str, Any]:
+    return {
+        "profile_id": profile.profile_id,
+        "profile_version": profile.profile_version,
+        "chain_id": profile.chain_id,
+        "standard": profile.standard,
+        "symbol": profile.display_symbol,
+        "decimals": profile.decimals,
+        "origin": profile.origin.value,
+        "source": profile.source,
+        "reviewed_at": _timestamp(profile.reviewed_at),
+        "review_valid_until": _timestamp(profile.review_valid_until),
+        "legitimacy": "NOT_ASSESSED",  # perfil técnico não é reconhecimento nem reputação
+    }
+
+
+def _counterparties(items: tuple[CounterpartyRecognition, ...] | None,
+                    keccak: Keccak256Port) -> list[dict[str, Any]] | None:
+    if items is None:
+        return None
+    return [{
+        "role": c.role,
+        "address": to_checksum(c.address, keccak),
+        "recognition": c.recognition.status.value,
+        "label": c.recognition.label if c.recognition.status is RecognitionStatus.KNOWN
+        else None,
+        "registry_version": None if c.recognition.registry_version is None else {
+            "trust_epoch": c.recognition.registry_version[0],
+            "sequence": c.recognition.registry_version[1]},
+    } for c in items]
 
 
 @router.post("/analyses")
@@ -216,11 +335,12 @@ def analyze(body: AnalysisRequest, api: TransactionDep, response: Response) -> d
 
 
 @router.get("/catalog")
-def catalog(response: Response) -> dict[str, Any]:
+def catalog(api: TransactionDep, response: Response) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
     return {
         "abi_catalog_version": ABI_CATALOG_VERSION,
-        "ruleset_version": RULESET_VERSION,
+        # 1.1.0 com a consulta de reconhecimento ligada; 1.0.0 sem ela.
+        "ruleset_version": api.analyze.ruleset_version,
         "chain_id": ALLOWED_CHAIN_ID,
         "networks": [_network(network) for network in NETWORKS],
         "functions": [{"function_id": s.function_id, "signature": s.signature,
@@ -228,6 +348,9 @@ def catalog(response: Response) -> dict[str, Any]:
                        "semantic_type": s.semantic_type.value,
                        "requires_profile": s.requires_profile} for s in ACTIONS],
         "profiles": len(PROFILES),
+        # Só perfis de contratos sintéticos da rede local (ADR-0016, nota de 2026-12-06).
+        "contract_profiles": [{**_profile(p), "address": to_checksum(p.address, api.keccak)}
+                              for p in PROFILES],
         "rules": [{"rule_id": r.rule_id, "reason_code": r.reason_code, "level": r.level.value}
                   for r in RULES],
     }
@@ -335,6 +458,7 @@ def _lookup(result: Lookup, api: TransactionApi) -> dict[str, Any]:
     body: dict[str, Any] = {
         "result": result.outcome.value,
         "source": "PUBLIC_NETWORK_READ",
+        "origin": "ON_CHAIN_OBSERVATION",  # dados lidos da rede pública; a VERITY não executa
         "network": _network(result.network),
         "tx_hash": "0x" + result.tx_hash.hex(),
         "limitations": [limitation.value for limitation in result.limitations],

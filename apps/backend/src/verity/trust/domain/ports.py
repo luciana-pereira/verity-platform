@@ -36,6 +36,13 @@ class UrlParserPort(Protocol):
         ...
 
 
+class Keccak256Port(Protocol):
+    """Keccak-256 (não o SHA3-256 do NIST), para conferir o EIP-55 de carteiras. A implementação
+    é injetada pela composição (`main.py`); Trust não importa outro contexto nem a biblioteca."""
+
+    def __call__(self, data: bytes) -> bytes: ...
+
+
 class UnicodeSecurityPort(Protocol):
     """Confusáveis e restrição de scripts (UTS #39, D-2B-3)."""
 
