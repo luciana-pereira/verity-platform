@@ -514,7 +514,6 @@ textarea { resize: vertical; min-height: 7rem; }
 .tx-examples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0 1rem; }
 .tx-example { min-height: 2.5rem; padding: 0.4rem 0.9rem; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); cursor: pointer; font: inherit; font-size: var(--text-sm); transition: border-color 0.15s ease; }
 .tx-example:hover { border-color: var(--accent); }
-.tx-check { display: flex; align-items: center; gap: 0.5rem; margin: 0.75rem 0; font-weight: 500; }
 .tx-findings { list-style: none; padding: 0; margin: 0.5rem 0 0; display: grid; gap: 0.5rem; }
 .tx-finding { padding: 0.6rem 0.8rem; border-radius: var(--radius-sm); border: 1px solid var(--border); border-left-width: 6px; }
 .tx-finding p { margin: 0.25rem 0 0; }

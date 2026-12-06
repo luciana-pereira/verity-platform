@@ -46,8 +46,26 @@ const LIMITATION_TEXT: Record<string, string> = {
   NOT_A_PUBLIC_BLOCKCHAIN_RESULT: "O resultado vale só para o estado simulado; numa rede real ele pode ser diferente.",
 };
 
-export function simulationGuide(outcome: SimOutcome<SimulationResult> | null): string {
-  if (outcome === null) return "Posso executar um cenário de demonstração numa rede local isolada e mostrar o antes e o depois.";
+/** Estado do serviço antes de qualquer execução: consultando, disponível ou não. */
+export type SimulatorAvailability = SimOutcome<ScenarioList> | null;
+
+const NOT_CONFIGURED: SimOutcome<ScenarioList> = { kind: "unavailable", reason: "NOT_CONFIGURED" };
+
+/**
+ * Fala da Lina no painel. Só oferece execução quando o simulador respondeu com o catálogo; sem
+ * simulador, explica o que continua valendo, sem repetir o aviso de estado mostrado ao lado.
+ */
+export function simulationGuide(outcome: SimOutcome<SimulationResult> | null, availability: SimulatorAvailability = null): string {
+  if (outcome === null) {
+    if (availability === null) return "Assim que o simulador responder, mostro os cenários que posso executar.";
+    if (availability.kind === "unavailable" && availability.reason === "NOT_CONFIGURED") {
+      return "Nesta publicação não executo cenários. A análise acima continua valendo: ela mostra o que a transação pede, sem executar nada.";
+    }
+    if (availability.kind !== "ok") {
+      return "Sem resposta do simulador, não executo cenários nem mostro antes e depois. A análise acima continua disponível.";
+    }
+    return "Posso executar um cenário de demonstração numa rede local isolada e mostrar o antes e o depois.";
+  }
   if (outcome.kind !== "ok") return "Não consegui executar agora. Sem execução, não mostro antes e depois.";
   const result = outcome.data;
   if (result.receipt.status === "REVERTED") return "O contrato recusou a transação: nada mudou além do gás de teste gasto.";
@@ -119,12 +137,18 @@ interface Props {
 }
 
 export function SimulationPanel({ onAnalyze, baseUrl = simulatorBaseUrl() }: Props) {
-  const [catalog, setCatalog] = useState<SimOutcome<ScenarioList> | null>(null);
+  // Sem URL, o estado é conhecido de saída: nada é consultado e nada é oferecido.
+  const [catalog, setCatalog] = useState<SimulatorAvailability>(baseUrl ? null : NOT_CONFIGURED);
   const [running, setRunning] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<SimOutcome<SimulationResult> | null>(null);
 
   useEffect(() => {
+    if (!baseUrl) {
+      setCatalog(NOT_CONFIGURED);
+      return undefined;
+    }
     let active = true;
+    setCatalog(null);
     void fetchScenarios(baseUrl).then((result) => { if (active) setCatalog(result); });
     return () => { active = false; };
   }, [baseUrl]);
@@ -142,10 +166,17 @@ export function SimulationPanel({ onAnalyze, baseUrl = simulatorBaseUrl() }: Pro
   return (
     <section className="verify-card" aria-labelledby="sim-title">
       <h2 id="sim-title">Executar na EVM local de demonstração</h2>
-      <p>
-        Cada cenário é analisado pela VERITY e executado numa <strong>rede EVM local isolada</strong> (Anvil, chain ID 31337), com contas e
-        token sintéticos. Depois de cada execução o estado volta ao inicial. Nada é enviado a Ethereum, Sepolia ou outra rede pública.
-      </p>
+      {catalog?.kind === "ok" ? (
+        <p>
+          Cada cenário é analisado pela VERITY e executado numa <strong>rede EVM local isolada</strong> (Anvil, chain ID 31337), com contas e
+          token sintéticos. Depois de cada execução o estado volta ao inicial. Nada é enviado a Ethereum, Sepolia ou outra rede pública.
+        </p>
+      ) : (
+        <p>
+          Quando o simulador de demonstração está disponível, este painel executa cenários sintéticos numa rede EVM local isolada
+          (Anvil, chain ID 31337) e mostra o antes e o depois. Nada é enviado a Ethereum, Sepolia ou outra rede pública.
+        </p>
+      )}
       {catalog === null && <p aria-live="polite">Consultando o simulador…</p>}
       {catalog !== null && catalog.kind !== "ok" && (
         <p className="tx-undetermined" role="status">{catalog.kind === "unavailable" ? UNAVAILABLE_TEXT[catalog.reason] : UNAVAILABLE_TEXT.UNAVAILABLE}</p>
@@ -161,7 +192,7 @@ export function SimulationPanel({ onAnalyze, baseUrl = simulatorBaseUrl() }: Pro
         </div>
       )}
       <div className="results" aria-live="polite" aria-busy={running !== null}>
-        <p className="speech"><strong>Lina:</strong> {simulationGuide(outcome)}</p>
+        <p className="speech"><strong>Lina:</strong> {simulationGuide(outcome, catalog)}</p>
         {outcome?.kind === "unavailable" && <p className="tx-undetermined" role="status">{UNAVAILABLE_TEXT[outcome.reason]}</p>}
         {outcome?.kind === "rejected" && <p className="tx-undetermined" role="status">Execução recusada: {REJECTED_TEXT[outcome.code] ?? outcome.code}</p>}
         {outcome?.kind === "ok" && <ResultView result={outcome.data} labels={labels} />}

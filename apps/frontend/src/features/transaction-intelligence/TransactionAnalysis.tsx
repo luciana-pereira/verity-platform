@@ -35,6 +35,10 @@ type State =
   | { kind: "rateLimited" }
   | { kind: "done"; response: AnalysisResponse };
 
+// A API principal só faz análise estática (40-evm): o modo é sempre este. A execução sintética,
+// quando existe, aparece no painel do simulador, com o estado real dele.
+const MODE_TEXT = "Análise estática: lê os dados, não executa a transação";
+
 function FindingItem({ finding }: { finding: Finding }) {
   return (
     <li className={`tx-finding tx-level-${finding.level.toLowerCase()}`}>
@@ -105,13 +109,10 @@ function AnalysisCard({ result }: { result: AnalysisResult }) {
         </dl>
       )}
       <dl className="result-meta">
-        <div><dt>Modo</dt><dd>{result.mode === "STATIC" ? "Análise estática (sem simulação)" : "Simulação"}</dd></div>
+        <div><dt>Modo</dt><dd>{MODE_TEXT}</dd></div>
         <div><dt>Catálogo / regras</dt><dd>v{result.abi_catalog_version} / v{result.ruleset_version}</dd></div>
         <div><dt>Analisado em</dt><dd>{new Date(result.checked_at).toLocaleString("pt-BR")}</dd></div>
       </dl>
-      {result.simulation === "SIMULATION_UNAVAILABLE" && (
-        <p className="tx-undetermined">Simulação pedida, mas a API principal não executa transações: nenhum resultado é inferido. A execução sintética fica no painel "Executar na EVM local de demonstração", quando o simulador está configurado.</p>
-      )}
 
       <h4>Riscos identificados: regras acionadas ({triggered.length})</h4>
       {triggered.length === 0
@@ -145,7 +146,6 @@ export function TransactionAnalysis() {
   const [to, setTo] = useState("");
   const [value, setValue] = useState("0");
   const [data, setData] = useState("0x");
-  const [simulate, setSimulate] = useState(false);
   const [chainId, setChainId] = useState<number>(CHAIN_ID);
   const [networks, setNetworks] = useState<NetworkInfo[]>([]);
 
@@ -175,11 +175,12 @@ export function TransactionAnalysis() {
 
   const canSubmit = sender.trim() !== "" && to.trim() !== "" && state.kind !== "loading";
 
-  async function analyze(tx: { from: string; to: string; value: string; data: string }, wantSimulation: boolean, chain: number = chainId) {
+  async function analyze(tx: { from: string; to: string; value: string; data: string }, chain: number = chainId) {
     setState({ kind: "loading" });
     try {
+      // A API principal não executa transações: o pedido é sempre só de análise estática.
       const response = await analyzeTransaction({
-        chain_id: chain, from: tx.from.trim(), to: tx.to.trim(), value: tx.value.trim(), data: tx.data.trim(), simulate: wantSimulation,
+        chain_id: chain, from: tx.from.trim(), to: tx.to.trim(), value: tx.value.trim(), data: tx.data.trim(), simulate: false,
       });
       setState({ kind: "done", response });
     } catch (error) {
@@ -190,7 +191,7 @@ export function TransactionAnalysis() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit) return;
-    await analyze({ from: sender, to, value, data }, simulate);
+    await analyze({ from: sender, to, value, data });
   }
 
   function analyzeScenario(tx: SimTx) {
@@ -198,9 +199,8 @@ export function TransactionAnalysis() {
     setTo(tx.to);
     setValue(tx.value);
     setData(tx.data);
-    setSimulate(false);
     setChainId(tx.chain_id);
-    void analyze(tx, false, tx.chain_id);
+    void analyze(tx, tx.chain_id);
   }
 
   const guide = transactionGuide(state as TransactionLinaContext);
@@ -236,9 +236,6 @@ export function TransactionAnalysis() {
         <input id="tx-value" className="tx-mono" value={value} inputMode="numeric" autoComplete="off" onChange={(e) => setValue(e.target.value)} />
         <label htmlFor="tx-data">Dados da chamada (calldata, hexadecimal com 0x)</label>
         <textarea id="tx-data" className="tx-mono" rows={3} value={data} spellCheck={false} onChange={(e) => setData(e.target.value)} />
-        <label className="tx-check">
-          <input type="checkbox" checked={simulate} onChange={(e) => setSimulate(e.target.checked)} /> Pedir simulação à API principal (ela não executa transações; use o painel de demonstração abaixo)
-        </label>
         <button className="primary-button" type="submit" disabled={!canSubmit}>
           {state.kind === "loading" ? "Analisando…" : "Analisar transação"}
         </button>
