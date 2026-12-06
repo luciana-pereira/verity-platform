@@ -1,5 +1,7 @@
 <p align="center">
-  <img src="docs/assets/verity-banner.svg" alt="VERITY by OneMind" width="100%">
+  <!-- <img src="docs/assets/verity-banner.svg" alt="VERITY by OneMind" width="100%"> -->
+  <img width="100%" alt="VERITY by OneMind" src="https://github.com/user-attachments/assets/1ab137df-54ef-48d1-b649-3a03fdba8f55" />
+
 </p>
 
 # VERITY by OneMind
