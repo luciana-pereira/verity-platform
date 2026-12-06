@@ -162,13 +162,13 @@ Origem: regras de EVM aprovadas no Lote 0 e consolidadas no Lote 4 e na revisão
 - Valor nativo sem calldata: `NATIVE_TRANSFER` só para EOA comprovada; destino com código é `VALUE_CALL_TO_CONTRACT`; sem evidência, `NATIVE_TARGET_UNVERIFIED` (`UNDETERMINED`).
 
 **Regras de risco**
-- `RuleSet` v1.0.0 com R-TX-001 a R-TX-023; resultado por regra `TRIGGERED`, `NOT_TRIGGERED` ou `NOT_EVALUATED`. `NOT_EVALUATED` nunca conta como favorável. Não existe nível `SAFE` nem texto "seguro".
+- `RuleSet` v1.2.0 com R-TX-001 a R-TX-023 (v1.1.0 sem simulador e v1.0.0 sem reconhecimento, preservadas); resultado por regra `TRIGGERED`, `NOT_TRIGGERED` ou `NOT_EVALUATED`. `NOT_EVALUATED` nunca conta como favorável. Não existe nível `SAFE` nem texto "seguro".
 - Severidade de R-TX-002 em reavaliação (Q-TX-7); não alterar sem decisão.
 
 **Simulação**
 - Executar sob snapshot e reverter ao final; nenhum estado persiste; revert do snapshot conferido.
 - Simulações serializadas, com limite de gás, timeouts e fila (P-TX-05 a P-TX-08, propostos).
-- Nó indisponível ou falha retorna `SIMULATION_UNAVAILABLE`; nunca inferir resultado. A demo pública não conecta ao Anvil; nela a simulação retorna `SIMULATION_UNAVAILABLE`.
+- Nó indisponível ou falha retorna `SIMULATION_UNAVAILABLE`; nunca inferir resultado. A API principal não conecta ao Anvil; com `EVM_SIMULATOR_API_URL`, ela pede a simulação ao simulador isolado (ADR-0024, emenda D-TX-5, contrato `simulation-evidence-v1`) e, sem ele, a simulação retorna `SIMULATION_UNAVAILABLE`.
 - Simulação descreve o estado da fixture local e não garante o resultado real.
 
 **Contratos e blockchain**

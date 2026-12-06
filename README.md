@@ -105,7 +105,7 @@ São três recursos distintos, com garantias diferentes.
 | Consulta on-chain | Lê uma transação já publicada: status, bloco, confirmações, taxas e eventos `Transfer`, `Approval` e `ApprovalForAll`. Em seguida aplica a mesma análise estática | Não assina, não transmite e não simula nada na rede pública |
 | Simulação EVM | Executa cenários sintéticos num serviço independente, com Anvil em `127.0.0.1:8545` e chain ID 31337. Cada execução roda sob snapshot e o estado é restaurado em seguida | Não usa rede pública nem carteira real, e o RPC do Anvil não é exposto |
 
-A análise estática **não equivale à execução** da transação. A API principal não executa transações: um pedido de simulação feito a ela responde `SIMULATION_UNAVAILABLE`. A execução sintética acontece só no simulador independente.
+A análise estática **não equivale à execução** da transação. A API principal não executa transações. A execução sintética acontece só no simulador independente, que o backend chama quando a simulação está configurada; sem ele, o pedido de simulação responde `SIMULATION_UNAVAILABLE` e a análise estática continua.
 
 Regras que dependem de dados ausentes, como saldo anterior ou reconhecimento da contraparte, aparecem como "não avaliadas". Uma regra não avaliada nunca conta a favor da transação.
 
@@ -316,6 +316,7 @@ O backend lê somente variáveis de ambiente; nenhum arquivo `.env` é carregado
 | `IDENTIFICATION_EVIDENCE_ENABLED` | evidências RDAP e DNS no roteador de entidades |
 | `EVM_RPC_*`, `EVM_RPC_ALLOWED_HOSTS` | provedores RPC da leitura on-chain |
 | `VITE_EVM_SIMULATOR_API_URL` | URL do simulador, lida no build do frontend |
+| `EVM_SIMULATOR_API_URL`, `EVM_SIMULATOR_TIMEOUT_SECONDS` | simulador que o backend chama quando a análise pede simulação (D-TX-5); vazia, a análise continua só estática |
 
 A lista completa e os padrões estão em [`.env.example`](.env.example). Os guias de cada integração estão em [`docs/operations/`](docs/operations/). Segredos, como a URL do banco e as chaves de provedores, ficam no painel do provedor e nunca no repositório.
 
