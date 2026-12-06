@@ -260,6 +260,100 @@ def test_settings_reject_malformed_enabled_chains_without_echo(raw: str) -> None
     assert "EVM_RPC_ENABLED_CHAINS" in str(error.value)
 
 
+# ---------------------------------------------------------------- BNB Smart Chain e Arbitrum One
+# Formatos reais dessas redes, reproduzidos no RPC simulado. Conferidos à mão, somente leitura,
+# contra os endpoints públicos documentados em docs/operations/evm-rpc.md (2026-12-06).
+
+ALL_PUBLIC = frozenset(network.chain_id for network in PUBLIC_NETWORKS)
+ZERO_WORD = "0x" + "0" * 64
+
+
+@pytest.mark.parametrize("chain_id", [1, 137, 8453, 56, 42161])
+def test_every_public_network_reads_when_enabled_and_configured(chain_id: int) -> None:
+    multi = build({chain_id: FakeNode(chain_id)}, enabled=ALL_PUBLIC)
+    assert multi.availability(chain_id) is ReadAvailability.AVAILABLE
+    read = multi.read_transaction(chain_id, HASH)
+    assert read is not None and read.receipt is not None and read.block is not None
+    assert read.role is EndpointRole.PRIMARY and read.attempts == 1
+
+
+def test_bnb_system_transaction_with_zero_gas_price() -> None:
+    # Primeira transação de cada bloco da BNB Smart Chain: legada, gasPrice 0, para o contrato
+    # de sistema dos validadores, sem campos EIP-1559.
+    tx = default_tx(type="0x0", gasPrice="0x0", to="0x0000000000000000000000000000000000001000",
+                    input="0xf340fa01" + ZERO_WORD[2:], value="0x2386f26fc10000")
+    del tx["maxFeePerGas"], tx["maxPriorityFeePerGas"]
+    node = FakeNode(56, tx=tx, receipt=default_receipt(effectiveGasPrice="0x0", logs=[]))
+    read = build({56: node}, enabled=ALL_PUBLIC).read_transaction(56, HASH)
+    assert read is not None and read.receipt is not None
+    assert (read.transaction.tx_type, read.transaction.gas_price) == (0, 0)
+    assert read.transaction.max_fee_per_gas is None
+    assert read.receipt.effective_gas_price == 0 and read.receipt.logs == ()
+
+
+def test_arbitrum_internal_transaction_type_0x6a() -> None:
+    # Primeira transação de cada bloco do Arbitrum One (ArbitrumInternalTx): tipo 0x6a, gás 0,
+    # remetente 0x...a4b05. O receipt traz campos próprios da rede, que são ignorados.
+    tx = default_tx(type="0x6a", gas="0x0", gasPrice="0x0", value="0x0", input="0x6bf6a42d",
+                    to="0x00000000000000000000000000000000000a4b05",
+                    **{"from": "0x00000000000000000000000000000000000a4b05"})
+    del tx["maxFeePerGas"], tx["maxPriorityFeePerGas"]
+    receipt = default_receipt(gasUsed="0x0", effectiveGasPrice="0x0", logs=[],
+                              gasUsedForL1="0x0", l1BlockNumber="0x1588a6f")
+    read = build({42161: FakeNode(42161, tx=tx, receipt=receipt)},
+                 enabled=ALL_PUBLIC).read_transaction(42161, HASH)
+    assert read is not None and read.receipt is not None
+    assert read.transaction.tx_type == 0x6A and read.receipt.gas_used == 0
+    assert read.receipt.l1_fee is None  # Arbitrum não informa l1Fee: a taxa vem de gasUsed
+
+
+def test_arbitrum_eip1559_transaction_with_l1_gas_fields() -> None:
+    receipt = default_receipt(gasUsedForL1="0x1f40", l1BlockNumber="0x1588a6f")
+    read = build({42161: FakeNode(42161, receipt=receipt)},
+                 enabled=ALL_PUBLIC).read_transaction(42161, HASH)
+    assert read is not None and read.receipt is not None
+    assert read.transaction.tx_type == 2 and len(read.receipt.logs) == 1
+
+
+@pytest.mark.parametrize(("configured_as", "answers_as"), [(56, 42161), (42161, 56), (56, 1)])
+def test_bnb_and_arbitrum_endpoints_answering_another_chain_are_refused(
+        configured_as: int, answers_as: int) -> None:
+    node = FakeNode(answers_as)
+    with pytest.raises(ChainReadError) as error:
+        build({configured_as: node}, enabled=ALL_PUBLIC).read_transaction(configured_as, HASH)
+    assert error.value.failure is ReadFailure.CHAIN_ID_MISMATCH
+    assert set(node.calls) == {"eth_chainId"}  # nada além do chain ID é lido
+
+
+@pytest.mark.parametrize("chain_id", [56, 42161])
+def test_bnb_and_arbitrum_fall_back_to_the_secondary(chain_id: int) -> None:
+    primary, secondary = FakeNode(chain_id), FakeNode(chain_id)
+    primary.fail = lambda method: (503, b"")
+    read = build({chain_id: primary}, secondary=secondary,
+                 enabled=ALL_PUBLIC).read_transaction(chain_id, HASH)
+    assert read is not None and read.role is EndpointRole.SECONDARY and read.attempts == 2
+
+
+@pytest.mark.parametrize("chain_id", [56, 42161])
+def test_bnb_and_arbitrum_unavailable_never_become_a_result(chain_id: int) -> None:
+    node = FakeNode(chain_id)
+    node.fail = lambda method: (503, b"")
+    with pytest.raises(ChainReadError) as error:
+        build({chain_id: node}, enabled=ALL_PUBLIC).read_transaction(chain_id, HASH)
+    assert error.value.failure is ReadFailure.UNAVAILABLE
+
+
+def test_enabled_but_without_provider_is_not_configured_and_never_contacted() -> None:
+    # Situação da publicação em 2026-12-06: 56 e 42161 habilitadas, sem RPC primário.
+    multi = build({1: FakeNode(1)}, enabled=ALL_PUBLIC)
+    for chain_id in (56, 42161):
+        assert multi.availability(chain_id) is ReadAvailability.NOT_CONFIGURED
+        assert multi.configuration(chain_id) == ReadConfiguration(enabled=True, configured=False)
+        with pytest.raises(ChainReadError) as error:
+            multi.read_transaction(chain_id, HASH)
+        assert error.value.failure is ReadFailure.NOT_CONFIGURED
+
+
 def test_block_request_asks_only_for_the_header() -> None:
     sent: list[dict[str, object]] = []
     node = FakeNode()
