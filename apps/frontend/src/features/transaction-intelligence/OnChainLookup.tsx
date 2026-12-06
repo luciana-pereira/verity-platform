@@ -4,7 +4,7 @@
 // ADR-0026: só redes habilitadas (EVM_RPC_ENABLED_CHAINS) e com provedor podem ser escolhidas.
 import { type FormEvent, useEffect, useState } from "react";
 import { RateLimitedError } from "../../api";
-import { type LookupFound, type LookupResponse, type NetworkInfo, type OnChainEvent, lookupTransaction } from "./api";
+import { type LookupFound, type LookupResponse, type NetworkInfo, type OnChainEvent, type OnChainStatus, lookupTransaction } from "./api";
 import { formatAmount } from "./content";
 import { ExternalAbiPanel } from "./ExternalAbiPanel";
 import { classifyRisk } from "./risk";
@@ -20,7 +20,7 @@ const READ_TEXT: Record<string, string> = {
 
 const UNAVAILABLE_TEXT: Record<string, string> = {
   RPC_NOT_CONFIGURED: "Esta publicação não tem provedor configurado para essa rede. Nenhuma leitura foi feita.",
-  RPC_UNAVAILABLE: "O provedor da rede não respondeu a tempo. Nenhum resultado foi inferido.",
+  RPC_UNAVAILABLE: "O provedor da rede não respondeu ou não forneceu os dados agora. Nenhum resultado foi inferido; tente de novo em instantes.",
   RPC_TEMPORARILY_DISABLED: "A leitura dessa rede foi suspensa por alguns segundos depois de falhas seguidas. Tente de novo em instantes.",
   RPC_CHAIN_ID_MISMATCH: "O provedor configurado respondeu com outra rede e foi recusado. Nenhum dado foi usado.",
   RPC_INVALID_RESPONSE: "O provedor respondeu fora do formato esperado. O resultado foi descartado.",
@@ -36,9 +36,28 @@ const LIMITATION_TEXT: Record<string, string> = {
   CONTRACT_CREATION_NOT_ANALYZED: "Criação de contrato: a chamada não é analisada.",
   CALLDATA_TOO_LARGE_FOR_ANALYSIS: "Dados da chamada grandes demais para a análise estática.",
   PENDING_TRANSACTION: "Transação ainda pendente: sem receipt, o resultado da execução não é conhecido.",
+  RECEIPT_UNAVAILABLE: "O provedor não forneceu o receipt: o resultado da execução, o gás usado e os eventos não são conhecidos.",
+  EXECUTION_STATUS_NOT_REPORTED: "Receipt sem campo de resultado, como em transações anteriores à atualização Byzantium (2017): sucesso ou falha não são informados.",
+  PROVIDER_HISTORY_MAY_BE_INCOMPLETE: "O provedor configurado pode não manter todo o histórico antigo da rede.",
 };
 
-const STATUS_TEXT = { SUCCESS: "Executada com sucesso na rede", REVERTED: "Revertida pela rede (não teve efeito, mas o gás foi cobrado)", PENDING: "Pendente (ainda não incluída num bloco)" } as const;
+const STATUS_TEXT: Record<OnChainStatus, string> = {
+  SUCCESS: "Executada com sucesso na rede",
+  REVERTED: "Revertida pela rede (não teve efeito, mas o gás foi cobrado)",
+  PENDING: "Pendente (ainda não incluída num bloco)",
+  RECEIPT_UNAVAILABLE: "Incluída num bloco, mas o provedor não forneceu o receipt: o resultado da execução não é conhecido",
+  STATUS_NOT_REPORTED: "Incluída num bloco; a rede não registrava o resultado da execução nessa época (antes da atualização Byzantium, 2017), então sucesso ou falha não são informados",
+};
+
+/** O que faltou nesta consulta. Vazio quando a rede informou transação, receipt e bloco. */
+export function partialDataReasons(chain: LookupFound["on_chain"]): string[] {
+  const reasons: string[] = [];
+  if (chain.status === "PENDING") reasons.push("a transação ainda não tem receipt (pendente)");
+  if (chain.status === "RECEIPT_UNAVAILABLE") reasons.push("o provedor não forneceu o receipt: resultado, gás usado e eventos são desconhecidos");
+  if (chain.status === "STATUS_NOT_REPORTED") reasons.push("o receipt não informa se a execução teve sucesso");
+  if (chain.status !== "PENDING" && (chain.block ?? null) === null) reasons.push("o cabeçalho do bloco não pôde ser lido");
+  return reasons;
+}
 
 function eventText(event: OnChainEvent): string {
   if (event.kind === "APPROVAL_FOR_ALL") {
@@ -165,7 +184,11 @@ export function OnChainLookup({ networks }: { networks: NetworkInfo[] }) {
           <p className="tx-undetermined" role="status">{UNAVAILABLE_TEXT[response.reason_codes[0] ?? ""] ?? UNAVAILABLE_TEXT.RPC_UNAVAILABLE}</p>
         )}
         {response?.result === "NOT_FOUND" && (
-          <p className="tx-undetermined" role="status">A rede {response.network.name} não tem transação com esse hash. Confira a rede escolhida.</p>
+          <p className="tx-undetermined" role="status">
+            O provedor configurado para {response.network.name} não retornou transação com esse hash. Ela pode não existir nessa rede,
+            ter sido publicada em outra rede ou ser antiga demais para o histórico que o provedor mantém. Isso não quer dizer que o
+            hash seja inválido nem suspeito: confira a rede escolhida e, se necessário, consulte um explorador de blocos.
+          </p>
         )}
         {response?.result === "FOUND" && (
           <article className="result-card" aria-label="Transação publicada">
@@ -174,6 +197,16 @@ export function OnChainLookup({ networks }: { networks: NetworkInfo[] }) {
               <span className="state-badge">Consulta pública (somente leitura)</span>
             </header>
             <p className="state-text">{STATUS_TEXT[response.on_chain.status]}.</p>
+            {(() => {
+              const missing = partialDataReasons(response.on_chain);
+              return missing.length > 0 && (
+                <section className="tx-undetermined" role="note" aria-label="Dados parciais">
+                  <p><strong>Dados parciais.</strong> Esta consulta não é completa:</p>
+                  <ul className="reason-list">{missing.map((m) => <li key={m}>{m}.</li>)}</ul>
+                  <p>A classificação abaixo cobre só a chamada da transação, não o resultado da execução. Nada do que faltou foi presumido.</p>
+                </section>
+              );
+            })()}
             {response.analysis && (() => {
               const risk = classifyRisk(response.analysis);
               return (
@@ -197,8 +230,17 @@ export function OnChainLookup({ networks }: { networks: NetworkInfo[] }) {
               <div><dt>Provedor usado</dt><dd>{response.on_chain.rpc_role === "PRIMARY" ? "primário" : "secundário"} ({response.on_chain.attempts} tentativa(s), {response.on_chain.duration_ms} ms)</dd></div>
               <div><dt>Consultado em (UTC)</dt><dd>{response.checked_at}</dd></div>
             </dl>
-            <h4>Eventos do receipt ({response.events.length}{response.unknown_logs ? `, mais ${response.unknown_logs} não reconhecidos` : ""})</h4>
-            <ul className="reason-list">{response.events.map((e, i) => <li key={`e-${i}`}>{eventText(e)}</li>)}</ul>
+            {response.events_available === false ? (
+              <>
+                <h4>Eventos do receipt: indisponíveis</h4>
+                <p>Sem o receipt, os eventos emitidos pela transação não são conhecidos. Isso não quer dizer que ela não emitiu eventos.</p>
+              </>
+            ) : (
+              <>
+                <h4>Eventos do receipt ({response.events.length}{response.unknown_logs ? `, mais ${response.unknown_logs} não reconhecidos` : ""})</h4>
+                <ul className="reason-list">{response.events.map((e, i) => <li key={`e-${i}`}>{eventText(e)}</li>)}</ul>
+              </>
+            )}
             <h4>Limites desta consulta</h4>
             <ul className="reason-list">{response.limitations.map((c) => <li key={c}>{LIMITATION_TEXT[c] ?? c}</li>)}</ul>
           </article>

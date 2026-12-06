@@ -122,6 +122,101 @@ describe("consulta on-chain", () => {
   });
 });
 
+describe("transações antigas e dados parciais", () => {
+  async function query(body: unknown): Promise<HTMLElement> {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(body));
+    const view = render(<OnChainLookup networks={networks} />);
+    fireEvent.change(screen.getByLabelText(/Hash da transação/), { target: { value: HASH } });
+    fireEvent.click(screen.getByRole("button", { name: "Consultar na rede" }));
+    await waitFor(() => expect(view.container.querySelector(".results")?.textContent).not.toBe(""));
+    return view.container;
+  }
+  const noFraudWords = (text: string) => expect(text).not.toMatch(/fraude|golpe|falsa|falso/i);
+  const withoutReceipt = { ...found.on_chain, status: "RECEIPT_UNAVAILABLE", gas_used: null,
+    effective_gas_price: null, execution_fee: null, execution_fee_display: null };
+
+  it("contratos: aceita os status novos e events_available, recusa status desconhecido", () => {
+    for (const status of ["RECEIPT_UNAVAILABLE", "STATUS_NOT_REPORTED"]) {
+      expect(isLookupResponse({ ...found, on_chain: { ...found.on_chain, status } })).toBe(true);
+    }
+    expect(isLookupResponse({ ...found, events_available: false })).toBe(true);
+    expect(isLookupResponse({ ...found, events_available: "no" })).toBe(false);
+    expect(isLookupResponse({ ...found, on_chain: { ...found.on_chain, status: "FAILED" } })).toBe(false);
+  });
+
+  it("transação antiga sem status: encontrada, sem inventar sucesso nem falha, com aviso de dados parciais", async () => {
+    const container = await query({ ...found, on_chain: { ...found.on_chain, status: "STATUS_NOT_REPORTED" },
+      events_available: true, limitations: [...found.limitations, "EXECUTION_STATUS_NOT_REPORTED"] });
+    const text = container.textContent ?? "";
+    expect(text).toContain("Transação publicada em Ethereum");
+    expect(text).toMatch(/antes da atualização Byzantium, 2017\), então sucesso ou falha não são informados/);
+    expect(text).not.toMatch(/Executada com sucesso|Revertida pela rede|Pendente/);
+    expect(screen.getByRole("note", { name: "Dados parciais" }).textContent).toMatch(/não informa se a execução teve sucesso/);
+    expect(text).toMatch(/Eventos do receipt \(1/);
+    noFraudWords(text);
+  });
+
+  it("incluída em bloco sem receipt: não é pendente, mostra o bloco e diz que os eventos são desconhecidos", async () => {
+    const container = await query({ ...found, on_chain: withoutReceipt, events: [], unknown_logs: 0,
+      events_available: false, limitations: [...found.limitations, "RECEIPT_UNAVAILABLE"] });
+    const text = container.textContent ?? "";
+    expect(text).toMatch(/Incluída num bloco, mas o provedor não forneceu o receipt/);
+    expect(text).not.toMatch(/Pendente \(ainda não incluída/);
+    expect(text).toContain("100 / 13");
+    expect(text).toContain("Eventos do receipt: indisponíveis");
+    expect(text).toMatch(/não quer dizer que ela não emitiu eventos/);
+    expect(text).not.toMatch(/Eventos do receipt \(0/);
+    expect(screen.getByRole("note", { name: "Dados parciais" }).textContent).toMatch(/não forneceu o receipt/);
+    noFraudWords(text);
+  });
+
+  it("sem cabeçalho do bloco, o aviso de dados parciais aparece", async () => {
+    await query({ ...found, on_chain: { ...found.on_chain, block: null } });
+    expect(screen.getByRole("note", { name: "Dados parciais" }).textContent).toMatch(/cabeçalho do bloco não pôde ser lido/);
+  });
+
+  it("consulta completa não mostra aviso de dados parciais", async () => {
+    await query({ ...found, events_available: true });
+    expect(screen.queryByRole("note", { name: "Dados parciais" })).toBeNull();
+  });
+
+  it("hash válido não encontrado: diz que foi o provedor e que pode ser histórico incompleto", async () => {
+    const container = await query({ result: "NOT_FOUND", source: "PUBLIC_NETWORK_READ", network: ETH, tx_hash: HASH,
+      limitations: ["PROVIDER_HISTORY_MAY_BE_INCOMPLETE"], checked_at: "x" });
+    const text = container.textContent ?? "";
+    expect(text).toMatch(/O provedor configurado para Ethereum não retornou transação com esse hash/);
+    expect(text).toMatch(/antiga demais para o histórico que o provedor mantém/);
+    expect(text).toMatch(/não quer dizer que o\s+hash seja inválido/);
+    expect(text).not.toMatch(/A rede Ethereum não tem transação/);
+    expect(text).not.toMatch(/Transação publicada em/);
+    noFraudWords(text);
+  });
+
+  it("provedor indisponível: não confunde com transação inexistente nem inventa dados", async () => {
+    const container = await query({ result: "UNAVAILABLE", source: "PUBLIC_NETWORK_READ", network: ETH, tx_hash: HASH,
+      limitations: [], checked_at: "x", reason_codes: ["RPC_UNAVAILABLE"] });
+    const text = container.textContent ?? "";
+    expect(text).toMatch(/não respondeu ou não forneceu os dados agora\. Nenhum resultado foi inferido/);
+    expect(text).not.toMatch(/não retornou transação|Transação publicada em|Eventos/);
+  });
+
+  it("resposta incompleta do provedor é descartada, nunca exibida", async () => {
+    const container = await query({ result: "UNAVAILABLE", source: "PUBLIC_NETWORK_READ", network: ETH, tx_hash: HASH,
+      limitations: [], checked_at: "x", reason_codes: ["RPC_INVALID_RESPONSE"] });
+    expect(container.textContent).toMatch(/fora do formato esperado\. O resultado foi descartado/);
+    expect(container.textContent).not.toMatch(/Transação publicada em/);
+  });
+
+  it("hash malformado é erro de entrada, não consulta", () => {
+    const spy = vi.spyOn(globalThis, "fetch");
+    render(<OnChainLookup networks={networks} />);
+    fireEvent.change(screen.getByLabelText(/Hash da transação/), { target: { value: "0x" + "ab".repeat(31) } });
+    expect(screen.getByText(/Formato inválido/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Consultar na rede" }));
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+
 // Lista como a de produção: as cinco redes públicas da D3, com BNB e Arbitrum sem provedor.
 const net = (chain_id: number, name: string, read: NetworkInfo["read"], native_symbol = "ETH"): NetworkInfo => ({
   chain_id, name, native_symbol, native_decimals: 18, environment: "PUBLIC_MAINNET", read,

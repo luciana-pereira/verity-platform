@@ -18,7 +18,11 @@ from verity.transaction_intelligence.application.chain_reading import (
     LookupOutcome,
     LookupTransaction,
 )
-from verity.transaction_intelligence.application.chain_types import ChainRead, ReadAvailability
+from verity.transaction_intelligence.application.chain_types import (
+    ChainRead,
+    ReadAvailability,
+    transaction_status,
+)
 from verity.transaction_intelligence.application.external_abi import ExternalDecoding
 from verity.transaction_intelligence.application.ports import ChainReaderPort
 from verity.transaction_intelligence.domain.catalog import (
@@ -343,8 +347,7 @@ def _lookup(result: Lookup, api: TransactionApi) -> dict[str, Any]:
         return body
     tx, receipt = read.transaction, read.receipt
     body["on_chain"] = {
-        "status": "PENDING" if receipt is None else ("SUCCESS" if receipt.succeeded
-                                                      else "REVERTED"),
+        "status": transaction_status(read).value,
         "block_number": None if tx.block_number is None else str(tx.block_number),
         "latest_block": str(read.latest_block),
         "confirmations": None if tx.block_number is None
@@ -367,6 +370,9 @@ def _lookup(result: Lookup, api: TransactionApi) -> dict[str, Any]:
     }
     body["events"] = [_event(event, api.keccak) for event in result.events]
     body["unknown_logs"] = result.unknown_logs
+    # Os eventos vêm do receipt. Sem receipt, a lista vazia quer dizer "desconhecidos", não
+    # "nenhum evento".
+    body["events_available"] = receipt is not None
     body["analysis"] = None if result.analysis is None else _analysis(result.analysis, api)
     body["external_decoding"] = (None if result.external is None
                                  else _external(result.external, api.keccak))

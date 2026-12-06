@@ -115,6 +115,45 @@ def test_reverted_receipt_is_kept() -> None:
     assert result.read.receipt.succeeded is False  # type: ignore[attr-defined]
 
 
+# ---------------------------------------------------------------- transações antigas e parciais
+
+PRE_BYZANTIUM_ROOT = "0x" + "11" * 32
+
+
+def test_historical_receipt_without_status_is_found_with_status_not_reported() -> None:
+    # Formato real de receipts anteriores à atualização Byzantium (Ethereum, 2017): `root`, sem
+    # `status`. Conferido à mão, somente leitura, num provedor público com histórico completo.
+    node = FakeNode(receipt=default_receipt(status=None, root=PRE_BYZANTIUM_ROOT))
+    result = lookup(node)
+    assert result.outcome is LookupOutcome.FOUND  # type: ignore[attr-defined]
+    assert result.read.receipt.succeeded is None  # type: ignore[attr-defined]
+    limitations = result.limitations  # type: ignore[attr-defined]
+    assert LookupLimitation.EXECUTION_STATUS_NOT_REPORTED in limitations
+    assert LookupLimitation.PENDING_TRANSACTION not in limitations
+    assert [e.kind for e in result.events] == [EventKind.APPROVAL]  # type: ignore[attr-defined]
+    assert result.analysis is not None  # type: ignore[attr-defined]
+
+
+def test_mined_transaction_without_receipt_is_not_called_pending() -> None:
+    node = FakeNode()
+    node.receipt = None  # type: ignore[assignment]
+    result = lookup(node)
+    limitations = result.limitations  # type: ignore[attr-defined]
+    assert result.outcome is LookupOutcome.FOUND  # type: ignore[attr-defined]
+    assert LookupLimitation.RECEIPT_UNAVAILABLE in limitations
+    assert LookupLimitation.PENDING_TRANSACTION not in limitations
+    assert result.events == ()  # type: ignore[attr-defined]
+
+
+def test_not_found_declares_that_the_provider_history_may_be_incomplete() -> None:
+    node = FakeNode()
+    node.unknown_hash = True
+    result = lookup(node)
+    assert result.outcome is LookupOutcome.NOT_FOUND  # type: ignore[attr-defined]
+    assert LookupLimitation.PROVIDER_HISTORY_MAY_BE_INCOMPLETE in result.limitations  # type: ignore[attr-defined]
+    assert result.failure is None  # type: ignore[attr-defined]
+
+
 # ---------------------------------------------------------------- eventos
 
 

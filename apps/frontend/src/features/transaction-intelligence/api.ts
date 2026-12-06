@@ -163,8 +163,12 @@ export interface OnChainEvent {
   approved: boolean | null;
   [role: string]: string | boolean | null;
 }
+export const ON_CHAIN_STATUSES = ["SUCCESS", "REVERTED", "PENDING", "RECEIPT_UNAVAILABLE", "STATUS_NOT_REPORTED"] as const;
+export type OnChainStatus = (typeof ON_CHAIN_STATUSES)[number];
 export interface OnChainFacts {
-  status: "SUCCESS" | "REVERTED" | "PENDING";
+  // RECEIPT_UNAVAILABLE: incluída num bloco, sem receipt fornecido pelo provedor.
+  // STATUS_NOT_REPORTED: receipt sem `status` (anterior à atualização Byzantium, 2017).
+  status: OnChainStatus;
   block_number: string | null;
   latest_block: string;
   confirmations: string | null;
@@ -214,6 +218,9 @@ export interface LookupFound extends LookupBase {
   on_chain: OnChainFacts;
   events: OnChainEvent[];
   unknown_logs: number;
+  // false: sem receipt, os eventos são desconhecidos (a lista vazia não quer dizer "nenhum").
+  // Ausente em versões anteriores do backend.
+  events_available?: boolean;
   analysis: AnalysisResult | null;
   // ADR-0021: decodificação auxiliar; validada à parte por `isExternalDecoding`.
   external_decoding?: unknown;
@@ -250,7 +257,8 @@ export function isLookupResponse(value: unknown): value is LookupResponse {
   if (value.result === "UNAVAILABLE") return Array.isArray(value.reason_codes);
   if (value.result !== "FOUND") return false;
   const chain = value.on_chain;
-  return isRecord(chain) && ["SUCCESS", "REVERTED", "PENDING"].includes(chain.status as string)
+  return isRecord(chain) && (ON_CHAIN_STATUSES as readonly unknown[]).includes(chain.status)
+    && (value.events_available === undefined || typeof value.events_available === "boolean")
     && typeof chain.from === "string" && typeof chain.value === "string" && DIGITS.test(chain.value)
     && typeof chain.latest_block === "string" && (chain.rpc_role === "PRIMARY" || chain.rpc_role === "SECONDARY")
     && WEI_FIELDS.every((key) => optionalDigits(chain[key])) && isBlock(chain.block)

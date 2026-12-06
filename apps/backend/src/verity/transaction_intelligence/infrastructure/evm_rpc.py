@@ -498,9 +498,20 @@ def _receipt(raw: Any, expected_hash: str) -> OnChainReceipt:
     if not isinstance(raw, dict) or \
             str(raw.get("transactionHash", "")).lower() != expected_hash.lower():
         raise _Invalid("receipt hash")
-    status = _quantity(raw.get("status"))
-    if status not in (0, 1):
-        raise _Invalid("status")
+    # Receipts anteriores à atualização Byzantium não têm `status`, só `root` (raiz de estado
+    # após a transação). É o formato legítimo da época: o resultado fica "não informado" e o
+    # provedor não é penalizado. Sem `status` e sem `root` válido, a resposta é inválida.
+    succeeded: bool | None
+    if raw.get("status") is None:
+        root = raw.get("root")
+        if not isinstance(root, str) or not _HASH.fullmatch(root.lower()):
+            raise _Invalid("status")
+        succeeded = None
+    else:
+        status = _quantity(raw.get("status"))
+        if status not in (0, 1):
+            raise _Invalid("status")
+        succeeded = status == 1
     logs = []
     for entry in raw.get("logs") or []:
         if not isinstance(entry, dict) or not isinstance(entry.get("topics"), list):
@@ -512,7 +523,7 @@ def _receipt(raw: Any, expected_hash: str) -> OnChainReceipt:
             topics.append(bytes.fromhex(topic[2:]))
         logs.append(RawLog(_addr(entry.get("address")), tuple(topics), _data(entry.get("data"))))
     block_hash = raw.get("blockHash")
-    return OnChainReceipt(succeeded=status == 1, block_number=_quantity(raw.get("blockNumber")),
+    return OnChainReceipt(succeeded=succeeded, block_number=_quantity(raw.get("blockNumber")),
                           gas_used=_quantity(raw.get("gasUsed")), logs=tuple(logs),
                           block_hash=None if block_hash is None else _hash(block_hash),
                           effective_gas_price=_optional_quantity(raw, "effectiveGasPrice"),

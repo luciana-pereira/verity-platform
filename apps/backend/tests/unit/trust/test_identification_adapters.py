@@ -256,3 +256,34 @@ def test_evm_evidence_uses_the_existing_read_port() -> None:
     [off] = EvmEvidenceAdapter(FakeReader(fail=ReadFailure.NOT_CONFIGURED), None,
                                lambda: NOW).address(1, "0x" + "ab" * 20, 2.0)
     assert off.outcome is EvidenceOutcome.DISABLED
+
+
+@pytest.mark.parametrize(("tx_overrides", "receipt", "expected"), [
+    ({}, "default", "SUCCESS"),
+    ({}, {"status": "0x0"}, "REVERTED"),
+    ({"blockNumber": None, "blockHash": None}, None, "PENDING"),
+    ({}, None, "RECEIPT_UNAVAILABLE"),
+    ({}, {"status": None, "root": "0x" + "11" * 32}, "STATUS_NOT_REPORTED"),
+])
+def test_evm_evidence_status_never_presumes_what_the_network_did_not_report(
+        tx_overrides: dict[str, Any], receipt: Any, expected: str) -> None:
+    from tests.unit.transaction_intelligence.fake_rpc import (
+        TX_HASH,
+        FakeNode,
+        Router,
+        default_receipt,
+        default_tx,
+    )
+    from verity.transaction_intelligence.infrastructure.evm_rpc import build_chain_reader
+
+    node = FakeNode(tx=default_tx(**tx_overrides))
+    if receipt is None:
+        node.receipt = None  # type: ignore[assignment]
+    elif receipt != "default":
+        node.receipt = default_receipt(**receipt)
+    reader = build_chain_reader({"ETHEREUM": ("https://rpc.example", None)},
+                                frozenset({"rpc.example"}), Router({"rpc.example": node}),
+                                lambda: 0)
+    [item] = EvmEvidenceAdapter(reader, None, lambda: NOW).transaction(1, TX_HASH, 2.0)
+    assert item.outcome is EvidenceOutcome.OK and item.evm is not None
+    assert item.evm.tx_status == expected

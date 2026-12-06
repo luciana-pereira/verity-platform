@@ -138,6 +138,27 @@ Cada consulta faz até 5 chamadas RPC (6 quando o chain ID é conferido de novo)
 - Rate limit e circuit breaker ficam em memória, na instância única.
 - Nenhuma consulta de saldo ou allowance atual nesta versão: a leitura é da transação e do receipt.
 
+## Transações antigas e dados parciais
+
+O status da consulta (`on_chain.status`) informa só o que a rede devolveu:
+
+| Status | Quando | Limitação na resposta |
+|---|---|---|
+| `SUCCESS` / `REVERTED` | receipt com `status` 1 ou 0 | — |
+| `PENDING` | transação sem bloco e sem receipt | `PENDING_TRANSACTION` |
+| `RECEIPT_UNAVAILABLE` | transação incluída num bloco, mas o provedor não forneceu o receipt | `RECEIPT_UNAVAILABLE` |
+| `STATUS_NOT_REPORTED` | receipt sem `status` e com `root` válido: formato anterior à atualização Byzantium (Ethereum, 2017) | `EXECUTION_STATUS_NOT_REPORTED` |
+
+- **Receipts antigos:** o formato com `root` é legítimo. Ele não conta como falha do provedor nem abre o circuit breaker, e os eventos do receipt continuam sendo decodificados. Receipt sem `status` e sem `root` válido continua sendo resposta inválida (`RPC_INVALID_RESPONSE`).
+- **Eventos:** `events_available` é `false` quando não há receipt. Nesse caso a lista vazia quer dizer "desconhecidos", não "nenhum evento", e gás usado e taxa de execução ficam nulos.
+- **Não encontrada:** `NOT_FOUND` quer dizer que o provedor configurado não devolveu a transação. Muitos provedores não guardam o histórico antigo; por isso a resposta traz `PROVIDER_HISTORY_MAY_BE_INCOMPLETE`. A consulta ao secundário antes de concluir `NOT_FOUND` está planejada como P2.
+- **Conferência de 2026-12-06** (manual, somente leitura), com a transação `0x5c50…2060` do bloco 46147 (2015):
+  - um provedor público devolveu transação e receipt nulos, porque não guarda o histórico;
+  - outro devolveu o receipt com `root` e sem `status`.
+
+  Antes desta correção, o segundo caso resultava em `RPC_INVALID_RESPONSE`.
+- **Interface:** sem receipt, sem status ou sem cabeçalho do bloco, a tela mostra o aviso "Dados parciais", e a classificação de risco cobre só a chamada.
+
 ## ABI complementar do Sourcify v2 (ADR-0021)
 
 **Situação:** implementado e testado localmente com respostas gravadas e Anvil. **Desligado por padrão.** Não foi validado contra o serviço real nem ativado no Render.
