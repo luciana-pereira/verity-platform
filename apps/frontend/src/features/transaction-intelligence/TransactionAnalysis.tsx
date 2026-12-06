@@ -10,6 +10,7 @@ import {
   FIELD_LABEL,
   LEVEL_LABEL,
   LIMITATION_TEXT,
+  ORIGIN_LABEL,
   OUTCOME_LABEL,
   REJECTION_TEXT,
   RULE_TEXT,
@@ -21,7 +22,10 @@ import {
   movementText,
   paramLabel,
   permissionText,
+  profileText,
 } from "./content";
+import { Counterparties } from "./Counterparties";
+import { SimulationEvidence } from "./SimulationEvidence";
 import { type TransactionLinaContext, transactionGuide } from "./lina";
 import { OnChainLookup } from "./OnChainLookup";
 import { classifyRisk } from "./risk";
@@ -35,15 +39,20 @@ type State =
   | { kind: "rateLimited" }
   | { kind: "done"; response: AnalysisResponse };
 
-// A API principal só faz análise estática (40-evm): o modo é sempre este. A execução sintética,
-// quando existe, aparece no painel do simulador, com o estado real dele.
-const MODE_TEXT = "Análise estática: lê os dados, não executa a transação";
+// Modo informado pelo backend: SIMULATED só com evidência que ele mesmo obteve do simulador isolado
+// (D-TX-5). Nenhum dos dois é execução real nem observação de rede pública.
+const MODE_TEXT = {
+  STATIC: "Análise estática: lê os dados, não executa a transação",
+  SIMULATED: "Análise estática com simulação local (Anvil do simulador, estado restaurado): não é execução real",
+} as const;
 
 function FindingItem({ finding }: { finding: Finding }) {
+  const source = finding.evidence[0]?.origin;
+  const origin = source ? ORIGIN_LABEL[source] ?? source : null;
   return (
     <li className={`tx-finding tx-level-${finding.level.toLowerCase()}`}>
       <span className="tx-level-tag">{LEVEL_LABEL[finding.level]}</span>{" "}
-      <strong>{finding.reason_code}</strong> <span className="muted">({finding.rule_id} v{finding.rule_version})</span>
+      <strong>{finding.reason_code}</strong> <span className="muted">({finding.rule_id} v{finding.rule_version}{origin ? `, origem: ${origin}` : ""})</span>
       <p>{RULE_TEXT[finding.reason_code] ?? finding.reason_code}</p>
     </li>
   );
@@ -86,7 +95,7 @@ function AnalysisCard({ result }: { result: AnalysisResult }) {
           <dt>Contrato chamado</dt>
           <dd className="tx-mono">{result.contract?.address ?? transaction.to}</dd>
         </div>
-        <div><dt>Perfil do contrato</dt><dd>{result.contract?.profile ? `${result.contract.profile.standard} (${result.contract.profile.symbol})` : "Sem perfil registrado: padrão não confirmado"}</dd></div>
+        <div><dt>Perfil do contrato</dt><dd>{profileText(result.contract)}</dd></div>
         <div><dt>Origem</dt><dd className="tx-mono">{transaction.from}</dd></div>
         <div><dt>Valor nativo enviado</dt><dd>{transaction.value === "0" ? "Nenhum" : nativeValue}</dd></div>
       </dl>
@@ -94,6 +103,8 @@ function AnalysisCard({ result }: { result: AnalysisResult }) {
       {movements.length === 0
         ? <p>{understood ? "Esta chamada não pede movimentação de valores." : "Não identificadas: os dados não foram interpretados."}</p>
         : <ul className="reason-list">{movements.map((m, i) => <li key={`m-${i}`}>{movementText(m)}</li>)}</ul>}
+      <SimulationEvidence result={result} />
+      <Counterparties items={result.counterparties} />
       <h4>Permissões concedidas ({permissions.length})</h4>
       {permissions.length === 0
         ? <p>{understood ? "Esta chamada não concede permissões." : "Não identificadas: os dados não foram interpretados, então nenhuma permissão pode ser descartada."}</p>
@@ -109,7 +120,7 @@ function AnalysisCard({ result }: { result: AnalysisResult }) {
         </dl>
       )}
       <dl className="result-meta">
-        <div><dt>Modo</dt><dd>{MODE_TEXT}</dd></div>
+        <div><dt>Modo</dt><dd>{MODE_TEXT[result.mode]}</dd></div>
         <div><dt>Catálogo / regras</dt><dd>v{result.abi_catalog_version} / v{result.ruleset_version}</dd></div>
         <div><dt>Analisado em</dt><dd>{new Date(result.checked_at).toLocaleString("pt-BR")}</dd></div>
       </dl>
@@ -175,12 +186,13 @@ export function TransactionAnalysis() {
 
   const canSubmit = sender.trim() !== "" && to.trim() !== "" && state.kind !== "loading";
 
-  async function analyze(tx: { from: string; to: string; value: string; data: string }, chain: number = chainId) {
+  async function analyze(tx: { from: string; to: string; value: string; data: string }, chain: number = chainId, simulate = false) {
     setState({ kind: "loading" });
     try {
-      // A API principal não executa transações: o pedido é sempre só de análise estática.
+      // A API principal não executa transações. Só os cenários do simulador pedem `simulate`; o
+      // backend chama o simulador por conta própria e nenhum resultado do navegador vai junto.
       const response = await analyzeTransaction({
-        chain_id: chain, from: tx.from.trim(), to: tx.to.trim(), value: tx.value.trim(), data: tx.data.trim(), simulate: false,
+        chain_id: chain, from: tx.from.trim(), to: tx.to.trim(), value: tx.value.trim(), data: tx.data.trim(), simulate,
       });
       setState({ kind: "done", response });
     } catch (error) {
@@ -200,7 +212,9 @@ export function TransactionAnalysis() {
     setValue(tx.value);
     setData(tx.data);
     setChainId(tx.chain_id);
-    void analyze(tx, tx.chain_id);
+    // Cenário do simulador: o backend pede a simulação ao simulador isolado (D-TX-5). O resultado
+    // que o navegador recebeu do simulador nunca é enviado como evidência.
+    void analyze(tx, tx.chain_id, true);
   }
 
   const guide = transactionGuide(state as TransactionLinaContext);

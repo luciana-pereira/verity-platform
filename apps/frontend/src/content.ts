@@ -98,6 +98,8 @@ export const REASON_TEXT: Record<string, string> = {
   USERINFO_PRESENT: "O endereço tem usuário ou senha antes do domínio, recurso comum em links enganosos.",
   NORMALIZATION_FAILED: "Não foi possível interpretar o valor informado.",
   INPUT_TYPE_NOT_SUPPORTED: "Este tipo de identificador ainda não é verificado.",
+  ADDRESS_CHECKSUM_INVALID: "O endereço da carteira não tem a verificação EIP-55 (letras maiúsculas e minúsculas) válida. Confira se foi copiado sem alterações; ele não é corrigido automaticamente.",
+  CHAIN_ID_REQUIRED: "Para verificar uma carteira, informe a rede: o mesmo endereço pode existir em redes diferentes.",
   NO_IDENTIFIER_FOUND: "Nenhum identificador verificável foi encontrado na mensagem.",
   SCHEME_ASSUMED: "O endereço apareceu sem o esquema e foi verificado como https.",
   IDENTIFIERS_TRUNCATED: "A mensagem tem mais identificadores que o limite; só os primeiros foram verificados.",

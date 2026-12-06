@@ -32,6 +32,12 @@ export function transactionGuide(context: TransactionLinaContext): LinaGuide {
       if (reasons.some((reason) => PERMISSION_REASONS.has(reason))) {
         return { pose: "alerta", speech: "Atenção: isso dá uma permissão ampla, que continua valendo depois. Só assine se souber quem recebe e por quê." };
       }
+      if (reasons.includes("UNEXPECTED_STATE_CHANGE") || reasons.includes("STATE_EVENT_MISMATCH")) {
+        return { pose: "alerta", speech: "Na simulação local, o contrato fez algo diferente do que a função declara. Isso foi medido num estado de teste, não numa execução real: não assine sem entender o porquê." };
+      }
+      if (reasons.includes("COUNTERPARTY_REVOKED")) {
+        return { pose: "alerta", speech: "A instituição revogou o reconhecimento dessa contraparte no registro assinado. Não assine sem confirmar por um canal oficial." };
+      }
       if (reasons.some((reason) => NOT_UNDERSTOOD_REASONS.has(reason))) {
         return { pose: "comparando", speech: "Não consegui entender essa chamada por completo. Quando o efeito é desconhecido, o mais prudente é não assinar." };
       }

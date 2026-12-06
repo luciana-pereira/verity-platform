@@ -1,5 +1,5 @@
 // Classificação de risco exibida ao usuário (BAIXO, ATENÇÃO ou PERIGO), derivada só do resultado
-// determinístico do backend (RuleSet v1.0.0). O cliente não cria regra nem decide sozinho.
+// determinístico do backend (RuleSet 1.2.0; 1.1.0 sem simulador e 1.0.0 sem reconhecimento). O cliente não cria regra nem decide sozinho.
 // "Baixo" nunca quer dizer "seguro"; regra não avaliada nunca conta a favor (40-evm).
 import type { AnalysisResult } from "./api";
 import { RULE_TEXT } from "./content";
