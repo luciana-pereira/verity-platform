@@ -10,6 +10,12 @@ const INDICATOR_LABEL: Record<string, string> = {
   CALL_TO_ACTION: "Instrução para clicar ou acessar",
 };
 
+// Relevância em texto (a cor só reforça).
+const LEVEL_LABEL: Record<string, string> = {
+  ATTENTION: "Atenção",
+  INFO: "Informativo",
+};
+
 const SIGNAL_LABEL: Record<string, string> = {
   LOOKALIKE_SUSPECTED: "parecido com um canal do registro",
   MIXED_SCRIPT: "mistura de alfabetos",
@@ -30,34 +36,43 @@ const REGISTRY_LABEL: Record<string, string> = {
 export function PhishingAnalysisPanel({ analysis }: { analysis: PhishingAnalysis }) {
   return (
     <section className="result-section phishing-panel" aria-label="Análise heurística de phishing">
-      <h4>Indícios no texto e nos links (análise heurística)</h4>
-      <p>{analysis.summary}</p>
+      <h4>Sinais identificados na mensagem</h4>
+      <p className="muted">Análise heurística do texto e dos links: complementa a verificação e não muda o resultado do registro.</p>
+      <p className="phishing-summary">{analysis.summary}</p>
       {analysis.indicators.length > 0 && (
-        <ul className="reason-list">
+        <ul className="signal-list">
           {analysis.indicators.map((indicator) => (
-            <li key={indicator.code} data-indicator={indicator.code}>
-              <strong>{INDICATOR_LABEL[indicator.code] ?? indicator.code}</strong>
-              {indicator.occurrences > 1 ? ` (${indicator.occurrences} vezes)` : ""}
-              <span className="muted"> {indicator.justification}</span>
+            <li key={indicator.code} className="signal-card" data-indicator={indicator.code}>
+              <div className="signal-head">
+                <strong>{INDICATOR_LABEL[indicator.code] ?? indicator.code}</strong>
+                <span className={`signal-level signal-level-${indicator.level.toLowerCase()}`}>{LEVEL_LABEL[indicator.level] ?? indicator.level}</span>
+              </div>
+              {indicator.occurrences > 1 && <span className="signal-count">({indicator.occurrences} vezes)</span>}
+              <p className="muted">{indicator.justification}</p>
             </li>
           ))}
         </ul>
       )}
       {analysis.links.length > 0 && (
-        <ul className="reason-list">
-          {analysis.links.map((link) => (
-            <li key={`${link.start}-${link.end}`} data-link-host={link.host}>
-              <code>{link.host}</code>
-              {link.registry_state ? ` — ${REGISTRY_LABEL[link.registry_state] ?? link.registry_state}` : " — não conferido no registro"}
-              {link.signals.length > 0 && (
-                <span className="muted"> ({link.signals.map((signal) => SIGNAL_LABEL[signal] ?? signal).join(", ")})</span>
-              )}
-              <span className="muted"> {link.justification}</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <h5>Links na mensagem</h5>
+          <ul className="signal-list">
+            {analysis.links.map((link) => (
+              <li key={`${link.start}-${link.end}`} className="signal-card" data-link-host={link.host}>
+                <div className="signal-head">
+                  <code className="signal-host">{link.host}</code>
+                  <span className="signal-registry">{link.registry_state ? `— ${REGISTRY_LABEL[link.registry_state] ?? link.registry_state}` : "— não conferido no registro"}</span>
+                </div>
+                {link.signals.length > 0 && (
+                  <span className="muted">({link.signals.map((signal) => SIGNAL_LABEL[signal] ?? signal).join(", ")})</span>
+                )}
+                <p className="muted">{link.justification}</p>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
-      <details>
+      <details className="result-details">
         <summary>Limitações desta análise</summary>
         <ul>
           {analysis.limitations.map((limitation) => (

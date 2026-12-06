@@ -85,7 +85,9 @@ test("fluxo Mensagem com código opcional: chama os dois endpoints existentes", 
   fireEvent.change(screen.getByLabelText(/Código de referência institucional/), { target: { value: "GLN202611" } });
   fireEvent.click(screen.getByRole("button", { name: /Verificar agora/ }));
   expect(await screen.findByText("Identificadores encontrados na mensagem: 2")).toBeTruthy();
-  expect(screen.getByText("Código de referência: GLN202611")).toBeTruthy();
+  // Cartão do código: tipo e identificador separados no cabeçalho.
+  const codeHeading = screen.getByRole("heading", { level: 3, name: "GLN202611" });
+  expect(codeHeading.closest("article")!.querySelector(".result-kind")!.textContent).toBe("Código de referência");
   const codeCall = fetchMock.mock.calls.find(([url]) => url === "/api/v1/verifications")!;
   expect(JSON.parse(String(codeCall[1]!.body))).toEqual({ input_type: "INSTITUTION_REFERENCE_CODE", value: "GLN202611" });
   expect(document.querySelector(".lina-guide img")!.getAttribute("src")).toContain("lina-alerta.png");

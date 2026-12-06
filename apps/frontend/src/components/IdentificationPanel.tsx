@@ -156,6 +156,46 @@ function OfficialSource({ match }: { match: OfficialMatch }) {
   );
 }
 
+// Resultado e disponibilidade de cada fonte, em texto. "Sem resposta" (fonte indisponível)
+// nunca é apresentado como "sem registro" (fonte respondeu e não encontrou nada).
+const RESULT_TEXT: Record<string, string> = {
+  OK: "Consulta concluída", NOT_FOUND: "Consulta concluída: sem registro", UNAVAILABLE: "Sem resposta",
+  INVALID: "Resposta inválida", RATE_LIMITED: "Limite de consultas atingido", DISABLED: "Não consultada",
+  NOT_APPLICABLE: "Não se aplica a este endereço",
+};
+const AVAILABILITY: Record<string, { label: string; tone: string }> = {
+  OK: { label: "Disponível", tone: "available" }, NOT_FOUND: { label: "Disponível", tone: "available" },
+  UNAVAILABLE: { label: "Indisponível", tone: "unavailable" }, INVALID: { label: "Indisponível", tone: "unavailable" },
+  RATE_LIMITED: { label: "Indisponível", tone: "unavailable" }, DISABLED: { label: "Desligada", tone: "off" },
+  NOT_APPLICABLE: { label: "Não se aplica", tone: "off" },
+};
+
+function evidenceDetail(item: IdentificationEvidence): string | null {
+  if (["UNAVAILABLE", "INVALID", "RATE_LIMITED"].includes(item.outcome)) {
+    return "A falta de resposta não indica que o registro não exista.";
+  }
+  if (item.source === "DNS" && item.outcome === "OK" && item.dns) {
+    return item.dns.resolves ? "O domínio responde no DNS." : "O domínio não responde no DNS.";
+  }
+  if (item.source === "RDAP" && item.outcome === "NOT_FOUND") return "O registro de domínios não encontrou este domínio.";
+  return null;
+}
+
+function EvidenceCard({ item }: { item: IdentificationEvidence }) {
+  const availability = AVAILABILITY[item.outcome] ?? { label: item.outcome, tone: "off" };
+  const detail = evidenceDetail(item);
+  return (
+    <div className="evidence-card" data-evidence-source={item.source} data-evidence-outcome={item.outcome}>
+      <dt>{SOURCE_TEXT[item.source] ?? item.source}</dt>
+      <dd>
+        <span className="evidence-result">{RESULT_TEXT[item.outcome] ?? item.outcome}</span>
+        <span className={`evidence-status evidence-${availability.tone}`}>{availability.label}</span>
+        {detail && <span className="evidence-detail">{detail}</span>}
+      </dd>
+    </div>
+  );
+}
+
 export function IdentificationPanel({ identification, inputType }: { identification: Identification; inputType?: string | undefined }) {
   const { holder, domain } = identification;
   const email = inputType === "EMAIL";
@@ -163,7 +203,7 @@ export function IdentificationPanel({ identification, inputType }: { identificat
     <section className="result-section identification-panel" aria-label="Identificação técnica">
       <h4>Identificação técnica (evidências dinâmicas)</h4>
       <p className="muted" role="note">{identification.notice}</p>
-      <ul className="reason-list">
+      <ul className="finding-list">
         {identification.findings.map((finding) => (
           <li key={finding} data-finding={finding}>
             {finding === "INCONCLUSIVE"
@@ -172,26 +212,41 @@ export function IdentificationPanel({ identification, inputType }: { identificat
           </li>
         ))}
       </ul>
-      <dl className="result-meta">
-        {domain && (
-          <div>
-            <dt>Domínio analisado</dt>
-            <dd>{domain.registrable}{domain.subdomain ? ` (subdomínio ${domain.host})` : ""}</dd>
-          </div>
-        )}
-        {identification.evm && (
-          <div><dt>Endereço analisado</dt><dd className="tx-mono">{identification.evm.value}</dd></div>
-        )}
-        <div><dt>Titular</dt><dd>{IDENTIFICATION_TEXT[identification.domain_identification] ?? identification.domain_identification}</dd></div>
+      {(domain || identification.evm) && (
+        <dl className="analyzed-target">
+          {domain && (
+            <div>
+              <dt>Domínio analisado</dt>
+              <dd>{domain.registrable}{domain.subdomain ? ` (subdomínio ${domain.host})` : ""}</dd>
+            </div>
+          )}
+          {identification.evm && (
+            <div><dt>Endereço analisado</dt><dd className="tx-mono">{identification.evm.value}</dd></div>
+          )}
+        </dl>
+      )}
+      <h5>Evidências técnicas</h5>
+      <dl className="evidence-grid">
+        {identification.evidence.map((item, index) => <EvidenceCard key={`${item.source}-${index}`} item={item} />)}
+        <div className="evidence-card" data-evidence-source="HOLDER">
+          <dt>Titular do domínio</dt>
+          <dd>{IDENTIFICATION_TEXT[identification.domain_identification] ?? identification.domain_identification}</dd>
+        </div>
         {holder?.kind === "LEGAL_ENTITY" && holder.name && holder.cnpj && (
-          <div><dt>Titular informado</dt><dd>{holder.name} (CNPJ {cnpj(holder.cnpj)})</dd></div>
+          <div className="evidence-card" data-evidence-source="HOLDER_INFO"><dt>Titular informado</dt><dd>{holder.name} (CNPJ {cnpj(holder.cnpj)})</dd></div>
         )}
-        <div><dt>Base oficial</dt><dd>{INSTITUTION_TEXT[identification.institution] ?? identification.institution}</dd></div>
+        <div className="evidence-card" data-evidence-source="INSTITUTION">
+          <dt>Base oficial</dt>
+          <dd>{INSTITUTION_TEXT[identification.institution] ?? identification.institution}</dd>
+        </div>
       </dl>
+      {identification.completeness === "PARTIAL" && (
+        <p className="muted partial-note">Análise parcial: {identification.unavailable_sources.length ? `fontes sem resposta: ${identification.unavailable_sources.join(", ")}.` : "evidências insuficientes."} A falta de informação não indica fraude.</p>
+      )}
+      {email && <EmailEvidence identification={identification} />}
       {identification.domain_identification === "DOMAIN_ACTIVE_HOLDER_UNDISCLOSED" && (
         <HolderUndisclosedNote rdapAnswered={identification.evidence.some((e) => e.source === "RDAP" && e.outcome === "OK")} email={email} />
       )}
-      {email && <EmailEvidence identification={identification} />}
       {identification.signals.length > 0 && (
         <>
           <h5>Sinais técnicos</h5>
@@ -208,11 +263,18 @@ export function IdentificationPanel({ identification, inputType }: { identificat
           <ul className="reason-list">{identification.official_matches.map((match) => <OfficialSource key={`${match.dataset}-${match.legal_name}`} match={match} />)}</ul>
         </>
       )}
+    </section>
+  );
+}
+
+// Detalhes técnicos da identificação (fontes, endereços, horários, cache e versão das regras),
+// mostrados na área recolhida do cartão.
+export function IdentificationSources({ identification }: { identification: Identification }) {
+  return (
+    <div className="details-group" data-identification-sources="">
       <h5>Fontes consultadas</h5>
       <ul className="reason-list">{identification.evidence.map((item, index) => <EvidenceRow key={`${item.source}-${index}`} item={item} />)}</ul>
-      {identification.completeness === "PARTIAL" && (
-        <p className="muted">Análise parcial: {identification.unavailable_sources.length ? `fontes sem resposta: ${identification.unavailable_sources.join(", ")}.` : "evidências insuficientes."} A falta de informação não indica fraude.</p>
-      )}
-    </section>
+      <p className="muted">Regras de correlação: <code>{identification.ruleset_version}</code></p>
+    </div>
   );
 }

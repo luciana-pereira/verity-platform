@@ -234,10 +234,10 @@ export function VerificationPage() {
             <p className="state-text">{rateLimitedText(outcome.retryAfter)}</p>
           </article>
         )}
-        {outcome.kind === "channel" && <ResultCard result={outcome.result} title={`${selectedType.label}: ${value.trim()}`} />}
+        {outcome.kind === "channel" && <ResultCard result={outcome.result} kind={selectedType.label} title={value.trim()} />}
         {outcome.kind === "message" && (
           <>
-            {outcome.code && <ResultCard result={outcome.code} title={`Código de referência: ${code.trim()}`} />}
+            {outcome.code && <ResultCard result={outcome.code} kind="Código de referência" title={code.trim()} />}
             {outcome.message && <MessageResult result={outcome.message} />}
           </>
         )}

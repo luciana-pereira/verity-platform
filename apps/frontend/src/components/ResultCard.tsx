@@ -1,7 +1,12 @@
+import type { ReactNode } from "react";
 import { inputTypeOf, type MessageResponse, type RegistryVersion, type VerificationResponse, type VerificationState } from "../api";
 import { EMAIL_EVIDENCE_TEXT, EVIDENCE_LIMITATION_TEXT, INPUT_TYPE_LABEL, STATE_LABEL, STATE_TEXT, WARNING_REASONS, reasonText } from "../content";
 import { PhishingAnalysisPanel } from "./PhishingAnalysisPanel";
-import { IdentificationPanel } from "./IdentificationPanel";
+import { IdentificationPanel, IdentificationSources } from "./IdentificationPanel";
+
+// Organização do resultado: cabeçalho (tipo, identificador e estado), conclusão (texto do
+// estado, motivos, avisos e próxima ação), evidências e, recolhidos, os detalhes técnicos. Só
+// apresentação: estados, motivos e evidências vêm da API sem alteração.
 
 const STATE_ICON: Record<VerificationState, string> = {
   RECOGNIZED: "✓",
@@ -47,7 +52,7 @@ function Reasons({ reasons }: { reasons: string[] }) {
   const plain = reasons.filter((reason) => !WARNING_REASONS.has(reason));
   if (plain.length === 0) return null;
   return (
-    <div className="result-section">
+    <div className="result-reasons">
       <h4>Motivos</h4>
       <ul className="reason-list">
         {plain.map((reason) => (
@@ -75,23 +80,50 @@ function Meta({ version, checkedAt }: { version: RegistryVersion | null; checked
   );
 }
 
-export function ResultCard({ result, title }: { result: VerificationResponse; title: string }) {
+function ResultHeading({ kind, title, children }: { kind?: string | undefined; title: string; children?: ReactNode }) {
+  return (
+    <header className="result-header">
+      <div className="result-heading">
+        <p className="result-eyebrow">
+          <span>Resultado da verificação</span>
+          {kind && <span className="result-kind">{kind}</span>}
+        </p>
+        <h3 className="result-identifier">{title}</h3>
+      </div>
+      {children}
+    </header>
+  );
+}
+
+function NextAction({ text }: { text: string }) {
+  return (
+    <div className="next-action">
+      <h4>Próxima ação segura</h4>
+      <p>{text}</p>
+    </div>
+  );
+}
+
+// `kind` é o tipo de identificador (ex.: "Domínio"); `title` é o identificador analisado.
+export function ResultCard({ result, title, kind }: { result: VerificationResponse; title: string; kind?: string | undefined }) {
   const inputType = inputTypeOf(result);
   const isEmail = inputType === "EMAIL";
   return (
-    <article className={`result-card result-${result.state.toLowerCase()}`} aria-label={`Resultado: ${STATE_LABEL[result.state]}`}>
-      <header className="result-header">
-        <h3>{title}</h3>
+    <article className={`result-card verification-result result-${result.state.toLowerCase()}`} aria-label={`Resultado: ${STATE_LABEL[result.state]}`}>
+      <ResultHeading kind={kind} title={title}>
         <StateBadge state={result.state} />
-      </header>
-      <p className="state-text">{STATE_TEXT[result.state]}</p>
-      <Warnings reasons={result.reason_codes} />
-      <div className="next-action">
-        <h4>Próxima ação segura</h4>
-        <p>{result.next_safe_action}</p>
-      </div>
+      </ResultHeading>
+      <section className="result-conclusion" aria-label="Conclusão">
+        <p className="state-text">{STATE_TEXT[result.state]}</p>
+        <Reasons reasons={result.reason_codes} />
+        {isEmail && result.reason_codes.includes("NO_MATCH") && (
+          <p className="muted" role="note" data-email-no-match="">{EMAIL_EVIDENCE_TEXT.noMatch}</p>
+        )}
+        <Warnings reasons={result.reason_codes} />
+        <NextAction text={result.next_safe_action} />
+      </section>
       {result.reference_code && (
-        <div className="result-section">
+        <section className="result-section" aria-label="Canais vinculados ao código">
           <h4>Código de referência: {result.reference_code.display_label}</h4>
           <p className="muted">Canais vinculados a este código no registro:</p>
           <ul className="bound-list">
@@ -106,54 +138,61 @@ export function ResultCard({ result, title }: { result: VerificationResponse; ti
               </li>
             ))}
           </ul>
-        </div>
-      )}
-      <Reasons reasons={result.reason_codes} />
-      {isEmail && result.reason_codes.includes("NO_MATCH") && (
-        <p className="muted" role="note" data-email-no-match="">{EMAIL_EVIDENCE_TEXT.noMatch}</p>
+        </section>
       )}
       {result.identification && <IdentificationPanel identification={result.identification} inputType={inputType} />}
-      <Meta version={result.registry_version} checkedAt={result.checked_at} />
+      <details className="result-details">
+        <summary>Detalhes técnicos</summary>
+        <Meta version={result.registry_version} checkedAt={result.checked_at} />
+        {result.identification && <IdentificationSources identification={result.identification} />}
+      </details>
     </article>
   );
 }
 
 export function MessageResult({ result }: { result: MessageResponse }) {
   return (
-    <article className="result-card" aria-label="Resultado da verificação da mensagem">
-      <header className="result-header">
-        <h3>Identificadores encontrados na mensagem: {result.items.length}</h3>
+    <article className="result-card verification-result result-message" aria-label="Resultado da verificação da mensagem">
+      <ResultHeading kind="Mensagem" title={`Identificadores encontrados na mensagem: ${result.items.length}`}>
         {result.state && <StateBadge state={result.state} />}
-      </header>
-      {result.notices.length > 0 && (
-        <ul className="reason-list">
-          {result.notices.map((notice) => (
-            <li key={notice} data-reason={notice}>
-              {reasonText(notice)} <code>{notice}</code>
-            </li>
-          ))}
-        </ul>
+      </ResultHeading>
+      <section className="result-conclusion" aria-label="Conclusão">
+        {result.state && <p className="state-text">{STATE_TEXT[result.state]}</p>}
+        {result.notices.length > 0 && (
+          <ul className="reason-list">
+            {result.notices.map((notice) => (
+              <li key={notice} data-reason={notice}>
+                {reasonText(notice)} <code>{notice}</code>
+              </li>
+            ))}
+          </ul>
+        )}
+        <NextAction text={result.next_safe_action} />
+      </section>
+      {result.items.length > 0 && (
+        <section className="result-section message-identifiers" aria-label="Identificadores da mensagem">
+          <h4>Identificadores</h4>
+          <ol className="message-items">
+            {result.items.map((item) => (
+              <li key={`${item.start}-${item.end}`}>
+                <ResultCard
+                  result={item}
+                  kind={INPUT_TYPE_LABEL[item.input_type] ?? item.input_type}
+                  title={item.value_normalized ?? "valor não normalizado"}
+                />
+                {item.evidence_limitation && EVIDENCE_LIMITATION_TEXT[item.evidence_limitation] && (
+                  <p className="muted" role="note" data-limitation={item.evidence_limitation}>{EVIDENCE_LIMITATION_TEXT[item.evidence_limitation]}</p>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
       )}
-      {result.state && <p className="state-text">{STATE_TEXT[result.state]}</p>}
-      <div className="next-action">
-        <h4>Próxima ação segura</h4>
-        <p>{result.next_safe_action}</p>
-      </div>
-      <ol className="message-items">
-        {result.items.map((item) => (
-          <li key={`${item.start}-${item.end}`}>
-            <ResultCard
-              result={item}
-              title={`${INPUT_TYPE_LABEL[item.input_type] ?? item.input_type}: ${item.value_normalized ?? "valor não normalizado"}`}
-            />
-            {item.evidence_limitation && EVIDENCE_LIMITATION_TEXT[item.evidence_limitation] && (
-              <p className="muted" role="note" data-limitation={item.evidence_limitation}>{EVIDENCE_LIMITATION_TEXT[item.evidence_limitation]}</p>
-            )}
-          </li>
-        ))}
-      </ol>
       {result.analysis && <PhishingAnalysisPanel analysis={result.analysis} />}
-      <p className="muted">Verificado em <time dateTime={result.checked_at}>{formatTime(result.checked_at)}</time>.</p>
+      <details className="result-details">
+        <summary>Detalhes técnicos</summary>
+        <p className="muted">Verificado em <time dateTime={result.checked_at}>{formatTime(result.checked_at)}</time>.</p>
+      </details>
     </article>
   );
 }
