@@ -129,20 +129,29 @@ def _logs(receipt: dict[str, Any], token: Token) -> list[dict[str, str]]:
 
 
 class Simulator:
-    def __init__(self, manager: AnvilManager, max_waiting: int, timeout_s: float) -> None:
+    def __init__(self, manager: AnvilManager, max_waiting: int, timeout_s: float,
+                 queue_timeout_s: float | None = None) -> None:
         self.manager = manager
         self._max_waiting = max_waiting
         self._timeout = timeout_s
+        self._queue_timeout = timeout_s if queue_timeout_s is None else queue_timeout_s
         self._waiting = 0
 
     @contextlib.asynccontextmanager
     async def exclusive(self) -> AsyncIterator[None]:
-        """Fila limitada: além de `max_waiting` pedidos esperando, responde ocupado."""
+        """Fila limitada e com prazo.
+
+        Além de `max_waiting` pedidos esperando, ou depois de `queue_timeout_s` na fila, responde
+        ocupado (`SIMULATOR_BUSY`). Quem desiste da fila não chegou a executar nada.
+        """
         if self.manager.lock.locked() and self._waiting >= self._max_waiting:
             raise SimulationUnavailableError("SIMULATOR_BUSY")
         self._waiting += 1
         try:
-            await self.manager.lock.acquire()
+            async with asyncio.timeout(self._queue_timeout):
+                await self.manager.lock.acquire()
+        except TimeoutError as exc:
+            raise SimulationUnavailableError("SIMULATOR_BUSY") from exc
         finally:
             self._waiting -= 1
         try:

@@ -105,10 +105,10 @@ export function isScenarioList(value: unknown): value is ScenarioList {
 }
 
 async function request<T>(path: string, init: RequestInit, guard: (v: unknown) => v is T,
-  baseUrl: string | null, fetcher: typeof fetch): Promise<SimOutcome<T>> {
+  baseUrl: string | null, fetcher: typeof fetch, timeoutMs = SIMULATOR_TIMEOUT_MS): Promise<SimOutcome<T>> {
   if (!baseUrl) return { kind: "unavailable", reason: "NOT_CONFIGURED" };
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), SIMULATOR_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetcher(baseUrl + path, { ...init, signal: controller.signal, credentials: "omit", cache: "no-store" });
     let body: unknown = null;
@@ -125,6 +125,69 @@ async function request<T>(path: string, init: RequestInit, guard: (v: unknown) =
     return { kind: "unavailable", reason: aborted ? "TIMEOUT" : "UNAVAILABLE" };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+export interface SimHealth { status: "OK"; anvil: "OK"; chain_id: 31337 }
+export function isHealthy(value: unknown): value is SimHealth {
+  return isRecord(value) && value.status === "OK" && value.anvil === "OK" && value.chain_id === 31337;
+}
+/** GET /health. Página HTML ou corpo fora do contrato (spin-up do provedor) vira `INVALID_RESPONSE`. */
+export function checkHealth(baseUrl = simulatorBaseUrl(), fetcher: typeof fetch = fetch,
+  timeoutMs = HEALTH_TIMEOUT_MS): Promise<SimOutcome<SimHealth>> {
+  return request("/health", { method: "GET" }, isHealthy, baseUrl, fetcher, timeoutMs);
+}
+
+/** Espera total, em ms, para o simulador acordar (o Render free leva cerca de um minuto). */
+export const WAKE_BUDGET_MS = 90_000;
+/** Tempo máximo de cada consulta a /health durante a espera. */
+export const HEALTH_TIMEOUT_MS = 15_000;
+/** Pausas entre consultas a /health: progressivas, sem passar do orçamento total. */
+export const WAKE_DELAYS_MS = [2_000, 4_000, 8_000, 15_000] as const;
+// Durante a espera, estas respostas podem ser o serviço acordando: tenta de novo.
+const RETRIABLE = new Set(["STARTING", "UNAVAILABLE", "TIMEOUT", "INVALID_RESPONSE", "BUSY"]);
+
+export interface ConnectOptions {
+  fetcher?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  budgetMs?: number;
+  /** Chamado quando a primeira consulta falha e começa a espera ("inicializando"). */
+  onStarting?: () => void;
+  isCancelled?: () => boolean;
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+
+/**
+ * Conecta ao simulador: consulta /health com espera progressiva (até `budgetMs`) e, quando ele
+ * responde, carrega o catálogo de cenários. Só faz GET: nunca envia nem repete uma execução.
+ * Esgotado o prazo ainda inicializando, o resultado é `TIMEOUT`.
+ */
+export async function connectSimulator(baseUrl = simulatorBaseUrl(), options: ConnectOptions = {}): Promise<SimOutcome<ScenarioList>> {
+  if (!baseUrl) return { kind: "unavailable", reason: "NOT_CONFIGURED" };
+  const fetcher = options.fetcher ?? fetch;
+  const sleep = options.sleep ?? defaultSleep;
+  const now = options.now ?? (() => Date.now());
+  const budget = options.budgetMs ?? WAKE_BUDGET_MS;
+  const started = now();
+  for (let attempt = 0; ; attempt += 1) {
+    // Cada consulta cabe no que resta do orçamento (mínimo de 1 s).
+    const remaining = budget - (now() - started);
+    const health = await checkHealth(baseUrl, fetcher, Math.max(1_000, Math.min(HEALTH_TIMEOUT_MS, remaining)));
+    if (options.isCancelled?.()) return { kind: "unavailable", reason: "UNAVAILABLE" };
+    if (health.kind === "ok") return fetchScenarios(baseUrl, fetcher);
+    if (health.kind === "rejected") return { kind: "unavailable", reason: "INVALID_RESPONSE" };
+    if (!RETRIABLE.has(health.reason)) return health;
+    const delay = WAKE_DELAYS_MS[Math.min(attempt, WAKE_DELAYS_MS.length - 1)]!;
+    if (now() - started + delay > budget) {
+      // Ainda acordando ao fim do prazo (inicializando, sem resposta ou página do provedor): TIMEOUT.
+      const waking = health.reason === "STARTING" || health.reason === "TIMEOUT" || health.reason === "INVALID_RESPONSE";
+      return { kind: "unavailable", reason: waking ? "TIMEOUT" : health.reason };
+    }
+    if (attempt === 0) options.onStarting?.();
+    await sleep(delay);
+    if (options.isCancelled?.()) return { kind: "unavailable", reason: "UNAVAILABLE" };
   }
 }
 

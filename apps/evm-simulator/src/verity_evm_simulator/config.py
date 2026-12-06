@@ -21,6 +21,8 @@ import os
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from .http import IPNetwork, parse_networks
+
 ANVIL_HOST = "127.0.0.1"
 ANVIL_PORT = 8545
 # Literal de propósito: destino fixo no loopback (ver docstring). Conferido por teste contra
@@ -101,15 +103,34 @@ class Settings:
     contract_bin_path: str = "/app/contracts/DemoToken.bin"
     simulations_per_minute: int = 10
     reads_per_minute: int = 60
-    max_waiting: int = 4
+    # Um pedido esperando além do que executa: com execução de até 10 s, a espera máxima fica
+    # perto dos 20 s em que o frontend desiste. Acima disso, 503 `SIMULATOR_BUSY`.
+    max_waiting: int = 1
     simulation_timeout_s: int = 10
     trusted_proxy_hops: int = 0
+    # Redes do Cloudflare (CIDR). Vazio: `CF-Connecting-IP` nunca é usado (ver http.client_key).
+    cloudflare_networks: tuple[IPNetwork, ...] = ()
+    # Pedidos HTTP em andamento no processo; o uvicorn recebe o dobro como limite de conexões.
+    max_in_flight: int = 8
+
+    @property
+    def http_limit_concurrency(self) -> int:
+        return self.max_in_flight * 2
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Settings:
         source = dict(os.environ) if env is None else env
         raw_origins = source.get("SIMULATOR_ALLOWED_ORIGINS", "")
         origins = tuple(_origin(item.strip()) for item in raw_origins.split(",") if item.strip())
+        hops = _int(source, "SIMULATOR_TRUSTED_PROXY_HOPS", 0, 0, 5)
+        try:
+            networks = parse_networks(source.get("SIMULATOR_CLOUDFLARE_IPS", ""))
+        except ValueError as error:
+            raise ConfigError("SIMULATOR_CLOUDFLARE_IPS aceita só redes CIDR públicas, "
+                              "separadas por vírgula") from error
+        if networks and hops < 1:
+            raise ConfigError("SIMULATOR_CLOUDFLARE_IPS exige SIMULATOR_TRUSTED_PROXY_HOPS >= 1: "
+                              "sem proxy confiável, o salto do Cloudflare não pode ser conferido")
         return cls(
             port=_int(source, "PORT", 7860, 1, 65535),
             bind_host=_bind_host(source),
@@ -119,7 +140,9 @@ class Settings:
                                          "/app/contracts/DemoToken.bin").strip(),
             simulations_per_minute=_int(source, "SIMULATOR_SIMULATIONS_PER_MINUTE", 10, 1, 120),
             reads_per_minute=_int(source, "SIMULATOR_READS_PER_MINUTE", 60, 1, 600),
-            max_waiting=_int(source, "SIMULATOR_MAX_WAITING", 4, 0, 32),
+            max_waiting=_int(source, "SIMULATOR_MAX_WAITING", 1, 0, 8),
             simulation_timeout_s=_int(source, "SIMULATOR_TIMEOUT_SECONDS", 10, 2, 30),
-            trusted_proxy_hops=_int(source, "SIMULATOR_TRUSTED_PROXY_HOPS", 0, 0, 5),
+            trusted_proxy_hops=hops,
+            cloudflare_networks=networks,
+            max_in_flight=_int(source, "SIMULATOR_MAX_IN_FLIGHT", 8, 2, 64),
         )

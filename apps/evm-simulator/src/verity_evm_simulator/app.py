@@ -18,7 +18,13 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from .abi import has_valid_checksum, is_address, to_checksum
 from .anvil import PARTICIPANTS, AnvilManager, InitializationError, SimulatorState
 from .config import ANVIL_RPC_URL, CHAIN_ID, Settings
-from .http import BodyLimitMiddleware, RateLimiter, RateLimitMiddleware, SecurityHeadersMiddleware
+from .http import (
+    BodyLimitMiddleware,
+    InFlightLimitMiddleware,
+    RateLimiter,
+    RateLimitMiddleware,
+    SecurityHeadersMiddleware,
+)
 from .rpc import RpcClient
 from .scenarios import SCENARIOS
 from .simulation import SimulationRejectedError, SimulationUnavailableError, Simulator, TxRequest
@@ -49,7 +55,8 @@ def create_app(settings: Settings | None = None, manager: AnvilManager | None = 
     settings = settings or Settings.from_env()
     rpc = RpcClient(ANVIL_RPC_URL)
     manager = manager or AnvilManager(rpc, settings.anvil_bin, settings.contract_bin_path)
-    simulator = Simulator(manager, settings.max_waiting, settings.simulation_timeout_s)
+    simulator = Simulator(manager, settings.max_waiting, settings.simulation_timeout_s,
+                          queue_timeout_s=settings.simulation_timeout_s)
 
     async def watchdog() -> None:
         while True:
@@ -129,13 +136,15 @@ def create_app(settings: Settings | None = None, manager: AnvilManager | None = 
         except SimulationUnavailableError as exc:
             return _error(503, exc.code)
 
-    # Ordem (de fora para dentro): CORS, cabeçalhos, limite de corpo, rate limit, rotas. Assim
-    # até 413 e 429 levam o cabeçalho CORS para a origem permitida.
+    # Ordem (de fora para dentro): CORS, cabeçalhos, pedidos simultâneos, limite de corpo, rate
+    # limit, rotas. Assim até 413, 429 e 503 levam o cabeçalho CORS para a origem permitida.
     app.add_middleware(RateLimitMiddleware,
                        simulations=RateLimiter(settings.simulations_per_minute),
                        reads=RateLimiter(settings.reads_per_minute),
-                       trusted_proxy_hops=settings.trusted_proxy_hops)
+                       trusted_proxy_hops=settings.trusted_proxy_hops,
+                       cloudflare_networks=settings.cloudflare_networks)
     app.add_middleware(BodyLimitMiddleware)
+    app.add_middleware(InFlightLimitMiddleware, limit=settings.max_in_flight)
     app.add_middleware(SecurityHeadersMiddleware)
     if settings.allowed_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.allowed_origins),

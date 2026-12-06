@@ -9,6 +9,7 @@ docker run --rm --network none verity-evm-simulator:test
 
 # imagem de execução
 docker build --target runtime -t verity-evm-simulator .
+# sem --target (como o Render faz): o último estágio, `release`, é igual a `runtime`
 docker run --rm -p 127.0.0.1:7860:7860 -e SIMULATOR_ALLOWED_ORIGINS=http://localhost:5173 verity-evm-simulator
 ```
 

@@ -51,3 +51,9 @@ RUN UV_PROJECT_ENVIRONMENT=/opt/venv uv sync --frozen --no-install-project --no-
 COPY tests ./tests
 USER simulator
 CMD ["python", "-m", "pytest", "-p", "no:cacheprovider", "-v"]
+
+# ---- 6. Imagem padrão: igual a `runtime` -----------------------------------------------------
+# O último estágio é o que um build sem `--target` produz. O Render não tem campo de target
+# (Dockerfile Path, Docker Context e Docker Command apenas): sem este estágio, ele construiria
+# `test` e rodaria o pytest. O BuildKit não constrói `test` para chegar aqui.
+FROM runtime AS release
