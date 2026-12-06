@@ -70,7 +70,7 @@ export const RULE_TEXT: Record<string, string> = {
   SIMULATION_REVERTED: "A transação falharia no estado simulado.",
   UNEXPECTED_STATE_CHANGE: "O contrato muda mais coisas do que a função declara.",
   STATE_EVENT_MISMATCH: "Os eventos emitidos não correspondem ao que mudou de fato.",
-  SIMULATION_UNAVAILABLE: "Simulação indisponível: nesta versão não há simulador, e nada é inferido.",
+  SIMULATION_UNAVAILABLE: "A API principal não executa transações: esta análise é só estática e nada é inferido de uma execução.",
   NO_OPERATION: "A transação não faz nada além de consumir taxa.",
   VALUE_TO_CONTRACT: "O destino é um contrato, que executa código ao receber moeda nativa.",
   NATIVE_TARGET_UNVERIFIED: "Não é possível afirmar se o destino é uma conta ou um contrato. Não trate como transferência simples.",

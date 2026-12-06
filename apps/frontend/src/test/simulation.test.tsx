@@ -108,10 +108,49 @@ describe("formatação sem float", () => {
 });
 
 describe("painel de execução", () => {
-  it("sem simulador configurado, informa e não mostra resultado", async () => {
+  it("sem simulador configurado, informa uma vez, não consulta a rede e não oferece execução", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
     render(<SimulationPanel onAnalyze={vi.fn()} baseUrl={null} />);
     expect(await screen.findByText(/não está configurado nesta publicação/)).toBeTruthy();
+    expect(screen.getAllByText(/não está configurado nesta publicação/)).toHaveLength(1);
+    expect(screen.queryByText(/Consultando o simulador/)).toBeNull();
+    expect(screen.queryByRole("group", { name: "Cenários de demonstração" })).toBeNull();
+    expect(screen.queryByText(/Posso executar/)).toBeNull();
+    expect(screen.getByText(/Nesta publicação não executo cenários/)).toBeTruthy();
+    expect(screen.getByText(/Quando o simulador de demonstração está disponível/)).toBeTruthy();
     expect(screen.queryByText(/Transação executada/)).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("com simulador configurado, mostra os cenários e a Lina oferece a execução", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.resolve(json(scenarioList)));
+    render(<SimulationPanel onAnalyze={vi.fn()} baseUrl={BASE} />);
+    expect(await screen.findByRole("button", { name: "Autorização ilimitada" })).toBeTruthy();
+    expect(screen.getByText(/Posso executar um cenário de demonstração/)).toBeTruthy();
+    expect(screen.getByText(/Cada cenário é analisado pela VERITY/)).toBeTruthy();
+    expect(screen.queryByText(/não está configurado/)).toBeNull();
+  });
+
+  it("simulador configurado que não responde a tempo: aviso de timeout, sem oferta de execução", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new DOMException("aborted", "AbortError"));
+    render(<SimulationPanel onAnalyze={vi.fn()} baseUrl={BASE} />);
+    expect(await screen.findByText(/demorou demais para responder/)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Cenários de demonstração" })).toBeNull();
+    expect(screen.queryByText(/Posso executar/)).toBeNull();
+    expect(screen.getByText(/Sem resposta do simulador, não executo cenários/)).toBeTruthy();
+    expect(screen.queryByText(/não está configurado/)).toBeNull();
+  });
+
+  it("a Lina só oferece execução quando o catálogo do simulador chegou", () => {
+    const ok = { kind: "ok" as const, data: scenarioList as never };
+    expect(simulationGuide(null)).toMatch(/Assim que o simulador responder/);
+    expect(simulationGuide(null, { kind: "unavailable", reason: "NOT_CONFIGURED" })).toMatch(/Nesta publicação não executo cenários/);
+    for (const reason of ["STARTING", "UNAVAILABLE", "BUSY", "RATE_LIMITED", "TIMEOUT", "INVALID_RESPONSE"] as const) {
+      const text = simulationGuide(null, { kind: "unavailable", reason });
+      expect(text).toMatch(/não executo cenários/);
+      expect(text).not.toMatch(/Posso executar/);
+    }
+    expect(simulationGuide(null, ok)).toMatch(/Posso executar/);
   });
 
   it("executa o cenário, pede a análise estática e mostra antes, depois e hash local", async () => {

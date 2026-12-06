@@ -136,6 +136,45 @@ test("explicação de envio nativo sem perfil nunca diz transferência simples",
   expect(text).toContain("não dá para saber se o destino é uma conta ou um contrato");
 });
 
+test("não há opção de pedir simulação à API principal; o pedido é sempre só de análise estática", async () => {
+  const fetchMock = mockFetch(jsonResponse(unlimitedApprove));
+  render(<TransactionAnalysis />);
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByText(/Pedir simulação/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Aprovação ilimitada/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Analisar transação" }));
+  await screen.findByRole("article", { name: "Análise da transação" });
+  const call = fetchMock.mock.calls.find(([url]) => String(url) === "/api/v1/transactions/analyses");
+  expect(JSON.parse(String(call?.[1]?.body)).simulate).toBe(false);
+});
+
+test("sem simulador configurado, a aba diz isso uma vez e não afirma que não existe simulador", async () => {
+  // R-TX-020 acionada (resposta de um pedido antigo com simulate=true): o texto vem uma vez, pela regra.
+  const withR020: AnalysisResult = {
+    ...unlimitedApprove,
+    findings: [...unlimitedApprove.findings, finding("R-TX-020", "SIMULATION_UNAVAILABLE", "UNDETERMINED", "TRIGGERED")],
+    simulation: "SIMULATION_UNAVAILABLE",
+  };
+  mockFetch(jsonResponse(withR020));
+  render(<TransactionAnalysis />);
+  fireEvent.click(screen.getByRole("button", { name: /Aprovação ilimitada/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Analisar transação" }));
+  const card = await screen.findByRole("article", { name: "Análise da transação" });
+  const page = document.body.textContent ?? "";
+  const count = (pattern: RegExp) => (page.match(new RegExp(pattern.source, "g")) ?? []).length;
+  expect(count(/não está configurado nesta publicação/)).toBe(1);
+  // Na lista de regras acionadas, uma vez; a classificação de risco cita cada regra acionada como justificativa.
+  const findings = card.querySelector(".tx-findings")?.textContent ?? "";
+  expect(findings.match(/A API principal não executa transações/g)).toHaveLength(1);
+  expect(page).not.toMatch(/não há simulador/);
+  expect(page).not.toMatch(/Simulação pedida/);
+  expect(page).not.toMatch(/Posso executar um cenário/);
+  // Regras, limitações e classificação seguem as do backend.
+  expect(card.textContent).toContain("Não avaliadas (1)");
+  expect(card.textContent).toContain("Classificação de risco: PERIGO");
+  expect(card.textContent).toContain("Análise estática: lê os dados enviados, sem executar a transação.");
+});
+
 test("a Lina escolhe pose e fala por regras fixas", () => {
   expect(transactionGuide({ kind: "idle" }).pose).toBe("cofrinho");
   expect(transactionGuide({ kind: "unavailable" }).pose).toBe("comparando");
