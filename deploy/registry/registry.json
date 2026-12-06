@@ -3,12 +3,12 @@
     "schema_version": "1",
     "registry_id": "verity-demo",
     "trust_epoch": 1,
-    "sequence": 5,
-    "issued_at": "2026-12-05T15:22:51Z",
-    "not_before": "2026-12-05T15:22:51Z",
-    "expires_at": "2026-12-06T15:22:51Z",
+    "sequence": 6,
+    "issued_at": "2026-12-06T13:49:19Z",
+    "not_before": "2026-12-06T13:49:19Z",
+    "expires_at": "2026-12-07T13:49:19Z",
     "key_id": "ed25519:52d459371ea331fa078d39e8247f500b",
-    "previous_document_hash": "d4e5246fe9fc1b5061c0c3a5e0076bceccf5a7d4bd4b926f6407ff9daaacaee4",
+    "previous_document_hash": "ce9d76a9cb7f0745c854d51dac002d5fdea463f03d2553f10262c3c1ec38e284",
     "code_prefixes": [
       "GLN"
     ],
@@ -19,8 +19,8 @@
         "normalized_value": "https://glina.example",
         "status": "ACTIVE",
         "display_label": "Portal de atendimento (sintético)",
-        "not_before": "2026-12-05T15:22:51Z",
-        "expires_at": "2026-12-06T15:22:51Z"
+        "not_before": "2026-12-06T13:49:19Z",
+        "expires_at": "2026-12-07T13:49:19Z"
       },
       {
         "entry_id": "e-dom",
@@ -28,8 +28,8 @@
         "normalized_value": "glina.example",
         "status": "ACTIVE",
         "display_label": "Domínio institucional (sintético)",
-        "not_before": "2026-12-05T15:22:51Z",
-        "expires_at": "2026-12-06T15:22:51Z"
+        "not_before": "2026-12-06T13:49:19Z",
+        "expires_at": "2026-12-07T13:49:19Z"
       },
       {
         "entry_id": "e-mail",
@@ -37,8 +37,8 @@
         "normalized_value": "atendimento@glina.example",
         "status": "ACTIVE",
         "display_label": "E-mail de atendimento (sintético)",
-        "not_before": "2026-12-05T15:22:51Z",
-        "expires_at": "2026-12-06T15:22:51Z"
+        "not_before": "2026-12-06T13:49:19Z",
+        "expires_at": "2026-12-07T13:49:19Z"
       },
       {
         "entry_id": "e-old",
@@ -46,8 +46,8 @@
         "normalized_value": "antigo@glina.example",
         "status": "REVOKED",
         "display_label": "E-mail antigo (sintético)",
-        "not_before": "2026-12-05T15:22:51Z",
-        "expires_at": "2026-12-06T15:22:51Z"
+        "not_before": "2026-12-06T13:49:19Z",
+        "expires_at": "2026-12-07T13:49:19Z"
       },
       {
         "entry_id": "e-tel",
@@ -55,8 +55,8 @@
         "normalized_value": "+5511999990000",
         "status": "ACTIVE",
         "display_label": "Central telefônica de teste (sintética)",
-        "not_before": "2026-12-05T15:22:51Z",
-        "expires_at": "2026-12-06T15:22:51Z"
+        "not_before": "2026-12-06T13:49:19Z",
+        "expires_at": "2026-12-07T13:49:19Z"
       },
       {
         "entry_id": "c-ok",
@@ -69,11 +69,11 @@
           "e-mail",
           "e-old"
         ],
-        "not_before": "2026-12-05T15:22:51Z",
-        "expires_at": "2026-12-06T15:22:51Z"
+        "not_before": "2026-12-06T13:49:19Z",
+        "expires_at": "2026-12-07T13:49:19Z"
       }
     ]
   },
-  "signature": "vXZTa15Udb2G054kfJUGmfMfie256_ADI4egEYv4tO2f8zqxoNBfk8uVpdcArBhl_-7faI5WKWEJ5VDE4bIPDA",
+  "signature": "SufBhiAMEw0t3HlKL9iXNFIMM2pGTBgzOvbOsvpfB0o6hJficrSpiXhtHzNkTP38rrF1xcmzesNgzWVW1CBNDw",
   "key_id": "ed25519:52d459371ea331fa078d39e8247f500b"
 }
