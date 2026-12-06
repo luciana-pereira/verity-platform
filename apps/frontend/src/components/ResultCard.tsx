@@ -1,5 +1,5 @@
-import type { MessageResponse, RegistryVersion, VerificationResponse, VerificationState } from "../api";
-import { EVIDENCE_LIMITATION_TEXT, INPUT_TYPE_LABEL, STATE_LABEL, STATE_TEXT, WARNING_REASONS, reasonText } from "../content";
+import { inputTypeOf, type MessageResponse, type RegistryVersion, type VerificationResponse, type VerificationState } from "../api";
+import { EMAIL_EVIDENCE_TEXT, EVIDENCE_LIMITATION_TEXT, INPUT_TYPE_LABEL, STATE_LABEL, STATE_TEXT, WARNING_REASONS, reasonText } from "../content";
 import { PhishingAnalysisPanel } from "./PhishingAnalysisPanel";
 import { IdentificationPanel } from "./IdentificationPanel";
 
@@ -76,6 +76,8 @@ function Meta({ version, checkedAt }: { version: RegistryVersion | null; checked
 }
 
 export function ResultCard({ result, title }: { result: VerificationResponse; title: string }) {
+  const inputType = inputTypeOf(result);
+  const isEmail = inputType === "EMAIL";
   return (
     <article className={`result-card result-${result.state.toLowerCase()}`} aria-label={`Resultado: ${STATE_LABEL[result.state]}`}>
       <header className="result-header">
@@ -107,7 +109,10 @@ export function ResultCard({ result, title }: { result: VerificationResponse; ti
         </div>
       )}
       <Reasons reasons={result.reason_codes} />
-      {result.identification && <IdentificationPanel identification={result.identification} />}
+      {isEmail && result.reason_codes.includes("NO_MATCH") && (
+        <p className="muted" role="note" data-email-no-match="">{EMAIL_EVIDENCE_TEXT.noMatch}</p>
+      )}
+      {result.identification && <IdentificationPanel identification={result.identification} inputType={inputType} />}
       <Meta version={result.registry_version} checkedAt={result.checked_at} />
     </article>
   );

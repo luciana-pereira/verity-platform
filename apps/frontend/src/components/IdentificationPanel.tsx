@@ -2,6 +2,7 @@
 // registro. Só exibe o que a API devolveu; nada é inferido no navegador. O resultado oficial de
 // reconhecimento continua sendo o estado do registro assinado, mostrado acima no cartão.
 import type { Identification, IdentificationEvidence, OfficialMatch } from "../api";
+import { EMAIL_EVIDENCE_TEXT } from "../content";
 
 const FINDING_TEXT: Record<string, string> = {
   REGISTERED: "Registrado: o canal consta do registro institucional assinado.",
@@ -32,18 +33,48 @@ const INCONCLUSIVE_PARTIAL = "Inconclusivo ou parcial: alguma fonte não respond
 
 // Domínio ativo com titular não divulgado (ADR-0029): explicação só de apresentação. A
 // classificação continua a da API (INCONCLUSIVE); nada aqui infere legitimidade.
-function HolderUndisclosedNote({ rdapAnswered }: { rdapAnswered: boolean }) {
+function HolderUndisclosedNote({ rdapAnswered, email }: { rdapAnswered: boolean; email: boolean }) {
   return (
     <div className="result-section holder-undisclosed" role="note" aria-labelledby="holder-undisclosed-title" data-holder-undisclosed="">
       <h5 id="holder-undisclosed-title">Domínio ativo — titular não divulgado publicamente</h5>
       <p>
         {rdapAnswered ? "O serviço de registro de domínios respondeu à consulta e confirmou informações sobre o domínio, " : "O serviço de registro confirmou informações sobre o domínio, "}
-        mas não disponibilizou publicamente os dados do titular. Isso pode ocorrer por políticas de privacidade do registro.
+        mas não disponibilizou publicamente os dados do titular do domínio. Isso pode ocorrer por políticas de privacidade do registro.
         A identidade da instituição responsável ainda não foi comprovada por fontes independentes.
       </p>
       <p className="muted">A falta de titular público não indica fraude nem erro na consulta.</p>
-      <p><strong>Antes de agir:</strong> confirme o endereço nos canais oficiais da instituição antes de compartilhar dados ou realizar pagamentos.</p>
+      <p><strong>Antes de agir:</strong> {email
+        ? "confirme este endereço de e-mail nos canais oficiais da instituição antes de responder, compartilhar dados ou realizar pagamentos."
+        : "confirme o endereço nos canais oficiais da instituição antes de compartilhar dados ou realizar pagamentos."}</p>
     </div>
+  );
+}
+
+// E-mail: separa formato, domínio, registros de e-mail, caixa postal e titular. MX, SPF e DMARC
+// só são afirmados (publicados ou não) quando o DNS respondeu; sem resposta, nada se conclui.
+function EmailEvidence({ identification }: { identification: Identification }) {
+  const registrable = identification.domain?.registrable ?? "";
+  const dnsItem = identification.evidence.find((e) => e.source === "DNS");
+  const dns = dnsItem?.outcome === "OK" ? dnsItem.dns : undefined;
+  const domainText = dns
+    ? (dns.resolves ? EMAIL_EVIDENCE_TEXT.domainFound(registrable) : EMAIL_EVIDENCE_TEXT.domainNotFound(registrable))
+    : dnsItem ? EMAIL_EVIDENCE_TEXT.domainUnavailable : EMAIL_EVIDENCE_TEXT.domainNotQueried;
+  const record = (value: boolean, yes: string, no: string) => (dns ? (value ? yes : no) : EMAIL_EVIDENCE_TEXT.recordsUnknown);
+  const holderIdentified = identification.domain_identification === "HOLDER_IDENTIFIED";
+  return (
+    <section className="result-section email-evidence" aria-labelledby="email-evidence-title" data-email-evidence="">
+      <h5 id="email-evidence-title">{EMAIL_EVIDENCE_TEXT.title}</h5>
+      <dl className="result-meta">
+        <div data-email-row="format"><dt>Formato</dt><dd>{EMAIL_EVIDENCE_TEXT.format}</dd></div>
+        <div data-email-row="domain"><dt>Domínio</dt><dd>{domainText}</dd></div>
+        <div data-email-row="mx"><dt>Recebimento (MX)</dt><dd>{record(dns?.has_mx ?? false, EMAIL_EVIDENCE_TEXT.mxPublished, EMAIL_EVIDENCE_TEXT.mxNotPublished)}</dd></div>
+        <div data-email-row="spf"><dt>SPF</dt><dd>{record(dns?.has_spf ?? false, EMAIL_EVIDENCE_TEXT.spfPublished, EMAIL_EVIDENCE_TEXT.spfNotPublished)}</dd></div>
+        <div data-email-row="dmarc"><dt>DMARC</dt><dd>{record(dns?.has_dmarc ?? false, EMAIL_EVIDENCE_TEXT.dmarcPublished, EMAIL_EVIDENCE_TEXT.dmarcNotPublished)}</dd></div>
+        <div data-email-row="mailbox"><dt>Caixa postal</dt><dd>{EMAIL_EVIDENCE_TEXT.mailbox}</dd></div>
+        <div data-email-row="owner"><dt>Titular do endereço</dt><dd>{holderIdentified ? EMAIL_EVIDENCE_TEXT.ownerDomainHolder : EMAIL_EVIDENCE_TEXT.ownerUnproven}</dd></div>
+      </dl>
+      {dns && registrable && <p className="muted">{EMAIL_EVIDENCE_TEXT.scope(registrable)}</p>}
+    </section>
   );
 }
 
@@ -125,8 +156,9 @@ function OfficialSource({ match }: { match: OfficialMatch }) {
   );
 }
 
-export function IdentificationPanel({ identification }: { identification: Identification }) {
+export function IdentificationPanel({ identification, inputType }: { identification: Identification; inputType?: string | undefined }) {
   const { holder, domain } = identification;
+  const email = inputType === "EMAIL";
   return (
     <section className="result-section identification-panel" aria-label="Identificação técnica">
       <h4>Identificação técnica (evidências dinâmicas)</h4>
@@ -157,8 +189,9 @@ export function IdentificationPanel({ identification }: { identification: Identi
         <div><dt>Base oficial</dt><dd>{INSTITUTION_TEXT[identification.institution] ?? identification.institution}</dd></div>
       </dl>
       {identification.domain_identification === "DOMAIN_ACTIVE_HOLDER_UNDISCLOSED" && (
-        <HolderUndisclosedNote rdapAnswered={identification.evidence.some((e) => e.source === "RDAP" && e.outcome === "OK")} />
+        <HolderUndisclosedNote rdapAnswered={identification.evidence.some((e) => e.source === "RDAP" && e.outcome === "OK")} email={email} />
       )}
+      {email && <EmailEvidence identification={identification} />}
       {identification.signals.length > 0 && (
         <>
           <h5>Sinais técnicos</h5>
