@@ -13,7 +13,7 @@ const FINDING_TEXT: Record<string, string> = {
 
 const IDENTIFICATION_TEXT: Record<string, string> = {
   HOLDER_IDENTIFIED: "Titular pessoa jurídica informado pelo registro do domínio",
-  DOMAIN_ACTIVE_HOLDER_UNDISCLOSED: "Domínio ativo; o titular não é informado publicamente",
+  DOMAIN_ACTIVE_HOLDER_UNDISCLOSED: "Domínio ativo — titular não divulgado publicamente",
   DOMAIN_NOT_FOUND: "Domínio não encontrado no registro de domínios",
   IDENTIFICATION_UNAVAILABLE: "Não foi possível consultar o registro de domínios agora",
   NOT_REQUESTED: "Consulta de titular não se aplica ou não foi feita",
@@ -23,8 +23,29 @@ const INSTITUTION_TEXT: Record<string, string> = {
   HOLDER_IN_OFFICIAL_BASE: "O CNPJ do titular consta da base oficial carregada (CVM/BCB)",
   HOLDER_NOT_IN_LOADED_BASES: "O CNPJ do titular não consta das bases oficiais carregadas",
   CORROBORATION_UNAVAILABLE: "A base oficial não estava disponível para conferência",
-  NOT_APPLICABLE: "Não se aplica",
+  NOT_APPLICABLE: "Não consultada: não há CNPJ de titular para conferir",
 };
+
+// Texto de INCONCLUSIVE conforme a causa: fontes completas (evidência insuficiente) ou parciais.
+const INCONCLUSIVE_COMPLETE = "Inconclusivo: as fontes consultadas responderam, mas as evidências não bastam para identificar quem está por trás do domínio ou endereço.";
+const INCONCLUSIVE_PARTIAL = "Inconclusivo ou parcial: alguma fonte não respondeu, e as evidências disponíveis não bastam.";
+
+// Domínio ativo com titular não divulgado (ADR-0029): explicação só de apresentação. A
+// classificação continua a da API (INCONCLUSIVE); nada aqui infere legitimidade.
+function HolderUndisclosedNote({ rdapAnswered }: { rdapAnswered: boolean }) {
+  return (
+    <div className="result-section holder-undisclosed" role="note" aria-labelledby="holder-undisclosed-title" data-holder-undisclosed="">
+      <h5 id="holder-undisclosed-title">Domínio ativo — titular não divulgado publicamente</h5>
+      <p>
+        {rdapAnswered ? "O serviço de registro de domínios respondeu à consulta e confirmou informações sobre o domínio, " : "O serviço de registro confirmou informações sobre o domínio, "}
+        mas não disponibilizou publicamente os dados do titular. Isso pode ocorrer por políticas de privacidade do registro.
+        A identidade da instituição responsável ainda não foi comprovada por fontes independentes.
+      </p>
+      <p className="muted">A falta de titular público não indica fraude nem erro na consulta.</p>
+      <p><strong>Antes de agir:</strong> confirme o endereço nos canais oficiais da instituição antes de compartilhar dados ou realizar pagamentos.</p>
+    </div>
+  );
+}
 
 const SIGNAL_TEXT: Record<string, string> = {
   SAME_REGISTRABLE_DOMAIN_AS_REGISTERED: "Mesmo domínio de um canal registrado, mas este endereço específico não está no registro",
@@ -111,7 +132,13 @@ export function IdentificationPanel({ identification }: { identification: Identi
       <h4>Identificação técnica (evidências dinâmicas)</h4>
       <p className="muted" role="note">{identification.notice}</p>
       <ul className="reason-list">
-        {identification.findings.map((finding) => <li key={finding} data-finding={finding}>{FINDING_TEXT[finding] ?? finding}</li>)}
+        {identification.findings.map((finding) => (
+          <li key={finding} data-finding={finding}>
+            {finding === "INCONCLUSIVE"
+              ? (identification.completeness === "PARTIAL" ? INCONCLUSIVE_PARTIAL : INCONCLUSIVE_COMPLETE)
+              : FINDING_TEXT[finding] ?? finding}
+          </li>
+        ))}
       </ul>
       <dl className="result-meta">
         {domain && (
@@ -129,6 +156,9 @@ export function IdentificationPanel({ identification }: { identification: Identi
         )}
         <div><dt>Base oficial</dt><dd>{INSTITUTION_TEXT[identification.institution] ?? identification.institution}</dd></div>
       </dl>
+      {identification.domain_identification === "DOMAIN_ACTIVE_HOLDER_UNDISCLOSED" && (
+        <HolderUndisclosedNote rdapAnswered={identification.evidence.some((e) => e.source === "RDAP" && e.outcome === "OK")} />
+      )}
       {identification.signals.length > 0 && (
         <>
           <h5>Sinais técnicos</h5>

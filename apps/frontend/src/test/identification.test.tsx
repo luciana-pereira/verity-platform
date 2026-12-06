@@ -47,6 +47,64 @@ test("o bloco de identificação aparece separado do veredito do registro", () =
   expect(screen.getByText(/A falta de informação não indica fraude/)).toBeTruthy();
 });
 
+// Caso real de produção (titular não divulgado pelo RDAP, fontes completas): só apresentação.
+const undisclosed = {
+  ...identification,
+  findings: ["INCONCLUSIVE"],
+  domain_identification: "DOMAIN_ACTIVE_HOLDER_UNDISCLOSED",
+  institution: "NOT_APPLICABLE",
+  holder: { kind: "UNDISCLOSED", name: null, cnpj: null },
+  signals: [],
+  completeness: "COMPLETE",
+  unavailable_sources: [],
+  evidence: [
+    { source: "RDAP", source_name: "rdap.verisign.com", queried_at: "2026-12-06T00:50:00Z", duration_ms: 310, outcome: "OK", cache_age_s: null },
+    { source: "DNS", source_name: "cloudflare-dns.com", queried_at: "2026-12-06T00:50:00Z", duration_ms: 95, outcome: "OK", cache_age_s: null },
+  ],
+  domain: { host: "www.exemplo-ativo.com", registrable: "exemplo-ativo.com", subdomain: true, suffix: "com", restricted_category: null, private_suffix: false },
+};
+
+test("domínio ativo com titular não divulgado: explica sem sugerir fraude nem erro de consulta", () => {
+  render(<ResultCard result={{ ...verdict, identification: undisclosed } as VerificationResponse} title="Site" />);
+  const note = screen.getByRole("note", { name: "Domínio ativo — titular não divulgado publicamente" });
+  const text = note.textContent ?? "";
+  expect(text).toMatch(/respondeu à consulta e confirmou informações sobre o domínio/);
+  expect(text).toMatch(/não disponibilizou publicamente os dados do titular/);
+  expect(text).toMatch(/ainda não foi comprovada por fontes independentes/);
+  expect(text).toMatch(/não indica fraude nem erro na consulta/);
+  expect(text).toMatch(/confirme o endereço nos canais oficiais/);
+  for (const word of [/golpe/i, /fraudulent/i, /falsific/i, /falhou/i, /erro ao consultar/i, /indisponível/i, /legítim/i, /oficial confirmad/i, /seguro/i]) {
+    expect(text).not.toMatch(word);
+  }
+  // A categoria continua INCONCLUSIVE, com o texto de fontes completas (sem "fonte não respondeu").
+  const finding = document.querySelector('[data-finding="INCONCLUSIVE"]')?.textContent ?? "";
+  expect(finding).toMatch(/as fontes consultadas responderam/);
+  expect(finding).not.toMatch(/não respondeu/);
+  expect(document.querySelector('[data-finding="IDENTIFIED"]')).toBeNull();
+  expect(screen.getByText("Domínio ativo — titular não divulgado publicamente", { selector: "dd" })).toBeTruthy();
+  // Fontes, horários e estados preservados.
+  expect(screen.getByText(/rdap\.verisign\.com/)).toBeTruthy();
+  expect(screen.getByText(/cloudflare-dns\.com/)).toBeTruthy();
+  const body = document.body.textContent ?? "";
+  expect(body).toMatch(/\(rdap\.verisign\.com\): respondeu/);
+  expect(body).toMatch(/\(cloudflare-dns\.com\): respondeu/);
+  expect(body.match(/06\/12\/2026/g)?.length).toBeGreaterThanOrEqual(2);
+  expect(screen.queryByText(/Análise parcial/)).toBeNull();
+});
+
+test("a explicação de titular não divulgado só aparece nesse caso", () => {
+  render(<ResultCard result={{ ...verdict, identification } as VerificationResponse} title="Site" />);
+  expect(screen.queryByRole("note", { name: /titular não divulgado/ })).toBeNull();
+});
+
+test("inconclusivo com fonte sem resposta mantém o texto de análise parcial", () => {
+  const partial = { ...undisclosed, completeness: "PARTIAL", unavailable_sources: ["DNS:cloudflare-dns.com"],
+    evidence: [undisclosed.evidence[0], { ...undisclosed.evidence[1], outcome: "UNAVAILABLE" }] };
+  render(<ResultCard result={{ ...verdict, identification: partial } as VerificationResponse} title="Site" />);
+  expect(document.querySelector('[data-finding="INCONCLUSIVE"]')?.textContent).toMatch(/alguma fonte não respondeu/);
+  expect(screen.getByText(/Análise parcial/)).toBeTruthy();
+});
+
 test("sem o bloco, o cartão continua igual (recurso desligado)", () => {
   render(<ResultCard result={verdict as VerificationResponse} title="Site" />);
   expect(screen.queryByText(/Identificação técnica/)).toBeNull();
