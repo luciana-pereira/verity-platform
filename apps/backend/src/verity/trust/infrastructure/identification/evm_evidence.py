@@ -11,7 +11,11 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 
-from verity.transaction_intelligence.application.chain_types import ChainReadError, ReadFailure
+from verity.transaction_intelligence.application.chain_types import (
+    ChainReadError,
+    ReadFailure,
+    transaction_status,
+)
 from verity.transaction_intelligence.application.ports import (
     AbiSourceError,
     ChainReaderPort,
@@ -79,9 +83,9 @@ class EvmEvidenceAdapter:
             return (self._item(SourceKind.EVM_RPC, started, _failure(error)),)
         if read is None:
             return (self._item(SourceKind.EVM_RPC, started, EvidenceOutcome.NOT_FOUND),)
-        tx, receipt = read.transaction, read.receipt
-        status = "PENDING" if receipt is None else ("SUCCESS" if receipt.succeeded
-                                                    else "REVERTED")
+        tx = read.transaction
+        # Mesmo mapeamento da consulta on-chain: nada é presumido sem receipt ou sem `status`.
+        status = transaction_status(read).value
         confirmations = None if tx.block_number is None \
             else max(0, read.latest_block - tx.block_number + 1)
         return (self._item(SourceKind.EVM_RPC, started, EvidenceOutcome.OK,

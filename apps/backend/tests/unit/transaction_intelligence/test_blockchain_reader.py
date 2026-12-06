@@ -354,6 +354,49 @@ def test_enabled_but_without_provider_is_not_configured_and_never_contacted() ->
         assert error.value.failure is ReadFailure.NOT_CONFIGURED
 
 
+# ---------------------------------------------------------------- receipts históricos
+
+PRE_BYZANTIUM = {"status": None, "root": "0x" + "11" * 32}
+
+
+@pytest.mark.parametrize("chain_id", [1, 137, 8453, 56, 42161])
+def test_receipt_without_status_but_with_root_is_read_as_not_reported(chain_id: int) -> None:
+    node = FakeNode(chain_id, receipt=default_receipt(**PRE_BYZANTIUM))
+    read = build({chain_id: node}, enabled=ALL_PUBLIC).read_transaction(chain_id, HASH)
+    assert read is not None and read.receipt is not None
+    assert read.receipt.succeeded is None and len(read.receipt.logs) == 1
+    assert read.attempts == 1
+
+
+def test_historical_receipts_never_open_the_circuit_breaker() -> None:
+    node = FakeNode(receipt=default_receipt(**PRE_BYZANTIUM))
+    multi = build({1: node})
+    for _ in range(evm_rpc.BREAKER_THRESHOLD + 2):
+        assert multi.read_transaction(1, HASH) is not None
+    assert multi.availability(1) is ReadAvailability.AVAILABLE
+
+
+@pytest.mark.parametrize("overrides", [
+    {"status": "0x2"},                              # status fora de 0 e 1
+    {"status": None},                               # sem status e sem root
+    {"status": None, "root": "0x12"},               # root malformado
+    {"status": None, "root": None},
+])
+def test_receipt_without_a_valid_status_or_root_is_invalid(overrides: dict[str, object]) -> None:
+    node = FakeNode(receipt=default_receipt(**overrides))
+    with pytest.raises(ChainReadError) as error:
+        build({1: node}).read_transaction(1, HASH)
+    assert error.value.failure is ReadFailure.INVALID_RESPONSE
+
+
+def test_mined_transaction_without_receipt_keeps_block_and_skips_nothing_else() -> None:
+    node = FakeNode()
+    node.receipt = None  # type: ignore[assignment]
+    read = build({1: node}).read_transaction(1, HASH)
+    assert read is not None and read.receipt is None
+    assert read.transaction.block_number == 100 and read.block is not None
+
+
 def test_block_request_asks_only_for_the_header() -> None:
     sent: list[dict[str, object]] = []
     node = FakeNode()

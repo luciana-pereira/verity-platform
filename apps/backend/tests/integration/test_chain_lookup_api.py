@@ -72,6 +72,54 @@ def test_lookup_returns_on_chain_facts_and_the_static_analysis(make_client: Fact
     assert body["analysis"]["simulation"] == "NOT_REQUESTED"
 
 
+def _node(receipt: Any = "default", **tx: Any) -> FakeNode:
+    from tests.unit.transaction_intelligence.fake_rpc import default_receipt, default_tx
+    node = FakeNode(tx=default_tx(**tx))
+    if receipt is None:
+        node.receipt = None  # type: ignore[assignment]
+    elif receipt != "default":
+        node.receipt = default_receipt(**receipt)
+    return node
+
+
+@pytest.mark.parametrize(("node", "status", "events_available", "limitation"), [
+    (_node(), "SUCCESS", True, None),
+    (_node(receipt={"status": None, "root": "0x" + "11" * 32}), "STATUS_NOT_REPORTED", True,
+     "EXECUTION_STATUS_NOT_REPORTED"),
+    (_node(receipt=None), "RECEIPT_UNAVAILABLE", False, "RECEIPT_UNAVAILABLE"),
+    (_node(receipt=None, blockNumber=None, blockHash=None), "PENDING", False,
+     "PENDING_TRANSACTION"),
+])
+def test_lookup_status_and_events_only_say_what_the_network_reported(
+        make_client: Factory, node: FakeNode, status: str, events_available: bool,
+        limitation: str | None) -> None:
+    body = make_client(fake_reader(node)).post(
+        LOOKUPS, json={"chain_id": 1, "tx_hash": TX_HASH}).json()
+    assert body["result"] == "FOUND"
+    chain = body["on_chain"]
+    assert chain["status"] == status and body["events_available"] is events_available
+    if not events_available:
+        assert body["events"] == [] and chain["gas_used"] is None
+        assert chain["execution_fee"] is None
+    if status == "RECEIPT_UNAVAILABLE":
+        assert chain["block_number"] == "100" and chain["confirmations"] is not None
+    if limitation is not None:
+        assert limitation in body["limitations"]
+    # A análise da chamada continua a mesma: nada de status inventado nem de risco alterado.
+    assert body["analysis"]["call"]["signature"] == "approve(address,uint256)"
+
+
+def test_lookup_not_found_is_not_a_failure_and_declares_the_provider_limit(
+        make_client: Factory) -> None:
+    node = FakeNode()
+    node.unknown_hash = True
+    body = make_client(fake_reader(node)).post(
+        LOOKUPS, json={"chain_id": 1, "tx_hash": TX_HASH}).json()
+    assert body["result"] == "NOT_FOUND" and "reason_codes" not in body
+    assert "PROVIDER_HISTORY_MAY_BE_INCOMPLETE" in body["limitations"]
+    assert "on_chain" not in body
+
+
 def test_lookup_without_configuration_is_unavailable_not_inferred(make_client: Factory) -> None:
     body = make_client().post(LOOKUPS, json={"chain_id": 8453, "tx_hash": TX_HASH}).json()
     assert body["result"] == "UNAVAILABLE"

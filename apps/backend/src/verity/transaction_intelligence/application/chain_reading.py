@@ -14,6 +14,8 @@ from verity.transaction_intelligence.application.chain_types import (
     ChainRead,
     ChainReadError,
     ReadFailure,
+    TransactionStatus,
+    transaction_status,
 )
 from verity.transaction_intelligence.application.external_abi import (
     DEFAULT_BUDGET_MS,
@@ -52,6 +54,12 @@ class LookupLimitation(StrEnum):
     CONTRACT_CREATION_NOT_ANALYZED = "CONTRACT_CREATION_NOT_ANALYZED"
     CALLDATA_TOO_LARGE_FOR_ANALYSIS = "CALLDATA_TOO_LARGE_FOR_ANALYSIS"
     PENDING_TRANSACTION = "PENDING_TRANSACTION"
+    # Incluída num bloco, mas o provedor não forneceu o receipt: resultado e eventos desconhecidos.
+    RECEIPT_UNAVAILABLE = "RECEIPT_UNAVAILABLE"
+    # Receipt sem `status` (anterior à atualização Byzantium): sucesso ou falha não informados.
+    EXECUTION_STATUS_NOT_REPORTED = "EXECUTION_STATUS_NOT_REPORTED"
+    # NOT_FOUND vem do provedor configurado, que pode não manter o histórico antigo da rede.
+    PROVIDER_HISTORY_MAY_BE_INCOMPLETE = "PROVIDER_HISTORY_MAY_BE_INCOMPLETE"
 
 
 @dataclass(frozen=True)
@@ -93,7 +101,8 @@ class LookupTransaction:
             return Lookup(LookupOutcome.UNAVAILABLE, network, digest, failure=error.failure,
                           limitations=tuple(base))
         if read is None:
-            return Lookup(LookupOutcome.NOT_FOUND, network, digest, limitations=tuple(base))
+            return Lookup(LookupOutcome.NOT_FOUND, network, digest, limitations=(
+                *base, LookupLimitation.PROVIDER_HISTORY_MAY_BE_INCOMPLETE))
         tx = read.transaction
         analysis = None
         if tx.to is None:
@@ -103,8 +112,13 @@ class LookupTransaction:
         else:
             analysis = self._analyze.analyze_input(TransactionInput(
                 chain_id=chain_id, sender=tx.sender, to=tx.to, value=tx.value, data=tx.data))
-        if read.receipt is None:
+        status = transaction_status(read)
+        if status is TransactionStatus.PENDING:
             base.append(LookupLimitation.PENDING_TRANSACTION)
+        elif status is TransactionStatus.RECEIPT_UNAVAILABLE:
+            base.append(LookupLimitation.RECEIPT_UNAVAILABLE)
+        elif status is TransactionStatus.STATUS_NOT_REPORTED:
+            base.append(LookupLimitation.EXECUTION_STATUS_NOT_REPORTED)
         events, unknown = decode_events(read.receipt.logs if read.receipt else ())
         external = None
         if analysis is not None and tx.to is not None and self._external is not None:

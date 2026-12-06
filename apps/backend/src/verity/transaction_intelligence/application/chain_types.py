@@ -61,7 +61,9 @@ class OnChainTransaction:
 
 @dataclass(frozen=True)
 class OnChainReceipt:
-    succeeded: bool
+    # None: o receipt não informa o resultado da execução. Receipts anteriores à atualização
+    # Byzantium (Ethereum, 2017) trazem `root` em vez de `status`; nada é presumido.
+    succeeded: bool | None
     block_number: int
     gas_used: int
     logs: tuple[RawLog, ...]
@@ -104,3 +106,23 @@ class ChainRead:
     duration_ms: int
     # ADR-0026: None quando pendente ou quando o cabeçalho não pôde ser lido; a transação continua.
     block: OnChainBlock | None = None
+
+
+class TransactionStatus(StrEnum):
+    """Situação da transação lida, só com o que a rede informou."""
+
+    SUCCESS = "SUCCESS"
+    REVERTED = "REVERTED"
+    PENDING = "PENDING"  # sem bloco: ainda não incluída
+    RECEIPT_UNAVAILABLE = "RECEIPT_UNAVAILABLE"  # com bloco, sem receipt fornecido
+    STATUS_NOT_REPORTED = "STATUS_NOT_REPORTED"  # receipt sem `status` (pré-Byzantium)
+
+
+def transaction_status(read: ChainRead) -> TransactionStatus:
+    receipt = read.receipt
+    if receipt is None:
+        return (TransactionStatus.PENDING if read.transaction.block_number is None
+                else TransactionStatus.RECEIPT_UNAVAILABLE)
+    if receipt.succeeded is None:
+        return TransactionStatus.STATUS_NOT_REPORTED
+    return TransactionStatus.SUCCESS if receipt.succeeded else TransactionStatus.REVERTED
