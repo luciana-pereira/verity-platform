@@ -5,6 +5,10 @@ import { classifyRisk } from "../features/transaction-intelligence/risk";
 import { SimulationPanel, simulationGuide } from "../features/transaction-intelligence/SimulationPanel";
 import {
   type SimulationResult,
+  WAKE_BUDGET_MS,
+  WAKE_DELAYS_MS,
+  checkHealth,
+  connectSimulator,
   fetchScenarios,
   formatUnits,
   isSimulationResult,
@@ -123,7 +127,7 @@ describe("painel de execução", () => {
   });
 
   it("com simulador configurado, mostra os cenários e a Lina oferece a execução", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.resolve(json(scenarioList)));
+    routes({ "/health": HEALTH_OK, "/api/v1/scenarios": () => json(scenarioList) });
     render(<SimulationPanel onAnalyze={vi.fn()} baseUrl={BASE} />);
     expect(await screen.findByRole("button", { name: "Autorização ilimitada" })).toBeTruthy();
     expect(screen.getByText(/Posso executar um cenário de demonstração/)).toBeTruthy();
@@ -131,13 +135,14 @@ describe("painel de execução", () => {
     expect(screen.queryByText(/não está configurado/)).toBeNull();
   });
 
-  it("simulador configurado que não responde a tempo: aviso de timeout, sem oferta de execução", async () => {
+  it("simulador configurado que não responde no prazo de espera: aviso de timeout, sem oferta de execução", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new DOMException("aborted", "AbortError"));
-    render(<SimulationPanel onAnalyze={vi.fn()} baseUrl={BASE} />);
-    expect(await screen.findByText(/demorou demais para responder/)).toBeTruthy();
+    render(<SimulationPanel onAnalyze={vi.fn()} baseUrl={BASE} clock={fakeClock()} />);
+    expect(await screen.findByText(/não respondeu dentro do prazo de espera/)).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Cenários de demonstração" })).toBeNull();
     expect(screen.queryByText(/Posso executar/)).toBeNull();
     expect(screen.getByText(/Sem resposta do simulador, não executo cenários/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Tentar novamente" })).toBeTruthy();
     expect(screen.queryByText(/não está configurado/)).toBeNull();
   });
 
@@ -145,17 +150,19 @@ describe("painel de execução", () => {
     const ok = { kind: "ok" as const, data: scenarioList as never };
     expect(simulationGuide(null)).toMatch(/Assim que o simulador responder/);
     expect(simulationGuide(null, { kind: "unavailable", reason: "NOT_CONFIGURED" })).toMatch(/Nesta publicação não executo cenários/);
-    for (const reason of ["STARTING", "UNAVAILABLE", "BUSY", "RATE_LIMITED", "TIMEOUT", "INVALID_RESPONSE"] as const) {
+    for (const reason of ["UNAVAILABLE", "BUSY", "RATE_LIMITED", "TIMEOUT", "INVALID_RESPONSE"] as const) {
       const text = simulationGuide(null, { kind: "unavailable", reason });
       expect(text).toMatch(/não executo cenários/);
       expect(text).not.toMatch(/Posso executar/);
     }
+    const starting = simulationGuide(null, { kind: "unavailable", reason: "STARTING" });
+    expect(starting).toMatch(/está acordando. Isso não tem relação com a transação/);
+    expect(starting).not.toMatch(/Posso executar/);
     expect(simulationGuide(null, ok)).toMatch(/Posso executar/);
   });
 
   it("executa o cenário, pede a análise estática e mostra antes, depois e hash local", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation((input) => Promise.resolve(
-      String(input).endsWith("/api/v1/scenarios") ? json(scenarioList) : json(unlimitedResult)));
+    routes({ "/health": HEALTH_OK, "/api/v1/scenarios": () => json(scenarioList), "/api/v1/simulations": () => json(unlimitedResult) });
     const onAnalyze = vi.fn();
     render(<SimulationPanel onAnalyze={onAnalyze} baseUrl={BASE} />);
     fireEvent.click(await screen.findByRole("button", { name: "Autorização ilimitada" }));
@@ -168,13 +175,138 @@ describe("painel de execução", () => {
   });
 
   it("simulador indisponível não vira resultado", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation((input) => Promise.resolve(
-      String(input).endsWith("/api/v1/scenarios") ? json(scenarioList) : json({ error: "SIMULATION_UNAVAILABLE" }, 503)));
+    routes({ "/health": HEALTH_OK, "/api/v1/scenarios": () => json(scenarioList),
+      "/api/v1/simulations": () => json({ error: "SIMULATION_UNAVAILABLE" }, 503) });
     render(<SimulationPanel onAnalyze={vi.fn()} baseUrl={BASE} />);
     fireEvent.click(await screen.findByRole("button", { name: "Autorização ilimitada" }));
     expect(await screen.findByText(/indisponível agora. Nenhum resultado foi inferido/)).toBeTruthy();
     expect(screen.queryByText(/Transação executada/)).toBeNull();
     expect(simulationGuide({ kind: "unavailable", reason: "UNAVAILABLE" })).toMatch(/não mostro antes e depois/);
+  });
+});
+
+const HEALTH_OK = () => json({ status: "OK", anvil: "OK", chain_id: 31337 });
+const HTML = () => new Response("<html>Service waking up</html>", { status: 200, headers: { "Content-Type": "text/html" } });
+
+/** Responde por sufixo do caminho; cada valor pode ser uma lista consumida em ordem. */
+function routes(table: Record<string, (() => Response) | Array<() => Response>>) {
+  const queues = new Map(Object.entries(table).map(([k, v]) => [k, Array.isArray(v) ? [...v] : v]));
+  return vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    const url = String(input);
+    const key = [...queues.keys()].find((k) => url.endsWith(k));
+    if (!key) return Promise.reject(new TypeError("offline"));
+    const entry = queues.get(key)!;
+    const make = Array.isArray(entry) ? (entry.length > 1 ? entry.shift()! : entry[0]!) : entry;
+    return Promise.resolve(make());
+  });
+}
+
+function fakeClock() {
+  let t = 0;
+  const sleeps: number[] = [];
+  return { sleeps, now: () => t, sleep: (ms: number) => { sleeps.push(ms); t += ms; return Promise.resolve(); } };
+}
+
+function calls(spy: ReturnType<typeof routes>, suffix: string, method = "GET"): number {
+  return spy.mock.calls.filter(([url, init]) => String(url).endsWith(suffix) && (init?.method ?? "GET") === method).length;
+}
+
+describe("conexão com cold start", () => {
+  it("simulador acordado: uma consulta a /health e o catálogo, sem espera", async () => {
+    const spy = routes({ "/health": HEALTH_OK, "/api/v1/scenarios": () => json(scenarioList) });
+    const clock = fakeClock();
+    const onStarting = vi.fn();
+    const result = await connectSimulator(BASE, { ...clock, onStarting });
+    expect(result.kind).toBe("ok");
+    expect(calls(spy, "/health")).toBe(1);
+    expect(clock.sleeps).toEqual([]);
+    expect(onStarting).not.toHaveBeenCalled();
+  });
+
+  it("página HTML do provedor e STARTING durante o spin-up: espera progressiva e depois carrega o catálogo", async () => {
+    const spy = routes({
+      "/health": [HTML, () => json({ status: "STARTING" }, 503), HEALTH_OK],
+      "/api/v1/scenarios": () => json(scenarioList),
+    });
+    const clock = fakeClock();
+    const onStarting = vi.fn();
+    const result = await connectSimulator(BASE, { ...clock, onStarting });
+    expect(result.kind).toBe("ok");
+    expect(calls(spy, "/health")).toBe(3);
+    expect(clock.sleeps).toEqual([2_000, 4_000]);
+    expect(onStarting).toHaveBeenCalledTimes(1);
+  });
+
+  it("HTML no lugar de JSON nunca vira saúde nem catálogo", async () => {
+    expect(await checkHealth(BASE, vi.fn().mockResolvedValue(HTML()))).toEqual({ kind: "unavailable", reason: "INVALID_RESPONSE" });
+    expect(await fetchScenarios(BASE, vi.fn().mockResolvedValue(HTML()))).toEqual({ kind: "unavailable", reason: "INVALID_RESPONSE" });
+  });
+
+  it("sem resposta: para dentro do orçamento de cerca de 90 s, como TIMEOUT, e nunca envia execução", async () => {
+    const spy = routes({ "/health": () => json({ status: "STARTING" }, 503) });
+    const clock = fakeClock();
+    const result = await connectSimulator(BASE, clock);
+    expect(result).toEqual({ kind: "unavailable", reason: "TIMEOUT" });
+    expect(clock.now()).toBeLessThanOrEqual(WAKE_BUDGET_MS);
+    expect(clock.sleeps.slice(0, 4)).toEqual([...WAKE_DELAYS_MS]);
+    expect(calls(spy, "/api/v1/simulations", "POST")).toBe(0);
+    expect(calls(spy, "/api/v1/scenarios")).toBe(0);
+  });
+
+  it("indisponível o tempo todo termina como indisponível; limite de taxa para na hora", async () => {
+    routes({ "/health": () => json({ status: "UNAVAILABLE" }, 503) });
+    expect(await connectSimulator(BASE, fakeClock())).toEqual({ kind: "unavailable", reason: "UNAVAILABLE" });
+    vi.restoreAllMocks();
+    const spy = routes({ "/health": () => json({ error: "RATE_LIMITED" }, 429) });
+    const clock = fakeClock();
+    expect(await connectSimulator(BASE, clock)).toEqual({ kind: "unavailable", reason: "RATE_LIMITED" });
+    expect(calls(spy, "/health")).toBe(1);
+    expect(clock.sleeps).toEqual([]);
+  });
+
+  it("o painel mostra 'inicializando' enquanto espera, sem tratar isso como falha, e depois os cenários", async () => {
+    let wake!: () => void;
+    const clock = { now: () => 0, sleep: () => new Promise<void>((resolve) => { wake = resolve; }) };
+    routes({ "/health": [() => json({ status: "STARTING" }, 503), HEALTH_OK], "/api/v1/scenarios": () => json(scenarioList) });
+    render(<SimulationPanel onAnalyze={vi.fn()} baseUrl={BASE} clock={clock} />);
+    const status = await screen.findByText(/está inicializando/);
+    expect(status.className).toBe("tx-starting");
+    expect(screen.getByText(/está acordando. Isso não tem relação com a transação/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Tentar novamente" })).toBeNull();
+    expect(screen.queryByText(/indisponível|Nenhum resultado/)).toBeNull();
+    wake();
+    expect(await screen.findByRole("button", { name: "Autorização ilimitada" })).toBeTruthy();
+    expect(screen.queryByText(/está inicializando/)).toBeNull();
+  });
+
+  it("'Tentar novamente' reconsulta /health e o catálogo, sem nenhuma execução", async () => {
+    const spy = routes({ "/health": [() => json({ status: "UNAVAILABLE" }, 503), () => json({ status: "UNAVAILABLE" }, 503),
+      () => json({ status: "UNAVAILABLE" }, 503), () => json({ status: "UNAVAILABLE" }, 503), () => json({ status: "UNAVAILABLE" }, 503),
+      () => json({ status: "UNAVAILABLE" }, 503), () => json({ status: "UNAVAILABLE" }, 503), () => json({ status: "UNAVAILABLE" }, 503),
+      () => json({ status: "UNAVAILABLE" }, 503), HEALTH_OK], "/api/v1/scenarios": () => json(scenarioList) });
+    render(<SimulationPanel onAnalyze={vi.fn()} baseUrl={BASE} clock={fakeClock()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Tentar novamente" }));
+    expect(await screen.findByRole("button", { name: "Autorização ilimitada" })).toBeTruthy();
+    expect(calls(spy, "/api/v1/simulations", "POST")).toBe(0);
+    expect(calls(spy, "/api/v1/scenarios")).toBe(1);
+  });
+
+  it("execução sem resposta no prazo: não repete o POST; reconectar só consulta /health e o catálogo", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/health")) return Promise.resolve(HEALTH_OK());
+      if (url.endsWith("/api/v1/scenarios")) return Promise.resolve(json(scenarioList));
+      return Promise.reject(new DOMException("aborted", "AbortError"));
+    });
+    render(<SimulationPanel onAnalyze={vi.fn()} baseUrl={BASE} clock={fakeClock()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Autorização ilimitada" }));
+    expect(await screen.findByText(/A execução não respondeu a tempo.*não é repetida automaticamente/)).toBeTruthy();
+    const posts = () => spy.mock.calls.filter(([, init]) => init?.method === "POST").length;
+    expect(posts()).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    expect(await screen.findByRole("button", { name: "Autorização ilimitada" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(/A execução não respondeu/)).toBeNull());
+    expect(posts()).toBe(1);
   });
 });
 

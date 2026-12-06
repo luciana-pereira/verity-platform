@@ -1,7 +1,7 @@
 // Execução de cenários sintéticos no simulador EVM isolado (Anvil local, chain ID 31337).
 // Separa o que foi analisado (backend, estático) do que foi executado (simulador, estado
 // restaurado depois). Simulador ausente ou com falha nunca vira resultado.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type ScenarioList,
   type SimChange,
@@ -9,7 +9,7 @@ import {
   type SimScenario,
   type SimTx,
   type SimulationResult,
-  fetchScenarios,
+  connectSimulator,
   formatUnits,
   runSimulation,
   simulatorBaseUrl,
@@ -17,13 +17,22 @@ import {
 
 const UNAVAILABLE_TEXT: Record<string, string> = {
   NOT_CONFIGURED: "O simulador não está configurado nesta publicação. Nenhuma transação é executada; a análise estática continua disponível.",
-  STARTING: "O simulador está inicializando a rede local de demonstração. Tente de novo em alguns segundos.",
+  STARTING: "O simulador de demonstração está inicializando. Depois de um tempo sem uso, isso pode levar cerca de um minuto. Nenhuma transação foi executada: é o serviço acordando, não um resultado.",
   UNAVAILABLE: "O simulador está indisponível agora. Nenhum resultado foi inferido.",
   BUSY: "O simulador está ocupado com outras execuções. Tente de novo em alguns segundos.",
   RATE_LIMITED: "Muitas execuções em pouco tempo. Espere um minuto e tente de novo.",
-  TIMEOUT: "O simulador demorou demais para responder (ele pode estar acordando). Tente de novo.",
+  TIMEOUT: "O simulador não respondeu dentro do prazo de espera. Nenhum resultado foi inferido.",
   INVALID_RESPONSE: "O simulador respondeu fora do formato esperado. O resultado foi descartado.",
 };
+
+// Falha de uma execução já pedida: a reconexão não repete o pedido. Cada execução roda sob
+// snapshot no simulador; se ela chegou a rodar, o estado foi restaurado e nada permanece.
+const RUN_UNAVAILABLE_TEXT: Partial<Record<string, string>> = {
+  TIMEOUT: "A execução não respondeu a tempo. Nenhum resultado foi inferido; se ela chegou a rodar, o simulador restaurou o estado. Ela não é repetida automaticamente.",
+};
+
+/** Estados em que o painel oferece "Tentar novamente" (reconsulta só /health e o catálogo). */
+const RETRY_REASONS = new Set(["UNAVAILABLE", "BUSY", "RATE_LIMITED", "TIMEOUT", "INVALID_RESPONSE"]);
 
 const REJECTED_TEXT: Record<string, string> = {
   SENDER_NOT_IN_DEMO_ACCOUNTS: "o remetente não é uma das contas de demonstração.",
@@ -50,6 +59,7 @@ const LIMITATION_TEXT: Record<string, string> = {
 export type SimulatorAvailability = SimOutcome<ScenarioList> | null;
 
 const NOT_CONFIGURED: SimOutcome<ScenarioList> = { kind: "unavailable", reason: "NOT_CONFIGURED" };
+const STARTING: SimOutcome<ScenarioList> = { kind: "unavailable", reason: "STARTING" };
 
 /**
  * Fala da Lina no painel. Só oferece execução quando o simulador respondeu com o catálogo; sem
@@ -60,6 +70,9 @@ export function simulationGuide(outcome: SimOutcome<SimulationResult> | null, av
     if (availability === null) return "Assim que o simulador responder, mostro os cenários que posso executar.";
     if (availability.kind === "unavailable" && availability.reason === "NOT_CONFIGURED") {
       return "Nesta publicação não executo cenários. A análise acima continua valendo: ela mostra o que a transação pede, sem executar nada.";
+    }
+    if (availability.kind === "unavailable" && availability.reason === "STARTING") {
+      return "O simulador está acordando. Isso não tem relação com a transação: assim que ele responder, mostro os cenários.";
     }
     if (availability.kind !== "ok") {
       return "Sem resposta do simulador, não executo cenários nem mostro antes e depois. A análise acima continua disponível.";
@@ -134,24 +147,42 @@ interface Props {
   /** Pede a análise estática do mesmo cenário ao backend principal. */
   onAnalyze: (tx: SimTx) => void;
   baseUrl?: string | null;
+  /** Relógio da espera do cold start (testes injetam um relógio falso). */
+  clock?: { sleep: (ms: number) => Promise<void>; now: () => number };
 }
 
-export function SimulationPanel({ onAnalyze, baseUrl = simulatorBaseUrl() }: Props) {
+export function SimulationPanel({ onAnalyze, baseUrl = simulatorBaseUrl(), clock }: Props) {
   // Sem URL, o estado é conhecido de saída: nada é consultado e nada é oferecido.
   const [catalog, setCatalog] = useState<SimulatorAvailability>(baseUrl ? null : NOT_CONFIGURED);
   const [running, setRunning] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<SimOutcome<SimulationResult> | null>(null);
+  const generation = useRef(0);
+  const clockRef = useRef(clock);
+  clockRef.current = clock;
 
-  useEffect(() => {
+  // Consulta /health (com espera progressiva no cold start) e, depois, o catálogo. Só GET:
+  // nunca repete uma execução. Uma nova conexão invalida a anterior.
+  const connect = useCallback(() => {
+    generation.current += 1;
+    const mine = generation.current;
     if (!baseUrl) {
       setCatalog(NOT_CONFIGURED);
-      return undefined;
+      return;
     }
-    let active = true;
+    const current = () => generation.current === mine;
     setCatalog(null);
-    void fetchScenarios(baseUrl).then((result) => { if (active) setCatalog(result); });
-    return () => { active = false; };
+    setOutcome(null);
+    void connectSimulator(baseUrl, {
+      ...(clockRef.current ?? {}),
+      isCancelled: () => !current(),
+      onStarting: () => { if (current()) setCatalog(STARTING); },
+    }).then((result) => { if (current()) setCatalog(result); });
   }, [baseUrl]);
+
+  useEffect(() => {
+    connect();
+    return () => { generation.current += 1; };
+  }, [connect]);
 
   async function execute(scenario: SimScenario) {
     setRunning(scenario.scenario_id);
@@ -179,7 +210,12 @@ export function SimulationPanel({ onAnalyze, baseUrl = simulatorBaseUrl() }: Pro
       )}
       {catalog === null && <p aria-live="polite">Consultando o simulador…</p>}
       {catalog !== null && catalog.kind !== "ok" && (
-        <p className="tx-undetermined" role="status">{catalog.kind === "unavailable" ? UNAVAILABLE_TEXT[catalog.reason] : UNAVAILABLE_TEXT.UNAVAILABLE}</p>
+        <p className={catalog.kind === "unavailable" && catalog.reason === "STARTING" ? "tx-starting" : "tx-undetermined"} role="status">
+          {catalog.kind === "unavailable" ? UNAVAILABLE_TEXT[catalog.reason] : UNAVAILABLE_TEXT.UNAVAILABLE}
+        </p>
+      )}
+      {catalog?.kind === "unavailable" && RETRY_REASONS.has(catalog.reason) && (
+        <button type="button" className="tx-example tx-retry" onClick={connect}>Tentar novamente</button>
       )}
       {catalog?.kind === "ok" && (
         <div className="tx-examples" role="group" aria-label="Cenários de demonstração">
@@ -193,7 +229,13 @@ export function SimulationPanel({ onAnalyze, baseUrl = simulatorBaseUrl() }: Pro
       )}
       <div className="results" aria-live="polite" aria-busy={running !== null}>
         <p className="speech"><strong>Lina:</strong> {simulationGuide(outcome, catalog)}</p>
-        {outcome?.kind === "unavailable" && <p className="tx-undetermined" role="status">{UNAVAILABLE_TEXT[outcome.reason]}</p>}
+        {outcome?.kind === "unavailable" && (
+          <>
+            <p className="tx-undetermined" role="status">{RUN_UNAVAILABLE_TEXT[outcome.reason] ?? UNAVAILABLE_TEXT[outcome.reason]}</p>
+            {/* Reconecta (só /health e catálogo); o cenário é escolhido de novo pela pessoa. */}
+            <button type="button" className="tx-example tx-retry" onClick={connect}>Tentar novamente</button>
+          </>
+        )}
         {outcome?.kind === "rejected" && <p className="tx-undetermined" role="status">Execução recusada: {REJECTED_TEXT[outcome.code] ?? outcome.code}</p>}
         {outcome?.kind === "ok" && <ResultView result={outcome.data} labels={labels} />}
       </div>
