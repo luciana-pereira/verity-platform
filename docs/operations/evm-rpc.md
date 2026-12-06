@@ -70,6 +70,25 @@ Nenhuma variável nova é obrigatória. Comportamento com o que já pode estar c
 
 Para conferir depois de publicar, sem expor endpoint: `GET /api/v1/transactions/networks` mostra `read`, `enabled` e `configured` de cada rede.
 
+## Ativar BNB Smart Chain (56) e Arbitrum One (42161)
+
+**Situação da publicação em 2026-12-06** (`GET /api/v1/transactions/networks`): as duas redes aparecem com `enabled: true` e `configured: false`, ou seja, `NOT_CONFIGURED`. `EVM_RPC_ENABLED_CHAINS` já as inclui; falta só o RPC. A consulta responde `RPC_NOT_CONFIGURED`.
+
+**Compatibilidade do adaptador:** não exige mudança de código. Uma conferência manual, somente leitura, rodou o adaptador local contra os endpoints públicos desta página:
+- BNB Smart Chain: 3 de 3 transações reais lidas, inclusive a transação de sistema do início do bloco (legada, `gasPrice` 0);
+- Arbitrum One: 3 de 3, inclusive a transação interna do tipo `0x6a`;
+- o endpoint do Arbitrum configurado como BNB foi recusado com `RPC_CHAIN_ID_MISMATCH`.
+
+Os mesmos formatos estão nos testes com RPC simulado (`test_blockchain_reader.py`).
+
+**Passos, no serviço principal do Render e numa única alteração:**
+1. Acrescentar os hosts novos a `EVM_RPC_ALLOWED_HOSTS`, mantendo os atuais. **Uma URL com host fora da allowlist impede o backend de subir.**
+2. Definir `EVM_RPC_BSC_PRIMARY` e `EVM_RPC_ARBITRUM_PRIMARY` como secrets. Recomendação: provedor com chave como primário e o endpoint público como `_SECONDARY`.
+3. Manter `EVM_RPC_ENABLED_CHAINS` com `56` e `42161`.
+4. Depois do deploy, conferir em `GET /api/v1/transactions/networks` que as duas redes estão `AVAILABLE` e consultar um hash conhecido de cada uma.
+
+**Interface:** o seletor da consulta mostra as cinco redes com o motivo de cada uma. Redes `DISABLED` ou `NOT_CONFIGURED` aparecem, mas não podem ser escolhidas. Uma rede `TEMPORARILY_UNAVAILABLE` (circuit breaker aberto) continua escolhível, porque volta sozinha.
+
 ## Provedores: o que foi verificado (consulta de 2026-12-04)
 Nenhum provedor foi escolhido, contratado nem configurado. Estes são os dados públicos encontrados:
 

@@ -121,3 +121,97 @@ describe("consulta on-chain", () => {
     expect(container.textContent).toBe("");
   });
 });
+
+// Lista como a de produção: as cinco redes públicas da D3, com BNB e Arbitrum sem provedor.
+const net = (chain_id: number, name: string, read: NetworkInfo["read"], native_symbol = "ETH"): NetworkInfo => ({
+  chain_id, name, native_symbol, native_decimals: 18, environment: "PUBLIC_MAINNET", read,
+  enabled: read !== "DISABLED", configured: read !== "NOT_CONFIGURED" });
+const publicList = (overrides: Partial<Record<number, NetworkInfo["read"]>> = {}): NetworkInfo[] => [
+  networks[0]!,
+  net(1, "Ethereum", overrides[1] ?? "AVAILABLE"),
+  net(137, "Polygon PoS", overrides[137] ?? "AVAILABLE", "POL"),
+  net(56, "BNB Smart Chain", overrides[56] ?? "NOT_CONFIGURED", "BNB"),
+  net(42161, "Arbitrum One", overrides[42161] ?? "NOT_CONFIGURED"),
+  net(8453, "Base", overrides[8453] ?? "AVAILABLE"),
+];
+
+function postedChainIds(spy: { mock: { calls: unknown[][] } }): number[] {
+  return spy.mock.calls.map((call) => JSON.parse(String((call[1] as RequestInit).body)).chain_id as number);
+}
+
+describe("seletor de redes", () => {
+  it("rede sem provedor aparece com o motivo, mas não pode ser escolhida", () => {
+    render(<OnChainLookup networks={publicList()} />);
+    const select = screen.getByLabelText("Rede") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(["1", "137", "56", "42161", "8453"]);
+    for (const id of ["56", "42161"]) {
+      const option = Array.from(select.options).find((o) => o.value === id)!;
+      expect(option.disabled).toBe(true);
+      expect(option.textContent).toMatch(/leitura não configurada nesta publicação/);
+    }
+    for (const id of ["1", "137", "8453"]) {
+      expect(Array.from(select.options).find((o) => o.value === id)!.disabled).toBe(false);
+    }
+    expect(select.value).toBe("1");
+  });
+
+  it("nomes e chain IDs exibidos são os da lista do backend", () => {
+    render(<OnChainLookup networks={publicList()} />);
+    const labels = Array.from((screen.getByLabelText("Rede") as HTMLSelectElement).options).map((o) => o.textContent);
+    expect(labels[2]).toMatch(/^BNB Smart Chain \(chain ID 56\)/);
+    expect(labels[3]).toMatch(/^Arbitrum One \(chain ID 42161\)/);
+  });
+
+  it.each([
+    [1, "Ethereum"], [137, "Polygon PoS"], [8453, "Base"], [56, "BNB Smart Chain"], [42161, "Arbitrum One"],
+  ])("a consulta vai com o chain ID da rede escolhida (%i, %s)", async (chainId, name) => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({
+      ...found, network: { ...ETH, chain_id: chainId, name } }));
+    // BNB e Arbitrum como ficariam depois de configurar o provedor no Render.
+    render(<OnChainLookup networks={publicList({ 56: "AVAILABLE", 42161: "AVAILABLE" })} />);
+    fireEvent.change(screen.getByLabelText("Rede"), { target: { value: String(chainId) } });
+    fireEvent.change(screen.getByLabelText(/Hash da transação/), { target: { value: HASH } });
+    fireEvent.click(screen.getByRole("button", { name: "Consultar na rede" }));
+    expect(await screen.findByText(`Transação publicada em ${name}`)).toBeTruthy();
+    expect(postedChainIds(spy)).toEqual([chainId]);
+  });
+
+  it("com a lista carregada depois, escolhe a primeira rede legível", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ ...found, network: { ...ETH, chain_id: 137, name: "Polygon PoS" } }));
+    const { rerender } = render(<OnChainLookup networks={[]} />);
+    rerender(<OnChainLookup networks={publicList({ 1: "NOT_CONFIGURED" })} />);
+    const select = screen.getByLabelText("Rede") as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe("137"));
+    fireEvent.change(screen.getByLabelText(/Hash da transação/), { target: { value: HASH } });
+    fireEvent.click(screen.getByRole("button", { name: "Consultar na rede" }));
+    await screen.findByText("Transação publicada em Polygon PoS");
+    expect(postedChainIds(spy)).toEqual([137]);
+  });
+
+  it("se a rede escolhida deixa de ser legível, a seleção muda para uma legível", async () => {
+    const { rerender } = render(<OnChainLookup networks={publicList()} />);
+    const select = screen.getByLabelText("Rede") as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "8453" } });
+    expect(select.value).toBe("8453");
+    rerender(<OnChainLookup networks={publicList({ 8453: "DISABLED" })} />);
+    await waitFor(() => expect(select.value).toBe("1"));
+  });
+
+  it("rede temporariamente indisponível continua escolhível", () => {
+    render(<OnChainLookup networks={publicList({ 1: "TEMPORARILY_UNAVAILABLE" })} />);
+    const select = screen.getByLabelText("Rede") as HTMLSelectElement;
+    expect(Array.from(select.options).find((o) => o.value === "1")!.disabled).toBe(false);
+    expect(select.value).toBe("1");
+  });
+
+  it("sem nenhuma rede legível, explica e não deixa consultar", () => {
+    const spy = vi.spyOn(globalThis, "fetch");
+    render(<OnChainLookup networks={publicList({ 1: "NOT_CONFIGURED", 137: "NOT_CONFIGURED", 8453: "DISABLED" })} />);
+    expect(screen.getByText(/Nenhuma rede pública tem leitura configurada nesta publicação/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Hash da transação/), { target: { value: HASH } });
+    const button = screen.getByRole("button", { name: "Consultar na rede" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(spy).not.toHaveBeenCalled();
+  });
+});

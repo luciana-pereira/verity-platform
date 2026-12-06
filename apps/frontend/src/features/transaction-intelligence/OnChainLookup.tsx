@@ -1,8 +1,8 @@
 // Consulta somente leitura de uma transação publicada numa rede pública da decisão D3
-// (Ethereum, Polygon, BNB Chain, Arbitrum One, Base). A VERITY lê pelo backend, que guarda os
-// provedores RPC; o navegador nunca recebe endpoint nem chave. Nada é assinado nem enviado.
-// ADR-0026: só redes habilitadas (EVM_RPC_ENABLED_CHAINS) podem ser escolhidas.
-import { type FormEvent, useState } from "react";
+// (Ethereum, Polygon PoS, BNB Smart Chain, Arbitrum One, Base). A VERITY lê pelo backend, que guarda
+// os provedores RPC; o navegador nunca recebe endpoint nem chave. Nada é assinado nem enviado.
+// ADR-0026: só redes habilitadas (EVM_RPC_ENABLED_CHAINS) e com provedor podem ser escolhidas.
+import { type FormEvent, useEffect, useState } from "react";
 import { RateLimitedError } from "../../api";
 import { type LookupFound, type LookupResponse, type NetworkInfo, type OnChainEvent, lookupTransaction } from "./api";
 import { formatAmount } from "./content";
@@ -87,17 +87,34 @@ function FeesAndBlock({ chain }: { chain: LookupFound["on_chain"] }) {
 
 type State = { kind: "idle" } | { kind: "loading" } | { kind: "error"; text: string } | { kind: "done"; response: LookupResponse };
 
+/**
+ * Rede que pode receber consulta: habilitada e com provedor. Desabilitada ou sem provedor aparece
+ * na lista, com o motivo, mas não pode ser escolhida; o pedido falharia sem ler nada. Rede
+ * temporariamente indisponível (circuit breaker) continua escolhível: ela volta sozinha.
+ */
+export function isReadable(network: NetworkInfo): boolean {
+  return network.read !== "DISABLED" && network.read !== "NOT_CONFIGURED";
+}
+
 export function OnChainLookup({ networks }: { networks: NetworkInfo[] }) {
   const publicNetworks = networks.filter((n) => n.environment === "PUBLIC_MAINNET");
-  const firstEnabled = publicNetworks.find((n) => n.read !== "DISABLED") ?? publicNetworks[0];
-  const [chainId, setChainId] = useState<number>(firstEnabled?.chain_id ?? 1);
+  const readableIds = publicNetworks.filter(isReadable).map((n) => n.chain_id);
+  const [chainId, setChainId] = useState<number | null>(readableIds[0] ?? null);
   const [txHash, setTxHash] = useState("");
   const [state, setState] = useState<State>({ kind: "idle" });
   const valid = HASH.test(txHash.trim());
+  const readableKey = readableIds.join(",");
+
+  // A lista chega depois da primeira renderização (GET /networks) e pode mudar: a rede escolhida
+  // precisa continuar legível; se não estiver, passa a ser a primeira rede legível.
+  useEffect(() => {
+    const ids = readableKey === "" ? [] : readableKey.split(",").map(Number);
+    setChainId((current) => (current !== null && ids.includes(current) ? current : ids[0] ?? null));
+  }, [readableKey]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!valid || state.kind === "loading") return;
+    if (!valid || chainId === null || state.kind === "loading") return;
     setState({ kind: "loading" });
     try {
       setState({ kind: "done", response: await lookupTransaction(chainId, txHash.trim()) });
@@ -120,18 +137,24 @@ export function OnChainLookup({ networks }: { networks: NetworkInfo[] }) {
       </p>
       <form onSubmit={submit} noValidate>
         <label htmlFor="onchain-network">Rede</label>
-        <select id="onchain-network" value={chainId} onChange={(e) => setChainId(Number(e.target.value))}>
+        <select id="onchain-network" value={chainId ?? ""} onChange={(e) => setChainId(Number(e.target.value))}>
+          {chainId === null && <option value="" disabled>Nenhuma rede com leitura disponível</option>}
           {publicNetworks.map((n) => (
-            <option key={n.chain_id} value={n.chain_id} disabled={n.read === "DISABLED"}>
+            <option key={n.chain_id} value={n.chain_id} disabled={!isReadable(n)}>
               {n.name} (chain ID {n.chain_id}) — {READ_TEXT[n.read] ?? n.read}
             </option>
           ))}
         </select>
+        {chainId === null && (
+          <p className="tx-undetermined" role="status">
+            Nenhuma rede pública tem leitura configurada nesta publicação. A análise estática acima continua disponível.
+          </p>
+        )}
         <label htmlFor="onchain-hash">Hash da transação (0x seguido de 64 caracteres hexadecimais)</label>
         <input id="onchain-hash" className="tx-mono" value={txHash} autoComplete="off" spellCheck={false}
           aria-invalid={txHash !== "" && !valid} aria-describedby="onchain-hash-help" onChange={(e) => setTxHash(e.target.value)} />
         <p id="onchain-hash-help" className="field-error" role="status">{txHash !== "" && !valid ? "Formato inválido: use 0x e 64 caracteres hexadecimais." : ""}</p>
-        <button className="primary-button" type="submit" disabled={!valid || state.kind === "loading"}>
+        <button className="primary-button" type="submit" disabled={!valid || chainId === null || state.kind === "loading"}>
           {state.kind === "loading" ? "Consultando…" : "Consultar na rede"}
         </button>
       </form>
