@@ -18,6 +18,13 @@ function signed(delta: string): string {
   return delta.startsWith("-") ? `−${groupDigits(delta.slice(1))}` : `+${groupDigits(delta)}`;
 }
 
+// 2^256 − 1: autorização ilimitada no ERC-20. Mostrada pelo nome, não como número de 78 dígitos.
+const MAX_UINT256 = "115792089237316195423570985008687907853269984665640564039457584007913129639935";
+
+function units(value: string): string {
+  return value === MAX_UINT256 ? "ilimitada (valor máximo)" : groupDigits(value);
+}
+
 export function SimulationEvidence({ result }: { result: AnalysisResult }) {
   const sim = result.simulation_evidence;
   if (!sim) {
@@ -52,13 +59,13 @@ export function SimulationEvidence({ result }: { result: AnalysisResult }) {
         : (
           <ul className="reason-list">
             {sim.token_changes.map((c) => <li key={`t-${c.account}`}>Saldo de token ({unit}, unidades mínimas) do {role(c.role)}: {signed(c.delta)}</li>)}
-            {sim.allowance_changes.map((c) => <li key={`a-${c.owner}-${c.spender}`}>Autorização do {role(c.owner_role)} para {role(c.spender_role)}: {groupDigits(c.before)} → {groupDigits(c.after)}</li>)}
+            {sim.allowance_changes.map((c) => <li key={`a-${c.owner}-${c.spender}`}>Autorização do {role(c.owner_role)} para {role(c.spender_role)}: {units(c.before)} → {units(c.after)}</li>)}
             {sim.native_changes.map((c) => <li key={`n-${c.account}`}>Saldo nativo (wei) do {role(c.role)}: {signed(c.delta)}</li>)}
           </ul>
         )}
       <h5>Eventos emitidos na simulação ({sim.events.length})</h5>
       <ul className="reason-list">
-        {sim.events.map((e, i) => <li key={`e-${i}`}>{e.kind === "TRANSFER" ? "Transfer" : "Approval"}: {groupDigits(e.value)} unidades mínimas</li>)}
+        {sim.events.map((e, i) => <li key={`e-${i}`}>{e.kind === "TRANSFER" ? "Transfer" : "Approval"}: {e.value === MAX_UINT256 ? units(e.value) : `${groupDigits(e.value)} unidades mínimas`}</li>)}
       </ul>
       <p className="muted">Uma simulação concluída não torna a transação segura e não reduz os riscos das regras estáticas.</p>
     </section>

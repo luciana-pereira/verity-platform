@@ -536,6 +536,8 @@ textarea { resize: vertical; min-height: 7rem; }
 .tx-external { margin: 0.75rem 0; padding: 0.5rem 0.75rem; border-radius: 8px; border: 2px dotted var(--border-strong); }
 .tx-external-tag { display: inline-block; padding: 0 0.4rem; border: 1px solid currentColor; border-radius: 6px; font-size: var(--text-sm); }
 .tx-external-notice { font-size: var(--text-sm); }
+/* D-TX-5: evidência de simulação local, separada da análise estática; neutra (sem cor de aprovação). */
+.tx-simulation { margin: 0.75rem 0; padding: 0.5rem 0.75rem; border-radius: 8px; border: 2px dashed var(--border-strong); background: var(--surface-2); }
 .tx-state-table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; font-size: var(--text-sm); }
 .tx-state-table th, .tx-state-table td { text-align: left; padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--border-strong); }
 
