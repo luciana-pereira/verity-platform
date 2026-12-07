@@ -191,6 +191,20 @@ def test_incoherent_or_malformed_responses_are_rejected(change: dict[str, Any]) 
         SimulationFailure.SIMULATOR_INVALID_RESPONSE
 
 
+def test_legacy_simulator_response_without_the_evidence_contract_is_rejected() -> None:
+    # Formato do simulador anterior ao contrato `simulation-evidence-v1` (observado no serviço
+    # publicado em 2026-12-06): sem versão, sem `target`, sem preço efetivo, sem taxa e sem o
+    # hash do código do token. Nunca vira evidência.
+    legacy = response()
+    for key in ("evidence_version", "target"):
+        del legacy[key]
+    for key in ("effective_gas_price", "fee_wei"):
+        del legacy["receipt"][key]
+    for key in ("code_hash", "role"):
+        del legacy["token"][key]
+    assert failure_of(Transport((200, legacy))) is SimulationFailure.SIMULATOR_INVALID_RESPONSE
+
+
 def test_public_networks_are_never_sent() -> None:
     transport = Transport((200, response()))
     public = validate(1, ANA_ADDR, DEMO_TOKEN, "0", DATA, keccak256)
