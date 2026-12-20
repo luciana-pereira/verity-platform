@@ -349,7 +349,7 @@ Most linked documents are written in Portuguese.
 
 ## Use of AI in development
 
-- **In development:** some tests, scripts and documents were produced with assistance from Kiro, always at the author's request and under her review. Technical decisions were approved by her and are recorded in the ADRs and the decision register.
+- **In development:** some tests, scripts and documents were produced with assistance from an AI coding assistant, always at the author's request and under her review. Technical decisions were approved by her and are recorded in the ADRs and the decision register.
 - **In the product:** AI does not decide authenticity, risk or fraud. States, reasons and classifications come from deterministic rules. AI appears only in Lina's optional texts, always labeled.
 - **Limit:** AI assistance does not replace independent review.
 
