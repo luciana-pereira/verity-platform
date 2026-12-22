@@ -232,13 +232,15 @@ The "Public demo" column summarizes public queries made on 2026-12-06. It can ch
 | Local threat feed | Implemented | Disabled: `THREAT_FEED_PATH` is empty and the provider's terms of use have not been validated |
 | CVM/BCB corroboration | Implemented | Disabled (`REGULATORY_CORROBORATION_ENABLED=false`) until the ODbL licensing review is complete |
 | Static transaction analysis | Implemented | Active on networks 31337, 1, 137, 56, 42161 and 8453 |
-| On-chain lookup | Implemented | Active for Ethereum, Polygon PoS and Base; BNB Smart Chain and Arbitrum One have no provider configured |
+| On-chain lookup | Implemented | Active on the five public networks (Ethereum, Polygon PoS, BNB Smart Chain, Arbitrum One and Base), checked at `/api/v1/transactions/networks` on 2026-12-06 |
 | Sourcify auxiliary ABI | Implemented; off by default (`SOURCIFY_ENABLED`) | On; no successful decoding has been observed |
-| EVM simulator | Implemented; ADR-0024 in `Proposed` status | Published and healthy (`/health`), but not validated in the browser: CORS rejected the interface origin |
+| EVM simulator | Implemented; ADR-0024 in `Proposed` status | Published (9 scenarios, `simulation-evidence-v1` contract); the backend call to the simulator was validated in production (`SIMULATED` analysis). Not yet in the Vercel browser: `SIMULATOR_ALLOWED_ORIGINS` only allows the Render origin, so the panel does not load |
+| Wallet recognition and contract profiles in the rules | Implemented (`RuleSet` 1.1.0; profiles `DEMO_TOKEN_31337` and `DIVERGENT_TOKEN_31337`) | Active; the published registry has no `WALLET` entries, so every counterparty shows as not recognized |
+| Simulator results in the rules | Implemented (`RuleSet` 1.2.0, D-TX-5) | Active through the backend (catalog at 1.2.0); independent review of the `RuleSet` pending |
 | Deterministic Lina | Implemented | Active |
 | Lina with AI | Implemented; optional, depends on the Gemini API | Not validated: the queries were answered from the catalog (timeout or provider unavailable) |
 | Incident response | Implemented; admin API without authentication | Not exposed |
-| Sessions and roles, contract profiles, wallet recognition in the rules, simulator results in the rules, English and Spanish interface | Planned | — |
+| Sessions and roles, English and Spanish interface | Planned | — |
 
 **Known limitations:**
 
@@ -349,7 +351,7 @@ Most linked documents are written in Portuguese.
 
 ## Use of AI in development
 
-- **In development:** some tests, scripts and documents were produced with assistance from Kiro, always at the author's request and under her review. Technical decisions were approved by her and are recorded in the ADRs and the decision register.
+- **In development:** some tests, scripts and documents were produced with assistance from an AI coding assistant, always at the author's request and under her review. Technical decisions were approved by her and are recorded in the ADRs and the decision register.
 - **In the product:** AI does not decide authenticity, risk or fraud. States, reasons and classifications come from deterministic rules. AI appears only in Lina's optional texts, always labeled.
 - **Limit:** AI assistance does not replace independent review.
 
