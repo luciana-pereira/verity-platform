@@ -1,0 +1,14 @@
+{
+  "description": "\u00c2ncoras do registro de teste (formato de deploy/registry/anchors.json).",
+  "anchors": {
+    "registry_id": "verity-test",
+    "trust_epoch": 1,
+    "keys": [
+      {
+        "key_id": "ed25519:21fe31dfa154a261626bf854046fd227",
+        "public_key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+        "status": "ACTIVE"
+      }
+    ]
+  }
+}
