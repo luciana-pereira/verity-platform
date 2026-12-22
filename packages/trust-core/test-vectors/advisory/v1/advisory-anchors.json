@@ -1,0 +1,56 @@
+{
+  "description": "\u00c2ncoras de comunicados de teste: TEST 2 ACTIVE, TEST SHA(abc) RETIRED, cada uma com autoriza\u00e7\u00e3o assinada pela chave do registro.",
+  "anchors": {
+    "registry_id": "verity-test",
+    "environment": "TEST",
+    "trust_epoch": 1,
+    "keys": [
+      {
+        "key_id": "ed25519:39f713d0a644253f04529421b9f51b9b",
+        "public_key": "PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw",
+        "status": "ACTIVE"
+      },
+      {
+        "key_id": "ed25519:5f9b247e2a654719f198e4f241d6b0df",
+        "public_key": "7Bcrk61eVjv0kyxw4SRQNMNUZ-8u_U1k6_gZaDRn4r8",
+        "status": "RETIRED"
+      }
+    ],
+    "authorizations": [
+      {
+        "payload": {
+          "schema_version": "1",
+          "registry_id": "verity-test",
+          "environment": "TEST",
+          "key_id": "ed25519:21fe31dfa154a261626bf854046fd227",
+          "registry_trust_epoch": 1,
+          "advisory_trust_epoch": 1,
+          "advisory_key_id": "ed25519:39f713d0a644253f04529421b9f51b9b",
+          "advisory_public_key": "PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw",
+          "purpose": "ADVISORY_SIGNING",
+          "issued_at": "2026-12-07T12:00:00Z",
+          "not_before": "2026-12-07T12:00:00Z"
+        },
+        "key_id": "ed25519:21fe31dfa154a261626bf854046fd227",
+        "signature": "2XQ9HCQt1qmQNt8BVNwCvOThbqx_Zaeshc-l20NajAROaWXutbP4RtdQw8RC4KlaVa9oDD4vSe9g5I2U9zW2BA"
+      },
+      {
+        "payload": {
+          "schema_version": "1",
+          "registry_id": "verity-test",
+          "environment": "TEST",
+          "key_id": "ed25519:21fe31dfa154a261626bf854046fd227",
+          "registry_trust_epoch": 1,
+          "advisory_trust_epoch": 1,
+          "advisory_key_id": "ed25519:5f9b247e2a654719f198e4f241d6b0df",
+          "advisory_public_key": "7Bcrk61eVjv0kyxw4SRQNMNUZ-8u_U1k6_gZaDRn4r8",
+          "purpose": "ADVISORY_SIGNING",
+          "issued_at": "2026-12-07T12:00:00Z",
+          "not_before": "2026-12-07T12:00:00Z"
+        },
+        "key_id": "ed25519:21fe31dfa154a261626bf854046fd227",
+        "signature": "R4loLu877t8zqPE3si_QkzpF2rOaI79dw-e6y4taPtI7WbkPb8i7O1-t44DwAJDCOfCjLVcyEzc6ojvny9T3Cw"
+      }
+    ]
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "description": "Chaves dos vetores de comunicados: as quatro chaves de teste da RFC 8032 \u00a77.1. As sementes s\u00e3o p\u00fablicas na RFC; qualquer pessoa pode assinar com elas. Aceitas s\u00f3 no ambiente TEST; nunca em HOMOLOGATION ou PRODUCTION.",
+  "keys": [
+    {
+      "name": "TEST 1",
+      "role": "chave do registro de teste; assina as autoriza\u00e7\u00f5es",
+      "key_id": "ed25519:21fe31dfa154a261626bf854046fd227",
+      "public_key_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+      "class": "RFC8032_PUBLIC_SECRET",
+      "accepted_environments": [
+        "TEST"
+      ]
+    },
+    {
+      "name": "TEST 2",
+      "role": "chave de comunicados ACTIVE",
+      "key_id": "ed25519:39f713d0a644253f04529421b9f51b9b",
+      "public_key_hex": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+      "class": "RFC8032_PUBLIC_SECRET",
+      "accepted_environments": [
+        "TEST"
+      ]
+    },
+    {
+      "name": "TEST 3",
+      "role": "chave estranha: fora das \u00e2ncoras; tamb\u00e9m faz o papel de chave de auditoria",
+      "key_id": "ed25519:dac073e0123bdea59dd9b3bda9cf6037",
+      "public_key_hex": "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+      "class": "RFC8032_PUBLIC_SECRET",
+      "accepted_environments": [
+        "TEST"
+      ]
+    },
+    {
+      "name": "TEST SHA(abc)",
+      "role": "segunda chave de comunicados (RETIRED nas \u00e2ncoras; REVOKED num caso)",
+      "key_id": "ed25519:5f9b247e2a654719f198e4f241d6b0df",
+      "public_key_hex": "ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf",
+      "class": "RFC8032_PUBLIC_SECRET",
+      "accepted_environments": [
+        "TEST"
+      ]
+    }
+  ]
+}

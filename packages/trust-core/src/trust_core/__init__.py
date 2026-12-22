@@ -7,6 +7,8 @@ biblioteca de criptografia (DR-01).
 """
 
 from trust_core.envelope import (
+    ADVISORY_KEY_AUTHORIZATION_PREFIX,
+    ADVISORY_PREFIX,
     AUDIT_CHECKPOINT_PREFIX,
     REGISTRY_PREFIX,
     EnvelopeError,
@@ -26,6 +28,8 @@ from trust_core.jcs import (
 )
 
 __all__ = [
+    "ADVISORY_KEY_AUTHORIZATION_PREFIX",
+    "ADVISORY_PREFIX",
     "AUDIT_CHECKPOINT_PREFIX",
     "MAX_SAFE_INTEGER",
     "REGISTRY_PREFIX",

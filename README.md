@@ -233,13 +233,15 @@ A coluna "Demonstração pública" resume consultas públicas feitas em 06/12/20
 | Feed de ameaças local | Implementado | Desabilitado: `THREAT_FEED_PATH` vazio e termos de uso do provedor não validados |
 | Corroboração CVM/BCB | Implementado | Desabilitado (`REGULATORY_CORROBORATION_ENABLED=false`) até a validação do licenciamento ODbL |
 | Análise estática de transações | Implementado | Ativo nas redes 31337, 1, 137, 56, 42161 e 8453 |
-| Consulta on-chain | Implementado | Ativo para Ethereum, Polygon PoS e Base; BNB Smart Chain e Arbitrum One sem provedor configurado |
+| Consulta on-chain | Implementado | Ativo nas cinco redes públicas (Ethereum, Polygon PoS, BNB Smart Chain, Arbitrum One e Base), conferido em `/api/v1/transactions/networks` em 2026-12-06 |
 | ABI auxiliar do Sourcify | Implementado; desligado por padrão (`SOURCIFY_ENABLED`) | Ligado; nenhuma decodificação bem-sucedida foi observada |
-| Simulador EVM | Implementado; ADR-0024 em estado `Proposed` | Publicado e saudável (`/health`), mas não validado no navegador: o CORS recusou a origem da interface |
+| Simulador EVM | Implementado; ADR-0024 em estado `Proposed` | Publicado (9 cenários, contrato `simulation-evidence-v1`); a chamada do backend ao simulador foi validada em produção (análise `SIMULATED`). No navegador da Vercel, ainda não: `SIMULATOR_ALLOWED_ORIGINS` autoriza só a origem do Render, e o painel não carrega |
+| Reconhecimento de carteiras e perfis de contrato nas regras | Implementado (`RuleSet` 1.1.0; perfis `DEMO_TOKEN_31337` e `DIVERGENT_TOKEN_31337`) | Ativo; o registro publicado não tem entradas `WALLET`, então toda contraparte aparece como não reconhecida |
+| Resultado do simulador nas regras | Implementado (`RuleSet` 1.2.0, D-TX-5) | Ativo pelo backend (catálogo em 1.2.0); revisão independente do `RuleSet` pendente |
 | Lina determinística | Implementado | Ativo |
 | Lina com IA | Implementado; opcional, depende da Gemini API | Não validado: as consultas responderam pelo catálogo (timeout ou provedor indisponível) |
 | Resposta a incidentes | Implementado; API administrativa sem autenticação | Não exposto |
-| Sessões e papéis, perfis de contrato, reconhecimento de carteiras nas regras, resultado do simulador nas regras, interface em inglês e espanhol | Planejado | — |
+| Sessões e papéis, interface em inglês e espanhol | Planejado | — |
 
 **Limitações conhecidas:**
 

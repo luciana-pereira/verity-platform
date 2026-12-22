@@ -1,0 +1,319 @@
+{
+  "$schema": "urn:luciana-pereira:portfolio-metadata:schema:1",
+  "schemaVersion": 1,
+  "id": "verity",
+  "slug": "verity",
+  "title": {
+    "pt": "VERITY by OneMind — Verificação de Confiança Digital",
+    "en": "VERITY by OneMind — Digital Trust Verification"
+  },
+  "subtitle": {
+    "pt": "Plataforma web que verifica canais institucionais contra um registro assinado e explica o que uma transação EVM autoriza, antes de o usuário clicar, compartilhar dados ou assinar.",
+    "en": "Web platform that checks institutional channels against a signed registry and explains what an EVM transaction authorizes, before the user clicks, shares data, or signs."
+  },
+  "category": "ArchitectureEngineering",
+  "status": "MvpCompleted",
+  "badgeLabel": {
+    "pt": "Plataforma web",
+    "en": "Web platform"
+  },
+  "originType": "Hackathon",
+  "technologies": [
+    "Python 3.12",
+    "FastAPI",
+    "SQLAlchemy 2",
+    "Alembic",
+    "PostgreSQL",
+    "SQLite",
+    "React 19",
+    "TypeScript",
+    "Vite",
+    "Ed25519",
+    "JCS (RFC 8785)",
+    "Anvil (Foundry)",
+    "Docker",
+    "GitHub Actions",
+    "pytest",
+    "Vitest",
+    "Ruff",
+    "mypy"
+  ],
+  "highlightNote": {
+    "pt": "Autenticidade e risco são decididos por regras determinísticas sobre um registro assinado com Ed25519; nenhum modelo de IA participa da decisão e, quando algo não pode ser confirmado, o resultado é UNABLE_TO_CONFIRM.",
+    "en": "Authenticity and risk are decided by deterministic rules over an Ed25519-signed registry; no AI model takes part in the decision, and when something cannot be confirmed the result is UNABLE_TO_CONFIRM."
+  },
+  "context": {
+    "pt": "Golpes de falsificação imitam canais oficiais com domínios parecidos, e-mails, telefones e códigos inventados. Em blockchain, a carteira mostra dados codificados e uma autorização ilimitada de tokens pode parecer inofensiva. A VERITY, desenvolvida pela equipe OneMind no HackLab Glina (Desafio 10), responde se um identificador pertence à instituição, o que uma mensagem contém e o que uma transação vai autorizar ou movimentar.",
+    "en": "Impersonation scams imitate official channels with lookalike domains, emails, phone numbers, and invented codes. On blockchains, wallets display encoded data and an unlimited token approval can look harmless. VERITY, built by the OneMind team at HackLab Glina (Challenge 10), answers whether an identifier belongs to the institution, what a message contains, and what a transaction will authorize or move."
+  },
+  "functionalRequirements": [
+    {
+      "pt": "Verificar URL, domínio, e-mail, telefone, código de referência, carteira, selo, código de sessão e QR Code contra o registro institucional assinado, com os estados RECOGNIZED, NOT_RECOGNIZED e UNABLE_TO_CONFIRM.",
+      "en": "Verify URLs, domains, emails, phone numbers, reference codes, wallets, seals, session codes, and QR Codes against the signed institutional registry, with the states RECOGNIZED, NOT_RECOGNIZED, and UNABLE_TO_CONFIRM."
+    },
+    {
+      "pt": "Analisar o texto de uma mensagem (até 10 000 caracteres), extrair até 20 identificadores e apontar sinais heurísticos de phishing sem consulta à rede.",
+      "en": "Analyze message text (up to 10,000 characters), extract up to 20 identifiers, and flag heuristic phishing signals without network lookups."
+    },
+    {
+      "pt": "Decodificar a calldata de transações EVM com um catálogo fechado de funções e aplicar 23 regras determinísticas versionadas para classificar o risco.",
+      "en": "Decode EVM transaction calldata with a closed function catalog and apply 23 versioned deterministic rules to classify risk."
+    },
+    {
+      "pt": "Ler transações já publicadas em Ethereum, Polygon, BNB Chain, Arbitrum One e Base em modo somente leitura e executar cenários sintéticos em um simulador Anvil isolado.",
+      "en": "Read already-published transactions on Ethereum, Polygon, BNB Chain, Arbitrum One, and Base in read-only mode, and run synthetic scenarios in an isolated Anvil simulator."
+    },
+    {
+      "pt": "Explicar cada resultado pela assistente Lina, com textos revisados escolhidos por reason_codes e resumo opcional por IA, rotulado e desligado por padrão.",
+      "en": "Explain each result through the Lina assistant, using reviewed texts chosen by reason_codes and an optional AI summary that is labeled and off by default."
+    },
+    {
+      "pt": "Assinar e renovar o registro institucional por uma ferramenta de linha de comando offline (Offline Signer).",
+      "en": "Sign and renew the institutional registry with an offline command-line tool (Offline Signer)."
+    }
+  ],
+  "nonFunctionalRequirements": [
+    {
+      "pt": "Tratar erro, indisponibilidade, cache expirado, assinatura inválida ou dado inconsistente como UNABLE_TO_CONFIRM, nunca como resultado positivo.",
+      "en": "Treat errors, unavailability, expired cache, invalid signatures, or inconsistent data as UNABLE_TO_CONFIRM, never as a positive result."
+    },
+    {
+      "pt": "Validar assinatura, vigência (máximo de 24 horas), anti-rollback e revogação do registro antes de cada uso.",
+      "en": "Validate signature, validity window (24 hours at most), anti-rollback, and revocation of the registry before each use."
+    },
+    {
+      "pt": "Manter a chave privada Ed25519 fora do servidor, do frontend e do repositório.",
+      "en": "Keep the Ed25519 private key out of the server, the frontend, and the repository."
+    },
+    {
+      "pt": "Não assinar nem transmitir transações; usar apenas contas e contratos sintéticos na rede local 31337 e leitura nas redes públicas.",
+      "en": "Never sign or broadcast transactions; use only synthetic accounts and contracts on local network 31337 and read-only access on public networks."
+    },
+    {
+      "pt": "Não armazenar nem registrar em log o texto das mensagens analisadas e representar valores financeiros em inteiros de unidade mínima.",
+      "en": "Neither store nor log the text of analyzed messages, and represent financial values as integers in the smallest unit."
+    }
+  ],
+  "architecture": {
+    "summary": {
+      "pt": "Monólito modular em Python/FastAPI com DDD, Clean Architecture e Ports & Adapters, regras de dependência verificadas por testes de arquitetura. Os contextos Trust, Transaction Intelligence e Lina não escrevem no armazenamento uns dos outros. O frontend React é servido pela mesma origem da API, o simulador EVM é um serviço separado e o Offline Signer roda fora de qualquer servidor.",
+      "en": "Modular monolith in Python/FastAPI using DDD, Clean Architecture, and Ports & Adapters, with dependency rules verified by architecture tests. The Trust, Transaction Intelligence, and Lina contexts never write to each other's storage. The React frontend is served from the same origin as the API, the EVM simulator is a separate service, and the Offline Signer runs outside any server."
+    },
+    "diagramDescription": {
+      "pt": "Fluxo: pessoa usuária → frontend React → API FastAPI → contextos Trust, Transaction Intelligence e Lina → banco (SQLite em desenvolvimento, PostgreSQL no ambiente publicado) e registro assinado com âncoras públicas; integrações opcionais e tracejadas com RDAP, DNS sobre HTTPS, RPC somente leitura, Sourcify, simulador Anvil e Gemini.",
+      "en": "Flow: user → React frontend → FastAPI API → Trust, Transaction Intelligence, and Lina contexts → database (SQLite in development, PostgreSQL in the published environment) and signed registry with public anchors; optional, dashed integrations with RDAP, DNS over HTTPS, read-only RPC, Sourcify, the Anvil simulator, and Gemini."
+    }
+  },
+  "adrs": [
+    {
+      "id": "ADR-0001",
+      "title": {
+        "pt": "Monólito modular",
+        "en": "Modular monolith"
+      },
+      "context": {
+        "pt": "A plataforma reúne contextos distintos (confiança, transações, explicação), mas uma equipe pequena precisa entregar e operar um único produto.",
+        "en": "The platform combines distinct contexts (trust, transactions, explanation), but a small team must deliver and operate a single product."
+      },
+      "decision": {
+        "pt": "Adotar um monólito modular com contextos delimitados, em vez de microsserviços. Somente o simulador EVM roda como serviço separado.",
+        "en": "Adopt a modular monolith with bounded contexts instead of microservices. Only the EVM simulator runs as a separate service."
+      },
+      "consequences": [
+        {
+          "pt": "Implantação e operação mais simples, com fronteiras entre contextos protegidas por regras de dependência e testes de arquitetura.",
+          "en": "Simpler deployment and operation, with context boundaries protected by dependency rules and architecture tests."
+        },
+        {
+          "pt": "Rate limit, filas e caches ficam em memória, por processo, o que limita o uso a uma instância.",
+          "en": "Rate limiting, queues, and caches live in memory per process, which limits use to a single instance."
+        }
+      ]
+    },
+    {
+      "id": "ADR-0003",
+      "title": {
+        "pt": "Registro institucional assinado com Ed25519",
+        "en": "Institutional registry signed with Ed25519"
+      },
+      "context": {
+        "pt": "O resultado de autenticidade precisa vir de uma fonte que o servidor não possa alterar sozinho.",
+        "en": "The authenticity result must come from a source the server cannot alter on its own."
+      },
+      "decision": {
+        "pt": "Publicar o registro como documento JSON canonicalizado (JCS) e assinado com Ed25519, validado pelo backend contra âncoras públicas.",
+        "en": "Publish the registry as a canonicalized JSON document (JCS) signed with Ed25519, validated by the backend against public anchors."
+      },
+      "consequences": [
+        {
+          "pt": "O backend recebe só o documento assinado e a chave pública, e qualquer falha de validação resulta em UNABLE_TO_CONFIRM.",
+          "en": "The backend receives only the signed document and the public key, and any validation failure results in UNABLE_TO_CONFIRM."
+        },
+        {
+          "pt": "O registro vale no máximo 24 horas e precisa ser renovado de forma recorrente.",
+          "en": "The registry is valid for 24 hours at most and must be renewed regularly."
+        }
+      ]
+    },
+    {
+      "id": "ADR-0008",
+      "title": {
+        "pt": "Nenhum LLM no motor de decisão",
+        "en": "No LLM in the decision engine"
+      },
+      "context": {
+        "pt": "Decisões de autenticidade e risco precisam ser reproduzíveis e auditáveis.",
+        "en": "Authenticity and risk decisions must be reproducible and auditable."
+      },
+      "decision": {
+        "pt": "Decidir autenticidade e risco apenas por regras determinísticas versionadas. A única exceção é um resumo explicativo opcional por IA, que só reescreve o resultado já calculado, recebe apenas códigos enumerados, é validado e rotulado como IA e fica desligado por padrão.",
+        "en": "Decide authenticity and risk only through versioned deterministic rules. The single exception is an optional AI explanatory summary that only rewrites the already-computed result, receives only enumerated codes, is validated and labeled as AI, and is off by default."
+      },
+      "consequences": [
+        {
+          "pt": "O mesmo input gera o mesmo resultado, e a explicação sempre volta ao catálogo revisado quando o provedor de IA não responde.",
+          "en": "The same input yields the same result, and the explanation always falls back to the reviewed catalog when the AI provider does not respond."
+        }
+      ]
+    },
+    {
+      "id": "ADR-0013",
+      "title": {
+        "pt": "Offline Signer",
+        "en": "Offline Signer"
+      },
+      "context": {
+        "pt": "A chave privada que assina o registro não pode ficar em servidor, frontend ou repositório.",
+        "en": "The private key that signs the registry must not reside on a server, in the frontend, or in the repository."
+      },
+      "decision": {
+        "pt": "Gerar a chave, assinar e renovar o registro por uma CLI local, sem acesso à rede, ao banco ou à aplicação.",
+        "en": "Generate the key, sign, and renew the registry with a local CLI that has no access to the network, the database, or the application."
+      },
+      "consequences": [
+        {
+          "pt": "A superfície de ataque da chave fica reduzida à estação da custodiante, ao custo de uma renovação manual a cada 24 horas.",
+          "en": "The key's attack surface is reduced to the custodian's workstation, at the cost of a manual renewal every 24 hours."
+        }
+      ]
+    },
+    {
+      "id": "ADR-0005",
+      "title": {
+        "pt": "EVM sintético e leitura somente leitura",
+        "en": "Synthetic EVM and read-only access"
+      },
+      "context": {
+        "pt": "A plataforma explica transações EVM, mas não pode assinar, transmitir nem simular na rede pública.",
+        "en": "The platform explains EVM transactions, but must not sign, broadcast, or simulate on public networks."
+      },
+      "decision": {
+        "pt": "Executar simulações apenas no Anvil local (chain ID 31337) com contas e contratos sintéticos, e ler as redes públicas somente por adaptadores de leitura.",
+        "en": "Run simulations only on local Anvil (chain ID 31337) with synthetic accounts and contracts, and read public networks only through read-only adapters."
+      },
+      "consequences": [
+        {
+          "pt": "A análise estática não equivale à execução da transação, e regras que dependem de dados ausentes aparecem como não avaliadas.",
+          "en": "Static analysis is not equivalent to executing the transaction, and rules that depend on missing data appear as not evaluated."
+        }
+      ]
+    }
+  ],
+  "tradeOffs": [
+    {
+      "decision": {
+        "pt": "Usar regras determinísticas em vez de um modelo de IA para decidir autenticidade e risco.",
+        "en": "Use deterministic rules instead of an AI model to decide authenticity and risk."
+      },
+      "rationale": {
+        "pt": "Benefícios: Resultados reproduzíveis, auditáveis e explicáveis por reason_codes.\nCustos: Cobertura limitada ao catálogo de funções e às regras versionadas, sem generalização para casos não previstos.",
+        "en": "Benefits: Reproducible, auditable results explainable through reason_codes.\nCosts: Coverage limited to the function catalog and versioned rules, with no generalization to unforeseen cases."
+      }
+    },
+    {
+      "decision": {
+        "pt": "Tratar qualquer falha de validação do registro como UNABLE_TO_CONFIRM.",
+        "en": "Treat any registry validation failure as UNABLE_TO_CONFIRM."
+      },
+      "rationale": {
+        "pt": "Benefícios: Nunca apresenta segurança presumida quando a fonte não é confiável.\nCustos: Uma falha de assinatura ou um registro vencido deixa todas as verificações sem resposta conclusiva.",
+        "en": "Benefits: Never presents presumed safety when the source is not trustworthy.\nCosts: A signature failure or an expired registry leaves every verification without a conclusive answer."
+      }
+    },
+    {
+      "decision": {
+        "pt": "Manter o Offline Signer fora do servidor, com renovação manual do registro.",
+        "en": "Keep the Offline Signer off the server, with manual registry renewal."
+      },
+      "rationale": {
+        "pt": "Benefícios: A chave privada nunca chega ao servidor, ao frontend nem ao repositório.\nCustos: Depende de uma renovação manual dentro da janela de 24 horas, acompanhada por um monitor que alerta antes do vencimento.",
+        "en": "Benefits: The private key never reaches the server, the frontend, or the repository.\nCosts: Depends on a manual renewal within the 24-hour window, backed by a monitor that alerts before expiration."
+      }
+    },
+    {
+      "decision": {
+        "pt": "Manter módulos externos (RDAP, DNS, Sourcify, Gemini, feeds) opcionais e desligados por padrão.",
+        "en": "Keep external modules (RDAP, DNS, Sourcify, Gemini, feeds) optional and off by default."
+      },
+      "rationale": {
+        "pt": "Benefícios: O funcionamento principal não depende de terceiros e só o domínio registrável ou o endereço público sai da plataforma.\nCustos: Parte das evidências fica indisponível até a ativação por configuração, e algumas integrações dependem de validação de licenciamento.",
+        "en": "Benefits: Core operation does not depend on third parties, and only the registrable domain or public address leaves the platform.\nCosts: Some evidence is unavailable until enabled by configuration, and some integrations depend on licensing validation."
+      }
+    }
+  ],
+  "quality": {
+    "tests": {
+      "pt": "Testes automatizados com pytest (backend, trust-core e Offline Signer), Vitest com Testing Library (frontend) e testes de arquitetura para as regras de dependência. O simulador é testado com Anvil real e sem rede, e há testes contra PostgreSQL real. Não há métrica de cobertura documentada.",
+      "en": "Automated tests with pytest (backend, trust-core, and Offline Signer), Vitest with Testing Library (frontend), and architecture tests for dependency rules. The simulator is tested with a real Anvil and no network, and there are tests against a real PostgreSQL. No coverage metric is documented."
+    },
+    "security": {
+      "pt": "Assinatura Ed25519 com JCS, anti-rollback, revogação e vigência do registro, chave privada fora do servidor, cabeçalhos de segurança, rate limit, respostas 422 sem eco do conteúdo, logs com redação, varredura própria de segredos, pip-audit e npm audit. Não há autenticação de usuários, a API administrativa de incidentes não é exposta, e o projeto não passou por auditoria independente nem declara conformidade com padrões.",
+      "en": "Ed25519 signing with JCS, anti-rollback, revocation and validity checks on the registry, private key kept off the server, security headers, rate limiting, 422 responses that do not echo content, redacted logs, a custom secret scanner, pip-audit, and npm audit. There is no user authentication, the incident administration API is not exposed, and the project has not undergone an independent audit nor claims standards compliance."
+    },
+    "observability": {
+      "pt": "Logs JSON de uma linha com redação, X-Request-ID por requisição, contadores agregados por estado e motivo, auditoria encadeada por hash e um monitor agendado que valida o registro servido e alerta antes do vencimento. Não há monitoramento distribuído.",
+      "en": "One-line JSON logs with redaction, an X-Request-ID per request, aggregate counters by state and reason, hash-chained auditing, and a scheduled monitor that validates the served registry and alerts before expiration. Distributed monitoring is not implemented."
+    },
+    "delivery": {
+      "pt": "GitHub Actions executa testes, lint, tipagem estrita e varreduras de segurança. A entrega usa Docker em múltiplos estágios, com Render (serviço principal e simulador), Vercel (frontend) e Neon (PostgreSQL), e uma demonstração pública publicada.",
+      "en": "GitHub Actions runs tests, linting, strict type checking, and security scans. Delivery uses multi-stage Docker builds, with Render (main service and simulator), Vercel (frontend), and Neon (PostgreSQL), and a published public demo."
+    }
+  },
+  "results": [],
+  "learnings": [
+    {
+      "pt": "Tratar a incerteza como resultado explícito evita que falhas silenciosas se pareçam com confirmação.",
+      "en": "Treating uncertainty as an explicit result prevents silent failures from looking like confirmation."
+    },
+    {
+      "pt": "Manter a chave de assinatura fora do servidor desloca o risco para o processo de renovação, que precisa de monitoramento próprio.",
+      "en": "Keeping the signing key off the server shifts risk to the renewal process, which needs its own monitoring."
+    },
+    {
+      "pt": "Delimitar onde a IA entra (somente reescrita opcional de um resultado já calculado) preserva a auditabilidade e ainda permite explicações mais naturais.",
+      "en": "Restricting where AI is used (only optional rewriting of an already-computed result) preserves auditability while still allowing more natural explanations."
+    },
+    {
+      "pt": "Declarar o que cada análise não faz, como a análise estática não equivaler à execução, evita que o usuário interprete o resultado além do que ele comprova.",
+      "en": "Stating what each analysis does not do, such as static analysis not being equivalent to execution, keeps users from reading more into a result than it proves."
+    }
+  ],
+  "nextSteps": [
+    {
+      "pt": "Validar o painel do simulador no navegador hospedado na Vercel, ajustando a origem permitida.",
+      "en": "Validate the simulator panel in the browser on the Vercel-hosted frontend by adjusting the allowed origin."
+    },
+    {
+      "pt": "Adicionar sessões, papéis e autenticação, e proteger a API administrativa de resposta a incidentes antes de expô-la.",
+      "en": "Add sessions, roles, and authentication, and protect the incident-response administration API before exposing it."
+    },
+    {
+      "pt": "Disponibilizar a interface em inglês e espanhol.",
+      "en": "Provide the interface in English and Spanish."
+    },
+    {
+      "pt": "Passar o projeto por revisão independente de segurança e do conjunto de regras de transações.",
+      "en": "Subject the project to an independent security review and a review of the transaction rule set."
+    }
+  ]
+}
